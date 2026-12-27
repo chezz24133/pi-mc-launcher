@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -16,7 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from pi_mc_launcher import config, diagnostics, extras, loaders, mods, mojang, runner, servers, snapshots
+from pi_mc_launcher import config, diagnostics, extras, loaders, mods, mojang, runner, servers, snapshots, updates
 from pi_mc_launcher.accounts import make_offline_account
 
 
@@ -299,6 +300,66 @@ class TestModScanner(TempDataCase):
         report = diagnostics.scan_mods_folder(self.game / "mods", "1.21.1", "neoforge")
         self.assertEqual((report.missing_deps, report.version_mismatches), ({}, []))
         self.assertIsNotNone(diagnostics._check_mc_mismatch("1.21.1", "[1.21,1.21.1)", "forge"))
+
+
+class TestLauncherUpdates(TempDataCase):
+    def release(self, tag: str, payload: bytes = b"new", digest: str = "") -> dict:
+        digest = digest or "sha256:" + hashlib.sha256(payload).hexdigest()
+        names = [f"PiMC-Launcher-{tag}-aarch64.AppImage", f"pimc-launcher_{tag}_all.deb", "SHA256SUMS"]
+        assets = [{"name": n, "browser_download_url": f"https://x.invalid/{n}", "size": 3, "digest": digest} for n in names]
+        return {"tag_name": f"v{tag}", "body": "", "html_url": "https://x.invalid", "assets": assets}
+
+    def check(self, tag: str, kind: str, current: str = "1.2.0", **kwargs: object) -> updates.Update | None:
+        with mock.patch.object(updates, "fetch_json", return_value=self.release(tag, **kwargs)):
+            return updates.check_for_update(kind, current)
+
+    def install(self, update: updates.Update, kind: str, run: mock.Mock, payload: bytes = b"new") -> None:
+        with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(payload)):
+            with mock.patch.object(updates.subprocess, "run", run), mock.patch.object(updates.shutil, "which", return_value="x"):
+                updates.install_update(update, kind, self.tmp)
+
+    def test_version_order(self) -> None:
+        for new, old, want in (
+            ("1.2.0-3", "1.2.0", True),
+            ("1.2.0-10", "1.2.0-9", True),
+            ("1.10.0", "1.9.0-50", True),
+            ("1.2.0", "1.2.0-3", False),
+            ("1.2", "1.2.0", False),
+            ("nightly", "1.2.0", False),
+        ):
+            self.assertEqual(updates.is_newer(new, old), want, (new, old))
+
+    def test_picks_the_matching_file(self) -> None:
+        self.assertIsNone(self.check("1.2.0", "deb"))
+        self.assertTrue(self.check("1.3.0", "deb").file_name.endswith(".deb"))
+        self.assertTrue(self.check("1.3.0", "appimage").file_name.endswith(".AppImage"))
+        self.assertEqual(self.check("1.3.0", "source").file_url, "")
+        self.assertEqual(self.check("1.3.0", "deb", digest="none").file_url, "")  # no checksum, no install
+
+    def test_appimage_is_replaced_only_by_a_working_one(self) -> None:
+        app = self.tmp / "PiMC.AppImage"
+        app.write_bytes(b"old")
+        update = self.check("1.3.0", "appimage")
+        with mock.patch.dict(os.environ, {"APPIMAGE": str(app)}):
+            with self.assertRaises(OSError):
+                self.install(update, "appimage", mock.Mock(), payload=b"bad")
+            with self.assertRaises(OSError):
+                self.install(update, "appimage", mock.Mock(return_value=mock.Mock(returncode=1, stdout="")))
+            self.assertEqual(app.read_bytes(), b"old")
+            ok = mock.Mock(return_value=mock.Mock(returncode=0, stdout="PiMC Launcher 1.3.0"))
+            self.install(update, "appimage", ok)
+        self.assertEqual(app.read_bytes(), b"new")
+        self.assertTrue(os.access(app, os.X_OK))
+        self.assertEqual([p.name for p in self.tmp.iterdir() if p.is_file()], ["PiMC.AppImage"])
+
+    def test_deb_install_and_cancel(self) -> None:
+        update = self.check("1.3.0", "deb")
+        run = mock.Mock(return_value=mock.Mock(returncode=0, stdout="", stderr=""))
+        self.install(update, "deb", run)
+        self.assertEqual(run.call_args.args[0][:2], ["pkexec", "apt-get"])
+        with self.assertRaises(updates.UpdateCancelled):
+            self.install(update, "deb", mock.Mock(return_value=mock.Mock(returncode=126, stdout="", stderr="")))
+        self.assertFalse(list(self.tmp.glob("*.deb*")))
 
 
 class TestServerAddresses(unittest.TestCase):

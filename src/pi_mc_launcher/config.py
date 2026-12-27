@@ -366,6 +366,8 @@ class LauncherConfig:
     enable_mod_universe: bool = True
     enable_wavy_cape: bool = True
     keep_auto_snapshots: int = 0  # 0 = keep all automatic snapshots
+    check_updates: bool = True
+    skipped_update: str = ""  # a launcher version the user chose not to install
 
     def is_msa_account(self, username: str) -> bool:
         return username in self.msa_accounts
@@ -581,6 +583,8 @@ def load_config(paths: LauncherPaths) -> LauncherConfig:
         enable_mod_universe=bool(raw.get("enable_mod_universe", True)),
         enable_wavy_cape=bool(raw.get("enable_wavy_cape", True)),
         keep_auto_snapshots=max(0, _as_int(raw.get("keep_auto_snapshots"), 0)),
+        check_updates=bool(raw.get("check_updates", True)),
+        skipped_update=str(raw.get("skipped_update") or ""),
     )
     cfg.active_profile_id = cfg.active_profile().id
     return cfg
@@ -602,6 +606,8 @@ def save_config(paths: LauncherPaths, cfg: LauncherConfig) -> None:
         "enable_mod_universe": cfg.enable_mod_universe,
         "enable_wavy_cape": cfg.enable_wavy_cape,
         "keep_auto_snapshots": cfg.keep_auto_snapshots,
+        "check_updates": cfg.check_updates,
+        "skipped_update": cfg.skipped_update,
         "profiles": [asdict(p) for p in cfg.profiles],
     }
     text = json.dumps(payload, indent=2)

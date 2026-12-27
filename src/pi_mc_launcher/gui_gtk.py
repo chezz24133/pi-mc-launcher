@@ -30,7 +30,8 @@ from .accounts import (
     set_active_cape,
     upload_minecraft_skin,
 )
-from .bundle import child_env
+from . import __version__
+from .bundle import child_env, launch_command
 from .config import (
     X86_WRAPPERS,
     LauncherConfig,
@@ -118,6 +119,7 @@ from .mod_universe import ModUniverseWidget
 from .runner import launch_minecraft, start_game, supports_quick_play
 from .servers import SERVER_CATEGORIES, BrowserServer, ServerStatus, filter_browser_servers, ping_minecraft_server
 from .skin3d import SkinViewer3D, fetch_player_textures
+from .updates import Update, UpdateCancelled, check_for_update, install_kind, install_update
 from .world3d import WorldPreview3D
 from .snapshots import (
     create_snapshot,
@@ -210,6 +212,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self._log_scheduled = False
         self._progress_latest: Optional[Tuple[int, int, str]] = None
         self._progress_scheduled = False
+        self._launcher_update: Optional[Update] = None
 
         self._build_ui()
         self._install_shortcuts()
@@ -220,6 +223,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self._run_bg(self._task_load_manifest, False)
         self._check_mod_updates_async(silent=True)
         self._refresh_servers_async()
+        if self.cfg.check_updates:
+            self._check_launcher_update(silent=True)
 
     # ------------------------------------------------------------------
     # UI construction
@@ -235,6 +240,10 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         # HeaderBar with ViewSwitcher
         header = Adw.HeaderBar()
         toolbar_view.add_top_bar(header)
+
+        self.update_banner = Adw.Banner(button_label="Update…")
+        self.update_banner.connect("button-clicked", lambda _b: self._open_update_dialog())
+        toolbar_view.add_top_bar(self.update_banner)
 
         self.stack = Adw.ViewStack()
         toolbar_view.set_content(self.stack)
@@ -3016,6 +3025,19 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         storage_row.add_suffix(storage_btn)
         grp.add(storage_row)
 
+        sw_up = Adw.SwitchRow(
+            title="Check for Updates at Startup",
+            subtitle=f"Version {__version__}. Looks for new releases on GitHub.",
+        )
+        sw_up.set_active(self.cfg.check_updates)
+        grp.add(sw_up)
+
+        update_row = Adw.ActionRow(title="Launcher Update")
+        update_btn = Gtk.Button(label="Check Now", valign=Gtk.Align.CENTER)
+        update_btn.connect("clicked", lambda _b: (dlg.close(), self._check_launcher_update(silent=False)))
+        update_row.add_suffix(update_btn)
+        grp.add(update_row)
+
         dlg.set_extra_child(grp)
         dlg.add_response("close", "Save & Close")
         dlg.set_response_appearance("close", Adw.ResponseAppearance.SUGGESTED)
@@ -3028,6 +3050,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.cfg.enable_wavy_cape = sw_wc.get_active()
             self.cfg.auto_close = sw_ac.get_active()
             self.cfg.keep_auto_snapshots = int(spin.get_value())
+            self.cfg.check_updates = sw_up.get_active()
             self._updating_ui = True
             try:
                 self.auto_close_row.set_active(self.cfg.auto_close)
@@ -3039,6 +3062,114 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
         dlg.connect("response", _on_resp)
         dlg.present(self)
+
+    # ------------------------------------------------------------------
+    # Launcher updates
+    # ------------------------------------------------------------------
+
+    def _check_launcher_update(self, silent: bool) -> None:
+        def _done(update: Optional[Update], error: str) -> bool:
+            if error:
+                if not silent:
+                    self._toast(f"Could not check for updates: {error}")
+            elif update is None:
+                self.update_banner.set_revealed(False)
+                if not silent:
+                    self._toast(f"PiMC Launcher {__version__} is the newest version.")
+            elif not silent or update.version != self.cfg.skipped_update:
+                self._launcher_update = update
+                self.update_banner.set_title(f"PiMC Launcher {update.version} is available")
+                self.update_banner.set_revealed(True)
+                if not silent:
+                    self._open_update_dialog()
+            return False
+
+        def _work() -> None:
+            try:
+                update = check_for_update(install_kind(LAUNCHER_PY))
+            except Exception as exc:
+                self._log(f"Update check failed: {exc}")
+                GLib.idle_add(_done, None, str(exc))
+            else:
+                GLib.idle_add(_done, update, "")
+
+        if not silent:
+            self._toast("Checking for updates…")
+        self._run_bg(_work)
+
+    def _open_update_dialog(self) -> None:
+        update = self._launcher_update
+        if update is None:
+            return
+        kind = install_kind(LAUNCHER_PY)
+        can_install = bool(update.file_url)
+        size = f" Download size: {format_size(update.size)}." if can_install else ""
+        how = {"deb": " Your password is needed to install it."}.get(kind, "") if can_install else ""
+        dlg = Adw.AlertDialog(
+            heading=f"Update to {update.version}?",
+            body=f"You have version {__version__}.{size}{how} Your profiles and worlds are not affected.",
+        )
+        dlg.add_response("later", "Later")
+        dlg.add_response("skip", "Skip This Version")
+        dlg.add_response("page", "What's New")
+        if can_install:
+            dlg.add_response("install", "Update Now")
+            dlg.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
+            dlg.set_default_response("install")
+        dlg.set_close_response("later")
+
+        def _on_resp(_d: Adw.AlertDialog, resp: str) -> None:
+            if resp == "install":
+                self._install_launcher_update(update, kind)
+            elif resp == "page":
+                self._xdg_open(update.page_url)
+            elif resp == "skip":
+                self.cfg.skipped_update = update.version
+                save_config(self.paths, self.cfg)
+                self.update_banner.set_revealed(False)
+
+        dlg.connect("response", _on_resp)
+        dlg.present(self)
+
+    def _install_launcher_update(self, update: Update, kind: str) -> None:
+        def _work() -> str:
+            try:
+                install_update(update, kind, self.paths.cache_dir, on_progress=self._set_progress)
+            except UpdateCancelled as exc:
+                return str(exc)
+            return ""
+
+        def _done(cancelled: str) -> None:
+            if cancelled:
+                self._done_msg(cancelled)
+                return
+            self.update_banner.set_revealed(False)
+            self.status_lbl.set_text(f"PiMC Launcher {update.version} is installed. Restart to use it.")
+            dlg = Adw.AlertDialog(
+                heading="Update Installed",
+                body=f"Restart PiMC Launcher to use version {update.version}."
+                + (" Close Minecraft first." if self.game_process is not None else ""),
+            )
+            dlg.add_response("later", "Later")
+            if self.game_process is None:
+                dlg.add_response("restart", "Restart Now")
+                dlg.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED)
+                dlg.set_default_response("restart")
+            dlg.set_close_response("later")
+            dlg.connect("response", lambda _d, resp: self._restart_launcher() if resp == "restart" else None)
+            dlg.present(self)
+
+        self._start_task(f"Downloading PiMC Launcher {update.version}…", _work, _done)
+
+    def _restart_launcher(self) -> None:
+        if self._block_while_running():
+            return
+        try:
+            subprocess.Popen(launch_command(LAUNCHER_PY), env=child_env(), start_new_session=True)
+        except OSError as exc:
+            self._toast(f"Could not restart: {exc}")
+            return
+        self.destroy()
 
     def _populate_servers_list(self) -> None:
         self._clear_listbox(self.servers_listbox)

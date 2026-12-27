@@ -29,6 +29,7 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi (ARM64 / ARM32
 
 **Everything else**
 - Console with search, and explanations for common crashes.
+- Built-in updates: the launcher checks GitHub Releases at startup and can install a new version for you. Turn it off in Settings.
 - Storage overview with clean-up, app-menu shortcuts for profiles, and trash instead of permanent deletion.
 
 ## Download

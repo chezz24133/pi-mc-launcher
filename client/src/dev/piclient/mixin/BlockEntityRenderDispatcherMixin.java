@@ -1,6 +1,7 @@
 package dev.piclient.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.piclient.Compat;
 import dev.piclient.Feature;
 import dev.piclient.PiClient;
 import net.minecraft.client.Minecraft;
@@ -24,7 +25,7 @@ abstract class BlockEntityRenderDispatcherMixin {
         if (!Feature.NEAR_BLOCKS.on() || block instanceof BeaconBlockEntity || block instanceof TheEndPortalBlockEntity) {
             return;
         }
-        Vec3 camera = Minecraft.getInstance().gameRenderer.mainCamera().position();
+        Vec3 camera = Compat.camera(Minecraft.getInstance()).position();
         if (PiClient.tooFar(Feature.NEAR_BLOCKS, block.getBlockPos().distToCenterSqr(camera), 32)) {
             cir.setReturnValue(null);
         }

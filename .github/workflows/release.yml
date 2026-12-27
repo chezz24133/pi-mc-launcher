@@ -44,7 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: pi-client
-          path: src/pi_mc_launcher/pi-client.jar
+          path: src/pi_mc_launcher/pi-client-*.jar
           if-no-files-found: error
 
   build:

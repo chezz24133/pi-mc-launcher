@@ -27,15 +27,31 @@ public final class Settings {
     public static int menuKey = DEFAULT_MENU_KEY;
     public static int zoomKey = InputConstants.KEY_C;
     public static boolean menuSeen;
+    public static Theme theme = Theme.EMBER;
+    /** Indexes into the lists in {@link Bloom}. */
+    public static int bloomStrength = 1;
+    public static int bloomSpread = 1;
+    public static int bloomStart = 1;
+    public static final int[] HUD_SIZES = {75, 100, 125, 150, 200};
+    public static int hudSize = 100;
     /** Where moved HUD parts are, as a share of the free screen space (0 to 1). */
     public static final Map<Feature, float[]> POSITIONS = new EnumMap<>(Feature.class);
 
     private static final class Data {
         Map<String, Boolean> features = new LinkedHashMap<>();
         Map<String, float[]> positions = new LinkedHashMap<>();
-        int menuKey = DEFAULT_MENU_KEY;
-        int zoomKey = InputConstants.KEY_C;
+        /** By name: the numbers are different in Minecraft 1.21.11 and 26. */
+        String menuKeyName;
+        String zoomKeyName;
+        /** From Pi Client 1.4, which only ran on 26. */
+        Integer menuKey;
+        Integer zoomKey;
         boolean menuSeen;
+        String theme;
+        int bloomStrength = 1;
+        int bloomSpread = 1;
+        int bloomStart = 1;
+        int hudSize = 100;
     }
 
     private Settings() {}
@@ -57,12 +73,32 @@ public final class Settings {
                     POSITIONS.put(f, at);
                 }
             }
-            menuKey = data.menuKey;
-            zoomKey = data.zoomKey;
             menuSeen = data.menuSeen;
+            for (Theme t : Theme.values()) {
+                if (t.name().equals(data.theme)) {
+                    theme = t;
+                }
+            }
+            bloomStrength = Math.clamp(data.bloomStrength, 0, Bloom.STRENGTHS.length - 1);
+            bloomSpread = Math.clamp(data.bloomSpread, 0, Bloom.SPREADS.length - 1);
+            bloomStart = Math.clamp(data.bloomStart, 0, Bloom.STARTS.length - 1);
+            hudSize = Math.clamp(data.hudSize, HUD_SIZES[0], HUD_SIZES[HUD_SIZES.length - 1]);
+            menuKey = key(data.menuKeyName, data.menuKey, menuKey);
+            zoomKey = key(data.zoomKeyName, data.zoomKey, zoomKey);
         } catch (IOException | RuntimeException e) {
             LOG.warn("Could not read {}, using the defaults", FILE, e);
         }
+    }
+
+    private static int key(String name, Integer old, int byDefault) {
+        if (name != null) {
+            return InputConstants.getKey(name).getValue();
+        }
+        return old != null && Compat.SAME_KEYS_AS_1_4 ? old : byDefault;
+    }
+
+    private static String keyName(int key) {
+        return Compat.key(key).getName();
     }
 
     public static void save() {
@@ -71,8 +107,13 @@ public final class Settings {
             data.features.put(f.name(), f.on());
         }
         POSITIONS.forEach((f, at) -> data.positions.put(f.name(), at));
-        data.menuKey = menuKey;
-        data.zoomKey = zoomKey;
+        data.menuKeyName = keyName(menuKey);
+        data.zoomKeyName = keyName(zoomKey);
+        data.theme = theme.name();
+        data.bloomStrength = bloomStrength;
+        data.bloomSpread = bloomSpread;
+        data.bloomStart = bloomStart;
+        data.hudSize = hudSize;
         data.menuSeen = menuSeen;
         try {
             Files.createDirectories(FILE.getParent());

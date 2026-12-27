@@ -34,12 +34,13 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi (ARM64 / ARM32
 
 ## Pi Client
 
-Pi Client is a small mod that comes with the launcher. Turn on **Pi Client** in a Fabric profile for Minecraft 26.3 or 26.4 and it is loaded when the game starts. Nothing is put in your mods folder, and turning the switch off removes it again.
+Pi Client is a small mod that comes with the launcher. Turn on **Pi Client** in a Fabric profile for Minecraft 1.21.11, 26.3 or 26.4 and it is loaded when the game starts. Nothing is put in your mods folder, and turning the switch off removes it again.
 
 In a world, open its menu with Right Shift (Right Ctrl if Meteor is installed) or with the button in the pause menu:
 
-- **HUD:** FPS, coordinates, direction, ping, speed, clicks per second, clock, play time, memory, keystrokes, armor and tool. Drag each part where you want it.
-- **Client:** zoom, always sprint, full brightness, no fire overlay, no damage shake. Both keys can be changed.
+- **HUD:** FPS, coordinates, direction, ping, speed, clicks per second, clock, play time, memory, keystrokes, mouse buttons, armor and tool, potion effects, biome, day and time, and the block you look at. Drag each part where you want it and choose the size.
+- **Look:** eight color themes for the menu and the HUD, and bloom, a glow around bright things. Set how strong it is, how far it reaches and what glows. Bloom costs some FPS (20 to 35% on a Pi 5).
+- **Client:** zoom (scroll to change how close), always sprint, full brightness, no fire overlay, no damage shake, hide boss bars or the scoreboard, and a message with the place where you died. Both keys can be changed.
 - **Performance:** hide particles, weather, clouds, shadows, texture animations, and far mobs and chests, or slow the game down in the background. Pick single switches or a preset.
 
 It only changes what you see on your own screen, plus the sprint key. Some servers don't allow full brightness.

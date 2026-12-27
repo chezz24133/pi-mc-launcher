@@ -12,13 +12,26 @@ public enum Feature {
     SESSION(Tab.HUD, "Play time", "Time since you started the game", false),
     MEMORY(Tab.HUD, "Memory", "How much of the game's memory is in use", false),
     KEYSTROKES(Tab.HUD, "Keystrokes", "Shows the movement keys you press", false),
+    MOUSE(Tab.HUD, "Mouse buttons", "Shows the mouse buttons you press and your clicks per second", false),
     ARMOR(Tab.HUD, "Armor and tool", "Your armor and held item with their durability", false),
+    EFFECTS(Tab.HUD, "Potion effects", "Your effects and how long they last", false),
+    BIOME(Tab.HUD, "Biome", "The biome you are in", false),
+    DAY(Tab.HUD, "Day and time", "The day and time in the world", false),
+    TARGET(Tab.HUD, "Block you look at", "The name of the block under the crosshair", false),
 
-    ZOOM(Tab.CLIENT, "Zoom", "Hold the zoom key to look closer", true),
+    BLOOM(Tab.LOOK, "Bloom", "Bright things glow. Costs some FPS", false),
+    HUD_BACK(Tab.LOOK, "HUD background", "A dark box behind each part of the HUD", true),
+    HUD_COLOR(Tab.LOOK, "Colored HUD text", "HUD text in the color of the theme", false),
+    HUD_SHADOW(Tab.LOOK, "HUD text shadow", "A shadow under the HUD text", true),
+
+    ZOOM(Tab.CLIENT, "Zoom", "Hold the zoom key to look closer, scroll to change how close", true),
     SPRINT(Tab.CLIENT, "Always sprint", "Sprint without holding the sprint key", false),
     FULLBRIGHT(Tab.CLIENT, "Full brightness", "See in the dark. Some servers don't allow this", false),
     LOW_FIRE(Tab.CLIENT, "Hide fire overlay", "No flames across the screen while burning", false),
     NO_HURT_TILT(Tab.CLIENT, "No damage shake", "The camera doesn't tilt when you are hit", false),
+    NO_BOSS_BAR(Tab.CLIENT, "Hide boss bars", "No health bars of bosses at the top", false),
+    NO_SCOREBOARD(Tab.CLIENT, "Hide scoreboard", "No scoreboard at the side of the screen", false),
+    DEATH_COORDS(Tab.CLIENT, "Tell where I died", "Writes the place in your chat. Only you see it", true),
 
     NO_PARTICLES(Tab.PERFORMANCE, "No particles", "Hides smoke, block dust, potion swirls and so on", false),
     NO_WEATHER(Tab.PERFORMANCE, "No rain or snow", "Weather still happens, it just isn't drawn", false),
@@ -30,7 +43,7 @@ public enum Feature {
     IDLE_FPS(Tab.PERFORMANCE, "Slow in background", "10 FPS while another window is in front", true);
 
     public enum Tab {
-        HUD("HUD"), CLIENT("Client"), PERFORMANCE("Performance");
+        HUD("HUD"), LOOK("Look"), CLIENT("Client"), PERFORMANCE("Performance");
 
         public final String title;
 

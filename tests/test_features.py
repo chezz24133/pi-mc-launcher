@@ -305,9 +305,12 @@ class TestModScanner(TempDataCase):
 class TestPiClient(TempDataCase):
     def setUp(self) -> None:
         super().setUp()
-        self.jar = self.tmp / "built.jar"
+        built = self.tmp / "built"
+        built.mkdir()
+        self.jar = built / "pi-client-mc26.jar"
         self.jar.write_bytes(b"v1")
-        patcher = mock.patch.object(pi_client, "BUILT_JAR", self.jar)
+        (built / "pi-client-mc1.21.11.jar").write_bytes(b"old minecraft")
+        patcher = mock.patch.object(pi_client, "JAR_FOLDER", built)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -318,18 +321,24 @@ class TestPiClient(TempDataCase):
         return jvm
 
     def test_added_only_when_it_can_work(self) -> None:
-        dest = self.paths.root / "pi-client" / "pi-client.jar"
+        dest = self.paths.root / "pi-client" / "pi-client-mc26.jar"
         self.assertEqual(self.args(), [f"-Dfabric.addMods={dest}"])
         self.assertEqual(dest.read_bytes(), b"v1")
         self.assertEqual(self.args("-Dfabric.addMods=/x.jar"), [f"-Dfabric.addMods=/x.jar:{dest}"])
-        for change in ({"pi_client": False}, {"loader": "vanilla"}, {"loader": "neoforge"}, {"mc_version": "1.21.11"}, {"mc_version": "26.2"}):
+        for change in ({"pi_client": False}, {"loader": "vanilla"}, {"loader": "neoforge"}, {"mc_version": "1.21.1"}, {"mc_version": "26.2"}):
             self.assertEqual(self.args(**change), [], change)
         self.assertEqual(len(self.args(mc_version="26.4.1")), 1)
         self.jar.unlink()
         self.assertEqual(self.args(), [])
 
+    def test_each_minecraft_gets_its_own_jar(self) -> None:
+        dest = self.paths.root / "pi-client" / "pi-client-mc1.21.11.jar"
+        self.assertEqual(self.args(mc_version="1.21.11"), [f"-Dfabric.addMods={dest}"])
+        self.assertEqual(dest.read_bytes(), b"old minecraft")
+
     def test_new_version_replaces_the_old_copy(self) -> None:
         self.args()
+        (self.paths.root / "pi-client" / "pi-client.jar").write_bytes(b"from launcher 1.4")
         self.jar.write_bytes(b"v2")
         self.args()
         self.assertEqual([p.read_bytes() for p in (self.paths.root / "pi-client").iterdir()], [b"v2"])

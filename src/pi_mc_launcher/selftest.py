@@ -32,7 +32,9 @@ def run() -> int:
     from .updates import install_kind
 
     failures: list[str] = []
-    if install_kind(LAUNCHER_PY) != "source" and unavailable_reason("fabric", "26.4"):
+    if install_kind(LAUNCHER_PY) != "source" and any(
+        unavailable_reason("fabric", mc) for mc in ("1.21.11", "26.4")
+    ):
         failures.append("the Pi Client mod is missing from this package")
     pages: list[str] = []
     opened = False

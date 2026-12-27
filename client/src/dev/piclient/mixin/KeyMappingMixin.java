@@ -14,9 +14,9 @@ abstract class KeyMappingMixin {
     @Inject(method = "click", at = @At("HEAD"))
     private static void piclient$countClicks(InputConstants.Key key, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.options.keyAttack.matches(key)) {
+        if (mc.options.keyAttack.saveString().equals(key.getName())) {
             PiClient.clicked(true);
-        } else if (mc.options.keyUse.matches(key)) {
+        } else if (mc.options.keyUse.saveString().equals(key.getName())) {
             PiClient.clicked(false);
         }
     }

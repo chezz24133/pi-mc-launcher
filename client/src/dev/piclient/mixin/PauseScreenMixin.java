@@ -1,5 +1,6 @@
 package dev.piclient.mixin;
 
+import dev.piclient.Compat;
 import dev.piclient.MenuScreen;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -26,7 +27,7 @@ abstract class PauseScreenMixin extends Screen {
     @Inject(method = "init", at = @At("TAIL"))
     private void piclient$addButton(CallbackInfo ci) {
         if (showPauseMenu) {
-            Button button = Button.builder(Component.literal("Pi Client"), b -> minecraft.gui.setScreen(new MenuScreen())).build();
+            Button button = Button.builder(Component.literal("Pi Client"), b -> Compat.setScreen(minecraft, new MenuScreen())).build();
             button.setWidth(70);
             button.setPosition(4, height - 24);
             addRenderableWidget(button);

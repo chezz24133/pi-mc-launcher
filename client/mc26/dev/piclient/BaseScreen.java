@@ -5,7 +5,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * A screen that works on every supported Minecraft version. 26.4 dropped the mouse and time arguments from the
+ * A screen for 26.3 and 26.4. 26.4 dropped the mouse and time arguments from the
  * drawing methods, so both forms are here and neither can carry @Override.
  */
 abstract class BaseScreen extends Screen {
@@ -13,14 +13,14 @@ abstract class BaseScreen extends Screen {
         super(Component.literal(title));
     }
 
-    protected abstract void draw(GuiGraphicsExtractor g, int mouseX, int mouseY);
+    protected abstract void draw(Canvas g, int mouseX, int mouseY);
 
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        draw(g, mouseX, mouseY);
+        draw(new Canvas(g), mouseX, mouseY);
     }
 
     public void extractRenderState(GuiGraphicsExtractor g) {
-        draw(g, (int) minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()),
+        draw(new Canvas(g), (int) minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()),
                 (int) minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
     }
 

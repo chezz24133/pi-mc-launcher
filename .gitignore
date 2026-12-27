@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+/build/
+/dist/
+# Launcher data (contains account tokens)
+config.json
+config.json.bak
+config.corrupt-*.json

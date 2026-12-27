@@ -1,0 +1,92 @@
+# PiMC Launcher
+
+A lightweight Minecraft: Java Edition launcher for **Raspberry Pi (ARM64 / ARM32 Linux)**. It has a native GTK4/Libadwaita interface and falls back to a simpler Tkinter one if GTK4 isn't installed. No pip packages are needed.
+
+## Features
+
+**Playing**
+- Vanilla, Fabric, Quilt, Forge, NeoForge and custom version JSONs, with separate folders for every profile.
+- ARM builds of LWJGL are fetched automatically. Minecraft 1.13–1.18.2 is moved to LWJGL 3.2.3 where needed, the first release with ARM builds.
+- The right Java is picked for each version, and Temurin is downloaded into the launcher's folder if you don't have it.
+- Optional x86 mode through box64 or FEX.
+- Per-profile memory, window size, fullscreen, environment variables, wrapper command and JVM flags, with a tuner that suggests flags.
+- **Repair** re-checks every file of a version and downloads damaged ones again.
+
+**Mods and modpacks**
+- Search, install and update mods from Modrinth (or CurseForge with an API key), including required dependencies.
+- Browse and install Modrinth modpacks, import `.mrpack` files, and export a profile as `.mrpack`.
+- Resource packs, shader packs, and the one-click Pi FPS Pack.
+- A scanner that finds missing dependencies, duplicates, and mods made for another version or loader.
+
+**Worlds**
+- Back up, restore, import and open worlds, or jump straight into one (Minecraft 1.20 or newer).
+- Browse screenshots.
+- Snapshots of worlds and settings before each launch, with rollback. The state before a rollback is saved too.
+
+**Servers and accounts**
+- Server bookmarks and a server list with live status, including addresses that use SRV records.
+- Offline accounts, Microsoft tokens, and import from Prism Launcher. Skin and cape preview and upload.
+
+**Everything else**
+- Console with search, and explanations for common crashes.
+- Storage overview with clean-up, app-menu shortcuts for profiles, and trash instead of permanent deletion.
+
+## Download
+
+Get the latest version from the [Releases page](https://github.com/chezz24133/pi-mc-launcher/releases/latest).
+
+- **AppImage (arm64):** nothing to install, and it also runs on older systems such as Raspberry Pi OS Bookworm. Make it executable (`chmod +x PiMC-Launcher-*.AppImage`), then open it.
+- **.deb:** for Debian 13, Ubuntu 24.04, Raspberry Pi OS (Trixie) or newer. Install it with `sudo apt install ./pimc-launcher_*_all.deb`.
+
+Java is not included in either one. The launcher uses the Java you have or downloads the right one.
+
+## Run from source
+
+
+```bash
+sudo apt update
+sudo apt install -y python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+```
+
+For the Tkinter fallback, install `python3-tk` instead of the last three packages. The fallback has the basics: profiles, mods, versions, accounts and the console.
+
+Then start it:
+
+```bash
+python3 launcher.py
+```
+
+Start a profile right away, by name or id:
+
+```bash
+python3 launcher.py --launch "My Profile"
+```
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Enter | Play |
+| Ctrl+1 to Ctrl+6 | Switch tab |
+| Ctrl+, | Settings |
+| F5 | Refresh |
+
+## Data folder
+
+Everything is stored in `~/.local/share/pi-mc-launcher`. Set `PI_MC_DIR=/path/to/dir` to use another folder.
+
+If `config.json` gets damaged, the launcher loads the last good copy (`config.json.bak`) and keeps the damaged file next to it.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+## Releases
+
+Every push to `main` that changes more than documentation is tested on GitHub's arm64 machines, then published as a new release with both packages. To pick the version number, change `__version__` in `src/pi_mc_launcher/__init__.py`. If that version is already released, the build number is added (for example `1.2.0-15`).
+
+To build the packages yourself, run `packaging/build-deb.sh` or `packaging/build-appimage.sh`.
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

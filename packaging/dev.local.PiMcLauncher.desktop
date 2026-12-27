@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PiMC Launcher
+Comment=Minecraft: Java Edition launcher for Raspberry Pi
+Exec=pimc-launcher
+Icon=dev.local.PiMcLauncher
+Terminal=false
+Categories=Game;
+Keywords=minecraft;mods;fabric;forge;
+StartupWMClass=dev.local.PiMcLauncher

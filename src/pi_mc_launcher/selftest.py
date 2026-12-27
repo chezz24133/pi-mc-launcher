@@ -1,0 +1,69 @@
+"""`launcher.py --self-test`: open the real window with an empty data folder and check the basics."""
+
+from __future__ import annotations
+
+import ssl
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+
+def run() -> int:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, GdkPixbuf, GLib, Gtk
+
+    print(
+        f"Python {sys.version.split()[0]}, GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()}, "
+        f"Adwaita {Adw.VERSION_S}, {ssl.OPENSSL_VERSION}"
+    )
+    print("Image formats:", " ".join(sorted(f.get_name() for f in GdkPixbuf.Pixbuf.get_formats())))
+
+    url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+    with urllib.request.urlopen(url, timeout=30) as resp:
+        print("Download over HTTPS:", resp.status)
+
+    from .gui_gtk import PiMcLauncherApplication
+
+    failures: list[str] = []
+    pages: list[str] = []
+    opened = False
+    sys.excepthook = lambda _t, exc, _tb: failures.append(repr(exc))
+    with tempfile.TemporaryDirectory(prefix="pimc-selftest-", ignore_cleanup_errors=True) as tmp:
+        app = PiMcLauncherApplication(data_dir=Path(tmp))
+        start = time.monotonic()
+
+        def tick() -> bool:
+            nonlocal opened
+            win = app._win
+            if win is None or not win.get_mapped():
+                if time.monotonic() - start < 40:
+                    return True
+                failures.append("the window did not open")
+            elif not opened:
+                opened = True
+                pages.extend(p.get_name() for p in win.stack.get_pages())
+                print(f"Window opened after {time.monotonic() - start:.1f} s; tabs:", " ".join(pages))
+                return True
+            elif pages:
+                win.stack.set_visible_child_name(pages.pop(0))
+                return True
+            else:
+                win._open_settings_dialog()
+                if win.get_visible_dialog() is None:
+                    failures.append("the settings dialog did not open")
+            app.quit()
+            return False
+
+        GLib.timeout_add(300, tick)
+        app.run(None)
+    if not opened:
+        failures.append("the app stopped before its window opened")
+    for failure in failures:
+        print("FAILED:", failure)
+    print("Self-test", "failed" if failures else "passed")
+    return 1 if failures else 0

@@ -1,0 +1,355 @@
+"""Tests for recovery, worlds, snapshots, sharing and launch options. No network access."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from pi_mc_launcher import config, diagnostics, extras, loaders, mods, mojang, runner, servers, snapshots
+from pi_mc_launcher.accounts import make_offline_account
+
+
+class TempDataCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.paths = config.LauncherPaths(self.tmp / "data")
+        self.cfg = config.load_config(self.paths)
+        self.profile = self.cfg.profiles[0]
+        self.game = self.paths.game_dir(self.profile)
+        self.game.mkdir(parents=True, exist_ok=True)
+
+    def make_world(self, name: str = "World") -> Path:
+        world = self.game / "saves" / name
+        (world / "region").mkdir(parents=True)
+        (world / "level.dat").write_bytes(b"level-1")
+        (world / "region" / "r.0.0.mca").write_bytes(b"chunk-1")
+        return world
+
+
+class TestConfigRecovery(TempDataCase):
+    def test_damaged_config_falls_back_to_backup(self) -> None:
+        self.profile.name = "Keep Me"
+        config.save_config(self.paths, self.cfg)
+        config.save_config(self.paths, self.cfg)  # the second save makes a backup of the first
+        self.paths.config_file.write_text('{"profiles": [', encoding="utf-8")
+        self.assertEqual(config.load_config(self.paths).profiles[0].name, "Keep Me")
+        self.assertTrue(list(self.paths.config_file.parent.glob("config.corrupt-*.json")))
+
+    def test_config_is_private(self) -> None:
+        config.save_config(self.paths, self.cfg)
+        self.assertEqual(self.paths.config_file.stat().st_mode & 0o777, 0o600)
+
+    def test_new_profile_does_not_adopt_existing_folder(self) -> None:
+        first = config.unique_profile_id(self.paths, self.cfg, "My Pack")
+        self.paths.instance_path(first).mkdir(parents=True)
+        self.assertNotEqual(config.unique_profile_id(self.paths, self.cfg, "My Pack"), first)
+
+
+class TestWorlds(TempDataCase):
+    def test_backup_then_import_never_overwrites(self) -> None:
+        world = self.make_world()
+        backup = extras.backup_world(world, self.tmp / "backups")
+        (world / "level.dat").write_bytes(b"level-2")
+        restored = extras.import_world(backup, self.game)
+        self.assertNotEqual(restored, world)
+        self.assertEqual((restored / "level.dat").read_bytes(), b"level-1")
+        self.assertEqual((world / "level.dat").read_bytes(), b"level-2")
+
+    def test_import_rejects_non_worlds_and_path_traversal(self) -> None:
+        plain = self.tmp / "plain.zip"
+        with zipfile.ZipFile(plain, "w") as zf:
+            zf.writestr("readme.txt", "hi")
+        with self.assertRaises(ValueError):
+            extras.import_world(plain, self.game)
+
+        evil = self.tmp / "evil.zip"
+        with zipfile.ZipFile(evil, "w") as zf:
+            zf.writestr("W/level.dat", "x")
+            zf.writestr("W/../../../escaped.txt", "x")
+        try:
+            extras.import_world(evil, self.game)
+        except ValueError:
+            pass
+        self.assertFalse(list(self.tmp.rglob("escaped.txt")))
+        self.assertFalse(list((self.game / "saves").glob(".importing-*")))
+
+
+class TestSnapshots(TempDataCase):
+    def test_rollback_removes_newer_chunks_and_keeps_other_worlds(self) -> None:
+        world = self.make_world()
+        snap = snapshots.create_snapshot(self.paths, self.profile)
+        (world / "level.dat").write_bytes(b"level-2")
+        (world / "region" / "r.1.0.mca").write_bytes(b"new chunk")
+        other = self.make_world("Other")
+
+        snapshots.restore_snapshot(self.paths, self.profile, snap.manifest_path)
+        self.assertEqual((world / "level.dat").read_bytes(), b"level-1")
+        self.assertFalse((world / "region" / "r.1.0.mca").exists())
+        self.assertTrue((other / "level.dat").is_file())
+
+        undo = next(s for s in snapshots.list_snapshots(self.paths, self.profile) if s.label == "pre-rollback")
+        snapshots.restore_snapshot(self.paths, self.profile, undo.manifest_path)
+        self.assertEqual((world / "region" / "r.1.0.mca").read_bytes(), b"new chunk")
+
+    def test_incomplete_snapshot_changes_nothing(self) -> None:
+        world = self.make_world()
+        snap = snapshots.create_snapshot(self.paths, self.profile)
+        (world / "level.dat").write_bytes(b"level-2")
+        for obj in (self.paths.root / "snapshots" / "objects").rglob("*"):
+            if obj.is_file() and obj.read_bytes() == b"chunk-1":
+                obj.unlink()
+        with self.assertRaises(RuntimeError):
+            snapshots.restore_snapshot(self.paths, self.profile, snap.manifest_path)
+        self.assertEqual((world / "level.dat").read_bytes(), b"level-2")
+
+    def test_prune_keeps_manual_and_newest_automatic(self) -> None:
+        world = self.make_world()
+        label = sorted(snapshots.AUTO_LABELS)[0]
+        manual = snapshots.create_snapshot(self.paths, self.profile)
+        for i in range(4):
+            (world / "level.dat").write_bytes(b"auto-%d" % i)
+            snapshots.create_snapshot(self.paths, self.profile, label)
+        deleted, freed = snapshots.prune_auto_snapshots(self.paths, 2, self.profile)
+        left = snapshots.list_snapshots(self.paths, self.profile)
+        self.assertEqual((deleted, len(left)), (2, 3))
+        self.assertGreater(freed, 0)
+        self.assertIn(manual.manifest_path, [s.manifest_path for s in left])
+        snapshots.restore_snapshot(self.paths, self.profile, manual.manifest_path)
+        self.assertEqual((world / "level.dat").read_bytes(), b"level-1")
+
+
+class TestSharing(TempDataCase):
+    def test_mrpack_roundtrip_without_network(self) -> None:
+        (self.game / "mods").mkdir(exist_ok=True)
+        (self.game / "mods" / "mine.jar").write_bytes(b"jar")
+        (self.game / "config").mkdir(exist_ok=True)
+        (self.game / "config" / "a.toml").write_text("x=1", encoding="utf-8")
+        self.profile.loader, self.profile.loader_version = "fabric", "0.16.10"
+        out = self.tmp / "pack.mrpack"
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):
+            extras.export_mrpack(self.paths, self.profile, out)
+        with zipfile.ZipFile(out) as zf:
+            index = json.loads(zf.read("modrinth.index.json"))
+            self.assertIn("overrides/mods/mine.jar", zf.namelist())
+        self.assertEqual(index["dependencies"]["minecraft"], self.profile.mc_version)
+        copy = extras.import_mrpack(out, self.paths, self.cfg)
+        self.assertEqual((self.paths.game_dir(copy) / "config" / "a.toml").read_text(encoding="utf-8"), "x=1")
+
+    def test_desktop_shortcut_escapes_names(self) -> None:
+        self.profile.name = "Evil\nExec=rm -rf"
+        entry = extras.create_desktop_shortcut(self.profile, Path("/opt/a b/launcher.py"), self.tmp).read_text()
+        execs = [line for line in entry.splitlines() if line.startswith("Exec=")]
+        self.assertEqual(execs, [f'Exec=python3 "/opt/a b/launcher.py" --launch "{self.profile.id}"'])
+
+
+class TestLaunchOptions(TempDataCase):
+    def command(self, mc: str, **kwargs: str) -> tuple[list[str], dict[str, str]]:
+        self.profile.mc_version, self.profile.java_path = mc, sys.executable
+        jar = self.tmp / "client.jar"
+        jar.write_bytes(b"")
+        version = {"id": mc, "mainClass": "Main"}
+        if runner.supports_quick_play(mc):
+            quick = {"action": "allow", "features": {"is_quick_play_multiplayer": True}}
+            value = ["--quickPlayMultiplayer", "${quickPlayMultiplayer}"]
+            version["arguments"] = {"jvm": [], "game": [{"rules": [quick], "value": value}]}
+        else:
+            version["minecraftArguments"] = "--username ${auth_player_name}"
+        prepared = mojang.PreparedLaunch(
+            version_id=mc,
+            resolved_json=version,
+            client_jar=jar,
+            classpath=[jar],
+            natives_dir=self.tmp,
+            assets_dir=self.tmp,
+            asset_index_id=mc,
+            java_major_required=8,
+        )
+        with mock.patch.object(runner, "java_major_of", return_value=21, create=True):
+            return runner.build_launch_command(self.paths, self.profile, make_offline_account("Steve"), prepared, **kwargs)
+
+    def test_old_versions_join_servers_with_legacy_flags(self) -> None:
+        cmd, _ = self.command("1.16.5", quick_play_server="play.example.net:25570")
+        self.assertEqual(cmd[cmd.index("--server") + 1], "play.example.net")
+        self.assertEqual(cmd[cmd.index("--port") + 1], "25570")
+        self.assertNotIn("--quickPlayMultiplayer", cmd)
+        cmd, _ = self.command("1.21.4", quick_play_server="play.example.net:25570")
+        self.assertEqual(cmd[cmd.index("--quickPlayMultiplayer") + 1], "play.example.net:25570")
+        cmd, _ = self.command("1.21.4")
+        self.assertNotIn("--quickPlayMultiplayer", cmd)
+
+    def test_env_wrapper_and_fullscreen(self) -> None:
+        self.profile.env_vars = 'FOO=1 BAR="two words"'
+        self.profile.wrapper_command = "env -u NOTHING"
+        self.profile.fullscreen = True
+        cmd, env = self.command("1.21.4")
+        self.assertEqual(cmd[:3], ["env", "-u", "NOTHING"])
+        self.assertEqual((env["FOO"], env["BAR"]), ("1", "two words"))
+        self.assertIn("--fullscreen", cmd)
+
+    def test_bad_env_vars_are_explained(self) -> None:
+        for bad in ("FOO", "1A=2", 'A="open'):
+            with self.assertRaises(ValueError):
+                runner.parse_env_vars(bad)
+
+
+class TestVersionRules(unittest.TestCase):
+    def test_minecraft_version_ranges(self) -> None:
+        for mc, rule, ok in (
+            ("1.21.1", "[1.21,1.21.1)", False),
+            ("1.21", "[1.21,1.21.1)", True),
+            ("1.21.4", ">=1.21.2 <1.21.5", True),
+            ("1.21.5", ">=1.21.2 <1.21.5", False),
+            ("1.20.4", "~1.20.1", True),
+            ("1.21.1", "~1.20.1", False),
+            ("1.21.4", "1.21.x", True),
+            ("1.21.4", "*", True),
+        ):
+            with self.subTest(mc=mc, rule=rule):
+                self.assertEqual(diagnostics._check_mc_mismatch(mc, rule) is None, ok)
+
+    def test_lwjgl_without_arm_natives_is_raised(self) -> None:
+        self.assertEqual(mojang._arm_lwjgl_version("3.2.2"), "3.2.3")
+        self.assertEqual(mojang._arm_lwjgl_version("3.3.3"), "3.3.3")
+
+
+class TestLoaderFiles(TempDataCase):
+    """Forge/NeoForge installers build jars that the version JSON does not list."""
+
+    JAR = "net/neoforged/neoforge/21.1.268/neoforge-21.1.268-client.jar"
+    VID = "neoforge-21.1.268"
+
+    def setUp(self) -> None:
+        super().setUp()
+        installer = self.tmp / "installer.jar"
+        with zipfile.ZipFile(installer, "w") as zf:
+            data = {"PATCHED": {"client": "[net.neoforged:neoforge:21.1.268:client]"}, "SHA": {"client": "'abc'"}}
+            zf.writestr("install_profile.json", json.dumps({"data": data, "libraries": []}))
+        vdir = self.paths.versions_dir / self.VID
+        vdir.mkdir(parents=True)
+        (vdir / f"{self.VID}.json").write_text("{}", encoding="utf-8")
+        self.jar = self.paths.libraries_dir / self.JAR
+
+        def fake_download(_url: str, dest: Path, *_a: object, **_k: object) -> None:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(installer.read_bytes())
+
+        def fake_run(*_a: object, **_k: object) -> mock.Mock:
+            self.jar.parent.mkdir(parents=True, exist_ok=True)
+            self.jar.write_bytes(b"patched")
+            return mock.Mock(stdout=iter([]), wait=lambda: 0)
+
+        for target, repl in (("download_file", fake_download), ("pick_best_java", lambda _m: "java")):
+            patcher = mock.patch.object(loaders, target, repl)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(loaders.subprocess, "Popen", side_effect=fake_run)
+        self.popen = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_missing_files_are_rebuilt_once(self) -> None:
+        self.assertFalse(loaders.is_loader_installed(self.paths, self.VID))
+        loaders._install_neoforge(self.paths, "21.1.268")
+        self.assertTrue(self.jar.is_file())
+        loaders._install_neoforge(self.paths, "21.1.268")
+        self.assertEqual(self.popen.call_count, 1)
+        self.jar.unlink()
+        loaders._install_neoforge(self.paths, "21.1.268")
+        self.assertEqual(self.popen.call_count, 2)
+
+    def test_repair_notices_same_size_damage(self) -> None:
+        loaders._install_neoforge(self.paths, "21.1.268")
+        self.jar.write_bytes(b"PATCHED")
+        self.assertTrue(loaders.is_loader_installed(self.paths, self.VID))
+        loaders._install_neoforge(self.paths, "21.1.268", repair=True)
+        self.assertEqual(self.jar.read_bytes(), b"patched")
+
+
+class TestModScanner(TempDataCase):
+    def add_mod(self, name: str, toml: str, wrap: bool = False) -> None:
+        folder = self.game / "mods"
+        folder.mkdir(exist_ok=True)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("META-INF/neoforge.mods.toml", toml)
+        if wrap:  # a jar that only carries another mod
+            inner, buf = buf.getvalue(), io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as zf:
+                zf.writestr("META-INF/jarjar/inner-1.0.jar", inner)
+        (folder / name).write_bytes(buf.getvalue())
+
+    def test_wrapped_dependency_and_neoforge_1_21_rule(self) -> None:
+        dep = '[[dependencies.a]]\nmodId="{}"\ntype="required"\nversionRange="{}"\n'
+        self.add_mod("a.jar", '[[mods]]\nmodId="a"\n' + dep.format("lib_b", "[1,)") + dep.format("minecraft", "[1.21,1.21.1)"))
+        report = diagnostics.scan_mods_folder(self.game / "mods", "1.21.1", "neoforge")
+        self.assertIn("lib_b", report.missing_deps)
+        self.add_mod("wrapper.jar", '[[mods]]\nmodId="lib_b"\n', wrap=True)
+        report = diagnostics.scan_mods_folder(self.game / "mods", "1.21.1", "neoforge")
+        self.assertEqual((report.missing_deps, report.version_mismatches), ({}, []))
+        self.assertIsNotNone(diagnostics._check_mc_mismatch("1.21.1", "[1.21,1.21.1)", "forge"))
+
+
+class TestServerAddresses(unittest.TestCase):
+    def test_parse_address(self) -> None:
+        for text, want in (
+            ("mc.example.net", ("mc.example.net", 25565)),
+            ("mc.example.net:1234", ("mc.example.net", 1234)),
+            ("[2001:db8::1]:1234", ("2001:db8::1", 1234)),
+            ("2001:db8::1", ("2001:db8::1", 25565)),
+        ):
+            self.assertEqual(servers.parse_server_address(text), want)
+
+    def test_srv_response(self) -> None:
+        def name(host: str) -> bytes:
+            return b"".join(bytes([len(p)]) + p.encode() for p in host.split(".")) + b"\0"
+
+        rdata = struct.pack("!HHH", 0, 5, 25599) + name("real.example.net")
+        packet = (
+            struct.pack("!6H", 7, 0x8180, 1, 1, 0, 0)
+            + name("_minecraft._tcp.example.net")
+            + struct.pack("!HH", 33, 1)
+            + b"\xc0\x0c"
+            + struct.pack("!HHIH", 33, 1, 60, len(rdata))
+            + rdata
+        )
+        self.assertEqual(servers._parse_srv_response(packet, 7), ("real.example.net", 25599))
+        self.assertIsNone(servers._parse_srv_response(packet, 8))
+        loop = packet[:12] + b"\xc0\x0c" + packet[12:]
+        try:  # a name that points at itself must not hang
+            servers._parse_srv_response(loop, 7)
+        except ValueError:
+            pass
+
+
+class TestDownloads(TempDataCase):
+    def test_failed_download_keeps_the_old_file(self) -> None:
+        dest = self.tmp / "file.bin"
+        dest.write_bytes(b"good")
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")), mock.patch("time.sleep"):
+            with self.assertRaises(OSError):
+                mojang.download_file("https://example.invalid/x", dest, "0" * 40)
+        self.assertEqual(dest.read_bytes(), b"good")
+        self.assertEqual([p.name for p in self.tmp.iterdir() if p.is_file()], ["file.bin"])
+
+    def test_unsafe_mod_filenames(self) -> None:
+        for bad in ("../../evil.jar", "/etc/evil.jar"):
+            try:
+                self.assertNotIn(os.sep, mods.safe_filename(bad))
+            except ValueError:
+                pass
+
+
+if __name__ == "__main__":
+    unittest.main()

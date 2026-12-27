@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import __version__
+from . import __version__, pi_client
 from .accounts import OfflineAccount
 from .bundle import child_env
 from .config import (
@@ -240,6 +240,7 @@ def build_launch_command(
     if profile.fullscreen and "--fullscreen" not in game_args:
         game_args.append("--fullscreen")
 
+    pi_client.add_to_command(paths, profile, jvm_args)
     if "-cp" not in jvm_args and "-classpath" not in jvm_args:
         jvm_args.extend(["-cp", classpath_str])
 

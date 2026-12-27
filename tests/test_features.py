@@ -17,7 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from pi_mc_launcher import config, diagnostics, extras, loaders, mods, mojang, runner, servers, snapshots, updates
+from pi_mc_launcher import config, diagnostics, extras, loaders, mods, mojang, runner, pi_client, servers, snapshots, updates
 from pi_mc_launcher.accounts import make_offline_account
 
 
@@ -300,6 +300,46 @@ class TestModScanner(TempDataCase):
         report = diagnostics.scan_mods_folder(self.game / "mods", "1.21.1", "neoforge")
         self.assertEqual((report.missing_deps, report.version_mismatches), ({}, []))
         self.assertIsNotNone(diagnostics._check_mc_mismatch("1.21.1", "[1.21,1.21.1)", "forge"))
+
+
+class TestPiClient(TempDataCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.jar = self.tmp / "built.jar"
+        self.jar.write_bytes(b"v1")
+        patcher = mock.patch.object(pi_client, "BUILT_JAR", self.jar)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def args(self, *before: str, **profile: object) -> list[str]:
+        values = {"loader": "fabric", "mc_version": "26.4", "pi_client": True, **profile}
+        jvm = list(before)
+        pi_client.add_to_command(self.paths, config.Profile(id="p", name="P", **values), jvm)
+        return jvm
+
+    def test_added_only_when_it_can_work(self) -> None:
+        dest = self.paths.root / "pi-client" / "pi-client.jar"
+        self.assertEqual(self.args(), [f"-Dfabric.addMods={dest}"])
+        self.assertEqual(dest.read_bytes(), b"v1")
+        self.assertEqual(self.args("-Dfabric.addMods=/x.jar"), [f"-Dfabric.addMods=/x.jar:{dest}"])
+        for change in ({"pi_client": False}, {"loader": "vanilla"}, {"loader": "neoforge"}, {"mc_version": "1.21.11"}, {"mc_version": "26.2"}):
+            self.assertEqual(self.args(**change), [], change)
+        self.assertEqual(len(self.args(mc_version="26.4.1")), 1)
+        self.jar.unlink()
+        self.assertEqual(self.args(), [])
+
+    def test_new_version_replaces_the_old_copy(self) -> None:
+        self.args()
+        self.jar.write_bytes(b"v2")
+        self.args()
+        self.assertEqual([p.read_bytes() for p in (self.paths.root / "pi-client").iterdir()], [b"v2"])
+
+    def test_switch_is_saved(self) -> None:
+        cfg = config.load_config(self.paths)
+        self.assertFalse(cfg.active_profile().pi_client)
+        cfg.active_profile().pi_client = True
+        config.save_config(self.paths, cfg)
+        self.assertTrue(config.load_config(self.paths).active_profile().pi_client)
 
 
 class TestLauncherUpdates(TempDataCase):

@@ -30,7 +30,7 @@ from .accounts import (
     set_active_cape,
     upload_minecraft_skin,
 )
-from . import __version__
+from . import __version__, pi_client
 from .bundle import child_env, launch_command
 from .config import (
     X86_WRAPPERS,
@@ -409,6 +409,11 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.loader_ver_model = Gtk.StringList.new(["Latest Stable"])
         self.ed_loader_ver_row = Adw.ComboRow(title="Loader Version", model=self.loader_ver_model)
         grp_ver.add(self.ed_loader_ver_row)
+
+        self.ed_client_row = Adw.SwitchRow(title="Pi Client")
+        grp_ver.add(self.ed_client_row)
+        for row in (self.ed_loader_row, self.ed_mc_ver_row):
+            row.connect("notify::selected", lambda _r, _p: self._refresh_client_row())
 
         prefs.add(grp_ver)
 
@@ -1186,6 +1191,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.ed_res_row.set_selected(self.resolutions.index(res_str))
         self.ed_fullscreen_row.set_active(p.fullscreen)
         self.ed_wrapper_row.set_text(p.wrapper_command)
+        self.ed_client_row.set_active(p.pi_client)
+        self._refresh_client_row()
         self.ed_env_row.set_text(p.env_vars)
 
         java_paths = [jp for jp, _ in self.java_options]
@@ -1725,6 +1732,15 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.cfg.auto_close = row.get_active()
         save_config(self.paths, self.cfg)
 
+    def _refresh_client_row(self) -> None:
+        """Pi Client only works with some versions: say so instead of letting the switch do nothing."""
+        ldr_idx, mc_idx = self.ed_loader_row.get_selected(), self.ed_mc_ver_row.get_selected()
+        loader = LOADERS[ldr_idx] if 0 <= ldr_idx < len(LOADERS) else ""
+        mc = self.mc_dropdown_values[mc_idx] if 0 <= mc_idx < len(self.mc_dropdown_values) else ""
+        reason = pi_client.unavailable_reason(loader, mc)
+        self.ed_client_row.set_subtitle(reason or pi_client.MENU_HELP)
+        self.ed_client_row.set_sensitive(not reason)
+
     def _save_current_profile(self, show_toast: bool = False) -> None:
         prof = self.cfg.active_profile()
         name = self.ed_name_row.get_text().strip()
@@ -1751,6 +1767,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             prof.width, prof.height = int(w), int(h)
         prof.fullscreen = self.ed_fullscreen_row.get_active()
         prof.wrapper_command = self.ed_wrapper_row.get_text().strip()
+        prof.pi_client = self.ed_client_row.get_active()
         prof.env_vars = self.ed_env_row.get_text().strip()
 
         java_idx = self.ed_java_row.get_selected()

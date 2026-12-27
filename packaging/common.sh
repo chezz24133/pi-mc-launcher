@@ -14,6 +14,8 @@ install_app() {
     mkdir -p "$app/src/pi_mc_launcher" "$1/usr/share/applications" "$1/usr/share/icons/hicolor/scalable/apps"
     install -m755 "$ROOT/launcher.py" "$app/launcher.py"
     install -m644 "$ROOT"/src/pi_mc_launcher/*.py "$app/src/pi_mc_launcher/"
+    [[ -f "$ROOT/src/pi_mc_launcher/pi-client.jar" ]] || { echo "Run packaging/build_client.py first" >&2; exit 1; }
+    install -m644 "$ROOT/src/pi_mc_launcher/pi-client.jar" "$app/src/pi_mc_launcher/"
     sed -i "s/^__version__ = .*/__version__ = \"$VERSION\"/" "$app/src/pi_mc_launcher/__init__.py"
     install -m644 "$ROOT/packaging/$APP_ID.desktop" "$1/usr/share/applications/"
     install -m644 "$ROOT/packaging/$APP_ID.svg" "$1/usr/share/icons/hicolor/scalable/apps/"

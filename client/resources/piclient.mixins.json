@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "dev.piclient.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "BlockEntityRenderDispatcherMixin", "CameraMixin", "EntityRenderDispatcherMixin", "EntityRendererMixin",
+    "FramerateLimitTrackerMixin", "GameRendererMixin", "HudMixin", "KeyMappingMixin", "KeyboardHandlerMixin", "LightmapMixin",
+    "MinecraftMixin", "OptionsMixin", "ParticleEngineMixin", "PauseScreenMixin", "ScreenEffectRendererMixin", "TextureAtlasMixin",
+    "WeatherEffectRendererMixin"
+  ],
+  "injectors": { "defaultRequire": 0 }
+}

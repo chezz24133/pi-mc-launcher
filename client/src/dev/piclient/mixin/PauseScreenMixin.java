@@ -1,0 +1,35 @@
+package dev.piclient.mixin;
+
+import dev.piclient.MenuScreen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/** A way in that still works when another mod has taken the menu key. */
+@Mixin(PauseScreen.class)
+abstract class PauseScreenMixin extends Screen {
+    @Shadow
+    @Final
+    private boolean showPauseMenu;
+
+    private PauseScreenMixin(Component title) {
+        super(title);
+    }
+
+    @Inject(method = "init", at = @At("TAIL"))
+    private void piclient$addButton(CallbackInfo ci) {
+        if (showPauseMenu) {
+            Button button = Button.builder(Component.literal("Pi Client"), b -> minecraft.gui.setScreen(new MenuScreen())).build();
+            button.setWidth(70);
+            button.setPosition(4, height - 24);
+            addRenderableWidget(button);
+        }
+    }
+}

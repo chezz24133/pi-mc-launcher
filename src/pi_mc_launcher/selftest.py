@@ -27,9 +27,13 @@ def run() -> int:
     with urllib.request.urlopen(url, timeout=30) as resp:
         print("Download over HTTPS:", resp.status)
 
-    from .gui_gtk import PiMcLauncherApplication
+    from .gui_gtk import LAUNCHER_PY, PiMcLauncherApplication
+    from .pi_client import unavailable_reason
+    from .updates import install_kind
 
     failures: list[str] = []
+    if install_kind(LAUNCHER_PY) != "source" and unavailable_reason("fabric", "26.4"):
+        failures.append("the Pi Client mod is missing from this package")
     pages: list[str] = []
     opened = False
     sys.excepthook = lambda _t, exc, _tb: failures.append(repr(exc))

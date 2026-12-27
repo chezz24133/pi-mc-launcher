@@ -32,6 +32,18 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi (ARM64 / ARM32
 - Built-in updates: the launcher checks GitHub Releases at startup and can install a new version for you. Turn it off in Settings.
 - Storage overview with clean-up, app-menu shortcuts for profiles, and trash instead of permanent deletion.
 
+## Pi Client
+
+Pi Client is a small mod that comes with the launcher. Turn on **Pi Client** in a Fabric profile for Minecraft 26.3 or 26.4 and it is loaded when the game starts. Nothing is put in your mods folder, and turning the switch off removes it again.
+
+In a world, open its menu with Right Shift (Right Ctrl if Meteor is installed) or with the button in the pause menu:
+
+- **HUD:** FPS, coordinates, direction, ping, speed, clicks per second, clock, play time, memory, keystrokes, armor and tool. Drag each part where you want it.
+- **Client:** zoom, always sprint, full brightness, no fire overlay, no damage shake. Both keys can be changed.
+- **Performance:** hide particles, weather, clouds, shadows, texture animations, and far mobs and chests, or slow the game down in the background. Pick single switches or a preset.
+
+It only changes what you see on your own screen, plus the sprint key. Some servers don't allow full brightness.
+
 ## Download
 
 Get the latest version from the [Releases page](https://github.com/chezz24133/pi-mc-launcher/releases/latest).
@@ -63,6 +75,12 @@ Start a profile right away, by name or id:
 python3 launcher.py --launch "My Profile"
 ```
 
+The Pi Client mod is built separately. It needs JDK 25 and downloads Minecraft to compile against:
+
+```bash
+packaging/build_client.py
+```
+
 ## Keyboard shortcuts
 
 | Keys | Action |
@@ -88,6 +106,6 @@ python3 -m unittest discover -s tests
 
 Every push to `main` that changes more than documentation is tested on GitHub's arm64 machines, then published as a new release with both packages. To pick the version number, change `__version__` in `src/pi_mc_launcher/__init__.py`. If that version is already released, the build number is added (for example `1.2.0-15`).
 
-To build the packages yourself, run `packaging/build-deb.sh` or `packaging/build-appimage.sh`.
+To build the packages yourself, run `packaging/build_client.py` once, then `packaging/build-deb.sh` or `packaging/build-appimage.sh`.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

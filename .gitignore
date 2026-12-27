@@ -2,6 +2,8 @@ __pycache__/
 *.pyc
 /build/
 /dist/
+/src/pi_mc_launcher/pi-client.jar
+/src/pi_mc_launcher/pi-client.part
 # Launcher data (contains account tokens)
 config.json
 config.json.bak

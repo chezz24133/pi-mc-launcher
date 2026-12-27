@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "piclient",
+  "version": "${version}",
+  "name": "Pi Client",
+  "description": "HUD, zoom and performance switches for Minecraft on Raspberry Pi. Open the menu with Right Shift or from the pause menu.",
+  "contact": { "homepage": "https://github.com/chezz24133/pi-mc-launcher" },
+  "icon": "assets/piclient/icon.png",
+  "environment": "client",
+  "mixins": ["piclient.mixins.json"],
+  "depends": { "fabricloader": ">=0.16", "minecraft": ">=26.3 <26.5-", "java": ">=25" }
+}

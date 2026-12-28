@@ -28,6 +28,19 @@ from .mojang import PreparedLaunch, rules_allow
 from .system import IS_WINDOWS, NO_WINDOW, link
 
 
+BOX64_JVM_FLAGS = (
+    "-Dorg.lwjgl.system.allocator=system",
+    "-XX:+UnlockDiagnosticVMOptions",
+    "-XX:-TieredCompilation",
+    "-XX:-UseOnStackReplacement",
+    "-XX:UseAVX=0",
+    "-XX:UseSSE=2",
+    "-XX:-UseSHA",
+    "-XX:-UseAESIntrinsics",
+    "-XX:-UseCompressedOops",
+)
+
+
 def _expand_args(
     items: List[object],
     variables: Dict[str, str],
@@ -203,17 +216,7 @@ def build_launch_command(
     if wrapper_kind == "box64":
         # Prevent HotSpot C1->C2 make_not_entrant code-patching (+0x20 SIGSEGV), AVX/SSE4.2/SHA
         # intrinsics, and LWJGL's bundled libjemalloc.so crash under Box64 DynaRec on ARM64 Linux.
-        for flag in (
-            "-Dorg.lwjgl.system.allocator=system",
-            "-XX:+UnlockDiagnosticVMOptions",
-            "-XX:-TieredCompilation",
-            "-XX:-UseOnStackReplacement",
-            "-XX:UseAVX=0",
-            "-XX:UseSSE=2",
-            "-XX:-UseSHA",
-            "-XX:-UseAESIntrinsics",
-            "-XX:-UseCompressedOops",
-        ):
+        for flag in BOX64_JVM_FLAGS:
             if flag not in jvm_args:
                 jvm_args.append(flag)
     elif wrapper_kind == "fex":
@@ -223,6 +226,11 @@ def build_launch_command(
         for flag in _split_shell(profile.jvm_args, "Extra JVM Flags"):
             if flag not in jvm_args:
                 jvm_args.append(flag)
+        # A profile once used with Box64 may still have all of its workarounds. They only slow a native Java down.
+        # The one that unlocks other flags costs nothing, and the player's own flags may need it
+        if not wrapper_kind and all(flag in jvm_args for flag in BOX64_JVM_FLAGS):
+            drop = set(BOX64_JVM_FLAGS) - {"-XX:+UnlockDiagnosticVMOptions"}
+            jvm_args = [flag for flag in jvm_args if flag not in drop]
 
     if isinstance(arguments, dict):
         jvm_args.extend(_expand_args(arguments.get("jvm", []), variables, os_name, arch, features))

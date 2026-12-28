@@ -43,7 +43,7 @@ public enum Feature {
     IDLE_FPS(Tab.PERFORMANCE, "Slow in background", "10 FPS while another window is in front", true);
 
     public enum Tab {
-        HUD("HUD"), LOOK("Look"), CLIENT("Client"), PERFORMANCE("Performance");
+        HUD("HUD"), LOOK("Look"), CLIENT("Client"), PERFORMANCE("Performance"), TUNE("Tune");
 
         public final String title;
 

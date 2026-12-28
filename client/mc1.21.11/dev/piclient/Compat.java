@@ -1,6 +1,11 @@
 package dev.piclient;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.systems.RenderSystem;
+import java.util.stream.Stream;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -10,10 +15,28 @@ import net.minecraft.resources.Identifier;
 /** What is named or placed differently between Minecraft versions. This one is for 1.21.11. */
 public final class Compat {
     public static final boolean SAME_KEYS_AS_1_4 = false;
+    private static final boolean CAN_SCALE = Stream.of("iris", "vivecraft", "distanthorizons").noneMatch(FabricLoader.getInstance()::isModLoaded);
     /** The effect GameRendererBloomMixin runs, or null. */
     public static Identifier bloom;
 
     private Compat() {}
+
+    public static String graphics() {
+        return RenderSystem.getDevice().getRenderer();
+    }
+
+    public static int refreshRate(Minecraft mc) {
+        return mc.getWindow().getRefreshRate();
+    }
+
+    static RenderTarget newTarget(RenderTarget full, int w, int h) {
+        return new TextureTarget("Pi Client 3D", w, h, true);
+    }
+
+    /** Shader and VR mods bring their own way to draw the world. */
+    public static boolean canScale() {
+        return CAN_SCALE;
+    }
 
     public static InputConstants.Key key(int key) {
         return InputConstants.Type.KEYSYM.getOrCreate(key);

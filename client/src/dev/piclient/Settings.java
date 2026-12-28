@@ -34,6 +34,14 @@ public final class Settings {
     public static int bloomStart = 1;
     public static final int[] HUD_SIZES = {75, 100, 125, 150, 200};
     public static int hudSize = 100;
+    /** How sharp the 3D world is drawn, in percent of the window. */
+    public static final int[] RESOLUTIONS = {100, 85, 75, 60, 50};
+    public static int resolution = 100;
+    public static Tuner.Mode mode = Tuner.Mode.MANUAL;
+    /** Frames per second the tuner tries to reach. */
+    public static int goal = 30;
+    /** What the tuner changed, with the value from before. */
+    public static final Map<String, Integer> TUNED = new LinkedHashMap<>();
     /** Where moved HUD parts are, as a share of the free screen space (0 to 1). */
     public static final Map<Feature, float[]> POSITIONS = new EnumMap<>(Feature.class);
 
@@ -52,6 +60,10 @@ public final class Settings {
         int bloomSpread = 1;
         int bloomStart = 1;
         int hudSize = 100;
+        int resolution = 100;
+        String mode;
+        int goal = 30;
+        Map<String, Integer> tuned = new LinkedHashMap<>();
     }
 
     private Settings() {}
@@ -83,6 +95,16 @@ public final class Settings {
             bloomSpread = Math.clamp(data.bloomSpread, 0, Bloom.SPREADS.length - 1);
             bloomStart = Math.clamp(data.bloomStart, 0, Bloom.STARTS.length - 1);
             hudSize = Math.clamp(data.hudSize, HUD_SIZES[0], HUD_SIZES[HUD_SIZES.length - 1]);
+            resolution = Math.clamp(data.resolution, RESOLUTIONS[RESOLUTIONS.length - 1], RESOLUTIONS[0]);
+            for (Tuner.Mode m : Tuner.Mode.values()) {
+                if (m.name().equals(data.mode)) {
+                    mode = m;
+                }
+            }
+            goal = Math.clamp(data.goal, 10, 240);
+            if (data.tuned != null) {
+                TUNED.putAll(data.tuned);
+            }
             menuKey = key(data.menuKeyName, data.menuKey, menuKey);
             zoomKey = key(data.zoomKeyName, data.zoomKey, zoomKey);
         } catch (IOException | RuntimeException e) {
@@ -115,6 +137,10 @@ public final class Settings {
         data.bloomStart = bloomStart;
         data.hudSize = hudSize;
         data.menuSeen = menuSeen;
+        data.resolution = resolution;
+        data.mode = mode.name();
+        data.goal = goal;
+        data.tuned.putAll(TUNED);
         try {
             Files.createDirectories(FILE.getParent());
             Path temp = FILE.resolveSibling(FILE.getFileName() + ".tmp");

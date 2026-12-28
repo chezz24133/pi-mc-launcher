@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -52,14 +53,22 @@ public final class MenuScreen extends BaseScreen {
         int x = (width - w) / 2;
         int y = (height - panelH()) / 2 + 22;
         int third = (w - 2 * GAP) / 3;
-        int tabW = (w - (Feature.Tab.values().length - 1) * GAP) / Feature.Tab.values().length;
         int half = (w - GAP) / 2;
+        int words = 0;
         for (Feature.Tab t : Feature.Tab.values()) {
-            list.add(new Button(x + t.ordinal() * (tabW + GAP), y, tabW, ROW, t.title, null, t == tab, "", () -> {
+            words += font.width(t.title);
+        }
+        int tabs = Feature.Tab.values().length;
+        int padding = (w - (tabs - 1) * GAP - words) / tabs; // the same around each title
+        int tabX = x;
+        for (Feature.Tab t : Feature.Tab.values()) {
+            int tabW = t.ordinal() == tabs - 1 ? x + w - tabX : font.width(t.title) + padding;
+            list.add(new Button(tabX, y, tabW, ROW, t.title, null, t == tab, "", () -> {
                 tab = t;
                 scroll = 0;
                 waitingFor = 0;
             }));
+            tabX += tabW + GAP;
         }
         y += ROW + 8;
         scroll = Math.clamp(scroll, 0, Math.max(0, rows() - visibleRows()));
@@ -88,7 +97,7 @@ public final class MenuScreen extends BaseScreen {
                 list.add(new Button(x, y, third, ROW, "Move HUD…", null, false, "Drag each part where you want it",
                         () -> Compat.setScreen(minecraft, new MoveHudScreen())));
                 list.add(new Button(x + third + GAP, y, third, ROW, "Size: " + Settings.hudSize + "%", null, false,
-                        "How big the HUD is", () -> Settings.hudSize = nextSize()));
+                        "How big the HUD is", () -> Settings.hudSize = after(Settings.HUD_SIZES, Settings.hudSize)));
                 list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Reset places", null, false, "Put every part back",
                         Settings.POSITIONS::clear));
             }
@@ -116,17 +125,77 @@ public final class MenuScreen extends BaseScreen {
                 list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Most FPS", null, false, "Skips everything it can",
                         () -> preset(EnumSet.allOf(Feature.class))));
             }
+            case TUNE -> {
+                list.add(new Button(x, y - ROW - 2, third, ROW, "Mode: " + Settings.mode.title, null, false, Settings.mode.about,
+                        () -> Settings.mode = Tuner.Mode.values()[(Settings.mode.ordinal() + 1) % Tuner.Mode.values().length]));
+                list.add(new Button(x + third + GAP, y - ROW - 2, third, ROW, "Goal: " + Settings.goal + " FPS", null, false,
+                        "Tuning stops when the game is this fast", () -> Settings.goal = after(Tuner.GOALS, Settings.goal)));
+                list.add(new Button(x + 2 * (third + GAP), y - ROW - 2, third, ROW, "3D: " + Settings.resolution + "%", null, false,
+                        Compat.canScale() ? "Fewer pixels for the world. HUD and menus stay sharp" : "Not possible with your shader, VR or LOD mod",
+                        () -> Settings.resolution = Compat.canScale() ? lower(Settings.resolution) : 100));
+                list.add(new Button(x, y, third, ROW, "Benchmark", null, false, "Measures 20 seconds. Also saves a report", () -> {
+                    Compat.setScreen(minecraft, null);
+                    Benchmark.start(minecraft);
+                }));
+                list.add(new Button(x + third + GAP, y, third, ROW, "Find the best", null, false,
+                        "Tests each change here and keeps what helps", () -> {
+                    Compat.setScreen(minecraft, null);
+                    Tuner.findBest(minecraft);
+                }));
+                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Undo tuning", null, false,
+                        Settings.TUNED.isEmpty() ? "Nothing was changed by tuning" : "Takes back " + Settings.TUNED.size() + " changes made by tuning",
+                        () -> Tuner.undoAll(minecraft)));
+            }
         }
         return list;
     }
 
-    private static int nextSize() {
-        for (int size : Settings.HUD_SIZES) {
-            if (size > Settings.hudSize) {
-                return size;
+    private static int after(int[] values, int now) {
+        for (int value : values) {
+            if (value > now) {
+                return value;
             }
         }
-        return Settings.HUD_SIZES[0];
+        return values[0];
+    }
+
+    private static int lower(int resolution) {
+        for (int value : Settings.RESOLUTIONS) {
+            if (value < resolution) {
+                return value;
+            }
+        }
+        return Settings.RESOLUTIONS[0];
+    }
+
+    /** What the monitor sees right now, the last benchmark and what tuning did. */
+    private List<String> tuneLines() {
+        List<String> lines = new ArrayList<>();
+        Monitor.Stats s = Monitor.latest();
+        if (s == null) {
+            return lines;
+        }
+        lines.add(String.format(Locale.ROOT, "%.0f FPS, %.1f ms per frame, slowest %.0f ms", s.fps(), s.frameMs(), s.worstMs()));
+        lines.add(String.format(Locale.ROOT, "Main thread %.0f%%, graphics %s, memory %d MB", s.render(),
+                s.gpu() < 0 ? "not known" : Math.round(s.gpu()) + "%", s.heapMb()));
+        Monitor.Health health = Monitor.health();
+        String heat = health.celsius() < 0 ? "" : ", " + health.celsius() + " degrees" + (health.slowed() ? ": too hot, slowed down!" : "");
+        lines.add(health.lowPower() ? "The power supply is too weak!" : Tuner.limit(minecraft, s).text + heat);
+        Tweak next = Settings.mode == Tuner.Mode.MANUAL ? null : Tuner.suggestion(minecraft, s, false);
+        if (s.fps() < Settings.goal && next != null) {
+            lines.add("Worth a try: " + next.title);
+        }
+        History.Data history = History.get();
+        if (!history.runs.isEmpty()) {
+            lines.add("Benchmark: " + history.runs.getLast().text());
+        }
+        for (History.Change change : history.changes.reversed()) {
+            if (lines.size() == 8) {
+                break;
+            }
+            lines.add(change.text());
+        }
+        return lines;
     }
 
     private static int rows() {
@@ -189,6 +258,13 @@ public final class MenuScreen extends BaseScreen {
             }
         }
         g.text(font, about, left + 8, top + h - 13, theme.quietText(), false);
+        if (tab == Feature.Tab.TUNE) {
+            int y = top + 48;
+            for (String line : tuneLines()) {
+                g.text(font, font.plainSubstrByWidth(line, w - 16), left + 8, y, theme.text(), false);
+                y += 11;
+            }
+        }
         int hidden = rows() - visibleRows();
         if (hidden > 0) {
             int track = visibleRows() * (ROW + 2) - 2;

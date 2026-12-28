@@ -29,6 +29,9 @@ public final class PiClient {
         }
         sprinting = sprint;
         Hud.tick(mc);
+        Monitor.tick(mc);
+        Benchmark.tick(mc);
+        Tuner.tick(mc);
         Compat.setBloom(mc, Bloom.effect());
         boolean nowDead = mc.player != null && mc.player.isDeadOrDying();
         if (nowDead && !dead && Feature.DEATH_COORDS.on()) {

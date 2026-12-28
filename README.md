@@ -42,8 +42,34 @@ In a world, open its menu with Right Shift (Right Ctrl if Meteor is installed) o
 - **Look:** eight color themes for the menu and the HUD, and bloom, a glow around bright things. Set how strong it is, how far it reaches and what glows. Bloom costs some FPS (20 to 35% on a Pi 5).
 - **Client:** zoom (scroll to change how close), always sprint, full brightness, no fire overlay, no damage shake, hide boss bars or the scoreboard, and a message with the place where you died. Both keys can be changed.
 - **Performance:** hide particles, weather, clouds, shadows, texture animations, and far mobs and chests, or slow the game down in the background. Pick single switches or a preset.
+- **Tune:** shows what limits your FPS right now, measures it, and finds settings that help. See below.
 
 It only changes what you see on your own screen, plus the sprint key. Some servers don't allow full brightness.
+
+### Finding more FPS
+
+The **Tune** tab doesn't guess. It switches a setting on and off in random order while it times the frames, keeps it only if the gain is clear, and otherwise puts it back.
+
+- **Find the best** tries everything that could help, until your FPS goal is reached. Stand still in a typical place. It takes a few minutes, longer on a slow computer.
+- **Mode:** *By hand* changes nothing on its own. *Suggest* tells you what to try when you are below your goal. *Automatic* tests changes while you play, and gives the last one back when there is plenty of room.
+- **Undo tuning** puts back everything the tuner changed.
+- **3D resolution** draws the world with fewer pixels and stretches it. The hand, HUD and menus stay sharp. It is off while Iris, Vivecraft or Distant Horizons is installed.
+- **Benchmark** measures for 20 seconds and compares with your last run in the same place. Play for a minute first, because the first run after joining is often slower. In single player the camera turns around once.
+
+Results are kept in `pi-client-report.txt` in the game folder. It lists your hardware, settings and mods, but no names or addresses.
+
+What we measured on a Raspberry Pi 5 at 1280x720 with a render distance of 6 (your numbers will differ):
+
+| Setting | 1.21.11 | 1.21.11 with Sodium and other mods | 26.4 with Sodium and other mods |
+| --- | --- | --- | --- |
+| 3D resolution 75% | 13 to 17 FPS | 33 to 39 FPS | 30 to 41 FPS |
+| 3D resolution 50% (from 75%) | 16 to 20 FPS | not measured | 41 to 58 FPS |
+| No shadows, no clouds, hide far mobs | no clear gain | no clear gain | no clear gain |
+| No particles, still textures, hide far chests | not measured | no clear gain | no clear gain |
+
+The graphics chip was the limit in all of these places, so fewer pixels helped most. Somewhere with many mobs or chests the other switches may still be worth it, which is why the tuner tests them where you stand.
+
+Pi Client leaves chunk building, culling, lighting, memory and network to Sodium, Lithium, EntityCulling, FerriteCore, ScalableLux and Krypton. They do that well, and doing it twice would only cause trouble.
 
 ## Download
 

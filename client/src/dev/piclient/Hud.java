@@ -3,8 +3,10 @@ package dev.piclient;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -27,6 +29,10 @@ public final class Hud {
     private static double speed;
     private static double lastX;
     private static double lastZ;
+    /** Made once per tick. The game often draws several frames in that time. */
+    private static final Map<Feature, List<Line>> LINES = new EnumMap<>(Feature.class);
+
+    private record Line(String text, int width) {}
 
     private Hud() {}
 
@@ -39,6 +45,12 @@ public final class Hud {
         lastX = player.getX();
         lastZ = player.getZ();
         speed = now > 200 ? 0 : speed * 0.7 + now * 0.3; // a jump that big is a teleport
+        LINES.clear();
+        for (Feature f : Feature.values()) {
+            if (f.tab == Feature.Tab.HUD && f.on()) {
+                LINES.put(f, lines(f, mc, false));
+            }
+        }
     }
 
     public static void draw(Canvas g) {
@@ -48,8 +60,11 @@ public final class Hud {
             return;
         }
         drawAll(g, mc, false);
-        if (!Settings.menuSeen && Compat.screen(mc) == null) {
-            String hint = "Press " + MenuScreen.keyName(Settings.menuKey) + " for Pi Client";
+        String hint = Benchmark.running() ? Benchmark.status() : Tuner.status();
+        if (hint.isEmpty() && !Settings.menuSeen) {
+            hint = "Press " + MenuScreen.keyName(Settings.menuKey) + " for Pi Client";
+        }
+        if (!hint.isEmpty() && Compat.screen(mc) == null) {
             int w = mc.font.width(hint);
             int x = (g.width() - w) / 2;
             g.fill(x - 4, 26, x + w + 4, 40, Settings.theme.panel());
@@ -86,11 +101,14 @@ public final class Hud {
             w = 58;
             h = 26;
         } else if (f == Feature.EFFECTS) {
-            List<String> lines = effects(mc, example);
+            List<Line> lines = shown(f, mc, example);
             if (lines.isEmpty()) {
                 return null;
             }
-            w = lines.stream().mapToInt(mc.font::width).max().orElse(0) + 6;
+            w = 6;
+            for (Line line : lines) {
+                w = Math.max(w, line.width + 6);
+            }
             h = 2 + 10 * lines.size();
         } else if (f == Feature.ARMOR) {
             int rows = 0;
@@ -103,11 +121,11 @@ public final class Hud {
             w = 46;
             h = 16 * Math.max(rows, 1);
         } else {
-            String text = text(f, mc, example);
-            if (text == null) {
+            List<Line> lines = shown(f, mc, example);
+            if (lines.isEmpty()) {
                 return null;
             }
-            w = mc.font.width(text) + 6;
+            w = lines.getFirst().width + 6;
             h = 12;
         }
         int freeW = Math.max(0, screenW - w);
@@ -133,7 +151,8 @@ public final class Hud {
                 break;
             }
             if (other.tab == Feature.Tab.HUD && other.on() && !Settings.POSITIONS.containsKey(other)
-                    && text(other, mc, example) != null) {
+                    && other != Feature.KEYSTROKES && other != Feature.MOUSE && other != Feature.ARMOR && other != Feature.EFFECTS
+                    && !shown(other, mc, example).isEmpty()) {
                 line++;
             }
         }
@@ -162,8 +181,8 @@ public final class Hud {
         if (f == Feature.EFFECTS) {
             g.fill(x, y, x + b[2], y + b[3], theme.hudBack());
             int row = y + 2;
-            for (String line : effects(mc, example)) {
-                g.text(font, line, x + 3, row, theme.hudText(), shadow);
+            for (Line line : shown(f, mc, example)) {
+                g.text(font, line.text, x + 3, row, theme.hudText(), shadow);
                 row += 10;
             }
             return;
@@ -190,7 +209,7 @@ public final class Hud {
             return;
         }
         g.fill(x, y, x + b[2], y + b[3], theme.hudBack());
-        g.text(font, text(f, mc, example), x + 3, y + 2, theme.hudText(), shadow);
+        g.text(font, shown(f, mc, example).getFirst().text, x + 3, y + 2, theme.hudText(), shadow);
     }
 
     private static void key(Canvas g, Font font, KeyMapping key, String label, int x, int y, int w, int h) {
@@ -212,6 +231,25 @@ public final class Hud {
         int accent = theme.accent();
         g.fill(x, y, x + w, y + h, key.isDown() ? accent : theme.hudBack());
         return key.isDown() ? Theme.onTop(accent) : theme.hudText();
+    }
+
+    private static List<Line> shown(Feature f, Minecraft mc, boolean example) {
+        return example ? lines(f, mc, true) : LINES.getOrDefault(f, List.of());
+    }
+
+    private static List<Line> lines(Feature f, Minecraft mc, boolean example) {
+        List<Line> lines = new ArrayList<>();
+        if (f == Feature.EFFECTS) {
+            for (String text : effects(mc, example)) {
+                lines.add(new Line(text, mc.font.width(text)));
+            }
+            return lines;
+        }
+        String text = text(f, mc, example);
+        if (text != null) {
+            lines.add(new Line(text, mc.font.width(text)));
+        }
+        return lines;
     }
 
     private static List<String> effects(Minecraft mc, boolean example) {

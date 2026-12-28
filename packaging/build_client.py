@@ -105,20 +105,25 @@ def classpath(mc: str, manifest: dict) -> list:
     return jars
 
 
+def one_pass(shader: str, inputs: dict, output: str, block: str, name: str, kind: str, value) -> dict:
+    return {
+        "vertex_shader": "piclient:post/full",
+        "fragment_shader": shader,
+        "inputs": [{"sampler_name": sampler, "target": target, "bilinear": True} for sampler, target in inputs.items()],
+        "output": output,
+        "uniforms": {block: [{"name": name, "type": kind, "value": value}]},
+    }
+
+
+def copy(source: str) -> dict:
+    return one_pass("minecraft:post/blit", {"In": source}, "minecraft:main", "BlitConfig", "ColorModulate", "vec4", [1.0] * 4)
+
+
 def bloom_effect(strength: float, spread: int, start: float) -> str:
-    def one(shader: str, inputs: dict, output: str, block: str, name: str, kind: str, value) -> dict:
-        return {
-            "vertex_shader": "piclient:post/full",
-            "fragment_shader": shader,
-            "inputs": [{"sampler_name": sampler, "target": target, "bilinear": True} for sampler, target in inputs.items()],
-            "output": output,
-            "uniforms": {block: [{"name": name, "type": kind, "value": value}]},
-        }
-
     def blur(source: str, output: str, x: float, y: float) -> dict:
-        return one("piclient:post/blur", {"In": source}, output, "GlowBlurConfig", "Step", "vec2", [x, y])
+        return one_pass("piclient:post/blur", {"In": source}, output, "GlowBlurConfig", "Step", "vec2", [x, y])
 
-    passes = [one("piclient:post/bright", {"In": "minecraft:main"}, "bright", "BrightConfig", "Start", "float", start)]
+    passes = [one_pass("piclient:post/bright", {"In": "minecraft:main"}, "bright", "BrightConfig", "Start", "float", start)]
     # Each blur reaches twice as far as the one before. Bigger jumps would leave stripes
     source = "bright"
     for size in (2.0**i for i in range(spread)):
@@ -127,8 +132,8 @@ def bloom_effect(strength: float, spread: int, start: float) -> str:
         source = output
     glow = {"In": "minecraft:main", "Near": "near", "Far": "far"}
     passes += [
-        one("piclient:post/combine", glow, "full", "GlowConfig", "Strength", "float", strength),
-        one("minecraft:post/blit", {"In": "full"}, "minecraft:main", "BlitConfig", "ColorModulate", "vec4", [1.0] * 4),
+        one_pass("piclient:post/combine", glow, "full", "GlowConfig", "Strength", "float", strength),
+        copy("full"),
     ]
     small = {"width": 160, "height": 90}  # the same work on every screen, however large
     targets = {"bright": {"width": 320, "height": 180}, "a": small, "near": small, "far": small, "full": {}}
@@ -145,6 +150,7 @@ def shader_files(java: int) -> dict:
     for (a, strength), (b, spread), (c, start) in itertools.product(*map(enumerate, (STRENGTH, SPREAD, START))):
         effect = bloom_effect(strength, spread, start)
         files[f"shaderpack/assets/piclient/post_effect/bloom_{a}_{b}_{c}.json"] = effect.encode()
+    files["shaderpack/assets/piclient/post_effect/stretch.json"] = json.dumps({"targets": {}, "passes": [copy("piclient:small")]}).encode()
     return files
 
 

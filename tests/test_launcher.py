@@ -61,7 +61,7 @@ from pi_mc_launcher.mojang import (
     rules_allow,
     sha1_file,
 )
-from pi_mc_launcher.runner import build_launch_command
+from pi_mc_launcher.runner import BOX64_JVM_FLAGS, build_launch_command
 
 
 JAVA = sys.executable  # any program that exists will do
@@ -1159,6 +1159,18 @@ class TestModsAndRunner(unittest.TestCase):
             self.assertEqual(env.get("BOX64_DYNAREC_STRONGMEM"), "2")
             self.assertEqual(env.get("BOX64_SSE42"), "0")
             self.assertEqual(env.get("BOX64_AVX"), "0")
+
+            # Without Box64 the workarounds go away, but a single flag someone chose stays
+            prof.x86_wrapper = "off"
+            prof.jvm_args = "-Xss2M " + " ".join(BOX64_JVM_FLAGS)
+            with mock.patch("pi_mc_launcher.runner.pick_best_java", return_value="java"):
+                prof.java_path = ""
+                argv, _env = build_launch_command(paths, prof, acc, prepared)
+                self.assertIn("-Xss2M", argv)
+                self.assertEqual(set(argv) & set(BOX64_JVM_FLAGS), {"-XX:+UnlockDiagnosticVMOptions"})
+                prof.jvm_args = "-XX:-UseCompressedOops"
+                self.assertIn("-XX:-UseCompressedOops", build_launch_command(paths, prof, acc, prepared)[0])
+            prof.java_path = str(fake_x86_java)
 
             # Verify FEX-Emu wrapper selection
             prof.x86_wrapper = "fex"

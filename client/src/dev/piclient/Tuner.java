@@ -6,7 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.random.RandomGenerator;
+import java.util.Random;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -52,7 +52,8 @@ public final class Tuner {
     private static boolean finding;
     private static int kept;
 
-    private static final RandomGenerator RANDOM = RandomGenerator.getDefault();
+    // RandomGenerator.getDefault() needs a module that smaller Java downloads leave out
+    private static final Random RANDOM = new Random();
     private static double length;
     private static Tweak trial;
     private static int before;

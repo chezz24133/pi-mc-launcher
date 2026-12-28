@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from . import USER_AGENT
 from .config import write_text_atomic
 from .mojang import download_file, fetch_json, sha1_file
+from .system import IS_WINDOWS
 
 MODRINTH_API = "https://api.modrinth.com/v2"
 CURSEFORGE_API = "https://api.curse.tools/v1/cf"
@@ -307,7 +308,7 @@ def _record_installed_source(
 def safe_filename(name: str) -> str:
     """Reduce a filename from a remote API to its last component so it can't leave the target folder."""
     base = name.replace("\\", "/").rsplit("/", 1)[-1].strip()
-    if base in ("", ".", ".."):
+    if base in ("", ".", "..") or (IS_WINDOWS and ":" in base):  # "C:x" is another drive
         raise ValueError(f"Unsafe file name from server: {name!r}")
     return base
 

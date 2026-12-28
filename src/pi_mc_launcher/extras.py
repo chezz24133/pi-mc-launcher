@@ -110,7 +110,7 @@ def _safe_extract_path(base_dir: Path, rel_path: str) -> Path:
     """Resolve rel_path inside base_dir, rejecting path traversal."""
     resolved_base = base_dir.resolve()
     target = (resolved_base / rel_path).resolve()
-    if not str(target).startswith(str(resolved_base) + "/") and target != resolved_base:
+    if not target.is_relative_to(resolved_base):
         raise ValueError(f"Unsafe path in archive: {rel_path}")
     return target
 

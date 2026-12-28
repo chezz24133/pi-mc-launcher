@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pi_mc_launcher import config, extras, mojang, runner, system, updates  # noqa: E402
+from pi_mc_launcher import config, extras, mods, mojang, runner, system, updates  # noqa: E402
 
 on_windows = unittest.skipUnless(system.IS_WINDOWS, "Windows only")
 
@@ -42,6 +42,17 @@ class PlatformTests(unittest.TestCase):
                     zf.writestr(f"windows/{arch}/org/lwjgl/lwjgl.dll", arch)
             mojang._extract_native_jar(jar, out, "x86_64")
             self.assertEqual((out / "lwjgl.dll").read_text(), "x64")
+
+    def test_files_stay_in_their_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve() / "game"
+            self.assertEqual(extras._safe_extract_path(base, "mods/a.jar"), base / "mods" / "a.jar")
+            bad = ["../game2/a", "/etc/a"] + (["..\\a", "C:\\a", "D:a"] if system.IS_WINDOWS else [])
+            for name in bad:
+                with self.assertRaises(ValueError, msg=name):
+                    extras._safe_extract_path(base, name)
+        with mock.patch.object(mods, "IS_WINDOWS", True), self.assertRaises(ValueError):
+            mods.safe_filename("C:evil.jar")
 
     def test_windows_version_rule(self) -> None:
         rule = [{"action": "allow", "os": {"name": "windows", "version": "^10\\."}}]

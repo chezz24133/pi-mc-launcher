@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+from py_compile import PycInvalidationMode
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_ID = "dev.local.PiMcLauncher"
@@ -169,8 +170,8 @@ def main() -> None:
 
     print("== DLLs")
     copy_dlls(app, prefix)
-    compileall.compile_dir(app / "lib" / PYTHON, quiet=2, invalidation_mode=compileall.PycInvalidationMode.UNCHECKED_HASH)
-    compileall.compile_dir(code / "src", quiet=2, invalidation_mode=compileall.PycInvalidationMode.UNCHECKED_HASH)
+    compileall.compile_dir(app / "lib" / PYTHON, quiet=2, invalidation_mode=PycInvalidationMode.UNCHECKED_HASH)
+    compileall.compile_dir(code / "src", quiet=2, invalidation_mode=PycInvalidationMode.UNCHECKED_HASH)
     size = sum(p.stat().st_size for p in app.rglob("*") if p.is_file())
     print(f"{app}: {size // 2**20} MB")
     if os.environ.get("GITHUB_ENV"):

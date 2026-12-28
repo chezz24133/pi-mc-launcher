@@ -108,8 +108,10 @@ def close_game(log: Path) -> bool:
         if "Stopping!" in log.read_text(encoding="utf-8", errors="replace"):
             print("The game closed properly")
             return True
+    if sys.platform != "win32":
+        return True  # on Linux, Minecraft saves without writing this
     print("The game did not close properly")
-    return sys.platform != "win32"  # on Linux, Minecraft saves without writing this
+    return False
 
 
 if __name__ == "__main__":

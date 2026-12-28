@@ -98,6 +98,7 @@ jobs:
           name: pi-client
           path: src/pi_mc_launcher
       - uses: msys2/setup-msys2@v2
+        id: msys2
         with:
           msystem: UCRT64
           update: true
@@ -123,9 +124,9 @@ jobs:
           path: dist/*
           if-no-files-found: error
       - name: Unit tests
-        shell: msys2 {0}
-        # MSYSTEM makes this Python use / in paths, which the finished app doesn't
-        run: env -u MSYSTEM python -m unittest discover -s tests
+        # Not in the MSYS2 shell, where this Python uses / in paths, unlike the finished app
+        shell: pwsh
+        run: '& "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin\python.exe" -m unittest discover -s tests'
       - name: Collect a software OpenGL for the game test
         if: github.event_name == 'workflow_dispatch'
         shell: msys2 {0}

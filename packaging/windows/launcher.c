@@ -22,6 +22,7 @@ int wmain(int argc, wchar_t **argv)
     }
     swprintf(script, 32800, L"%ls\\share\\pimc-launcher\\launcher.py", root);
     _wputenv_s(L"PIMC_BUNDLE", root);
+    _wputenv_s(L"MSYSTEM", L""); /* makes MSYS2's Python use / in paths */
     CreateMutexW(NULL, FALSE, L"PiMCLauncherRunning"); /* the installer waits until this is gone */
     SetCurrentProcessExplicitAppUserModelID(L"dev.local.PiMcLauncher");
 

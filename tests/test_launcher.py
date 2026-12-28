@@ -557,7 +557,7 @@ class TestModsAndRunner(unittest.TestCase):
             self.assertIn("PiCrafter", argv)
             self.assertIn(acc.uuid_str, argv)
             self.assertIn("legacy", argv)
-            self.assertEqual(env.get("MESA_GL_VERSION_OVERRIDE"), "4.5")
+            self.assertEqual(env.get("MESA_GL_VERSION_OVERRIDE"), None if sys.platform == "win32" else "4.5")
 
     def test_bootstraplauncher_ignores_vanilla_client_jar(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

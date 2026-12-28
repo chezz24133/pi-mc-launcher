@@ -64,6 +64,9 @@ from pi_mc_launcher.mojang import (
 from pi_mc_launcher.runner import build_launch_command
 
 
+JAVA = sys.executable  # any program that exists will do
+
+
 class TestAccounts(unittest.TestCase):
     def test_offline_uuid_is_deterministic_v3(self) -> None:
         u1 = offline_uuid("PiPlayer")
@@ -526,7 +529,7 @@ class TestModsAndRunner(unittest.TestCase):
                 mc_version="1.21.4",
                 loader="fabric",
                 ram_mb=1536,
-                java_path="/usr/bin/java",
+                java_path=JAVA,
                 mesa_gl_override=True,
             )
             acc = make_offline_account("PiCrafter")
@@ -548,7 +551,7 @@ class TestModsAndRunner(unittest.TestCase):
                 java_major_required=21,
             )
             argv, env = build_launch_command(paths, prof, acc, prep)
-            self.assertEqual(argv[0], "/usr/bin/java")
+            self.assertEqual(argv[0], JAVA)
             self.assertIn("-Xmx1536M", argv)
             self.assertIn("net.fabricmc.loader.impl.launch.knot.KnotClient", argv)
             self.assertIn("PiCrafter", argv)
@@ -567,7 +570,7 @@ class TestModsAndRunner(unittest.TestCase):
                 loader="neoforge",
                 loader_version="21.1.268",
                 ram_mb=2048,
-                java_path="/usr/bin/java",
+                java_path=JAVA,
             )
             acc = make_offline_account("TestPlayer")
             prep = PreparedLaunch(
@@ -1067,7 +1070,7 @@ class TestModsAndRunner(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = LauncherPaths(Path(tmp) / "launcher")
             paths.ensure()
-            prof = Profile(id="p1", name="P1", mc_version="1.21.4", loader="fabric", java_path="/usr/bin/java")
+            prof = Profile(id="p1", name="P1", mc_version="1.21.4", loader="fabric", java_path=JAVA)
             acc = make_offline_account("Steve")
             prepared = PreparedLaunch(
                 version_id="1.21.4",
@@ -1164,6 +1167,7 @@ class TestModsAndRunner(unittest.TestCase):
             self.assertEqual(argv_fex[0], "/usr/bin/FEXInterpreter")
             self.assertEqual(argv_fex[1], str(fake_x86_java))
 
+    @unittest.skipIf(sys.platform == "win32", "Box64 and FEX-Emu are for Linux")
     def test_quick_x86_java_installer(self) -> None:
         import io
         import tarfile

@@ -49,6 +49,7 @@ class TestConfigRecovery(TempDataCase):
         self.assertEqual(config.load_config(self.paths).profiles[0].name, "Keep Me")
         self.assertTrue(list(self.paths.config_file.parent.glob("config.corrupt-*.json")))
 
+    @unittest.skipIf(sys.platform == "win32", "Windows protects the user folder instead")
     def test_config_is_private(self) -> None:
         config.save_config(self.paths, self.cfg)
         self.assertEqual(self.paths.config_file.stat().st_mode & 0o777, 0o600)
@@ -149,6 +150,7 @@ class TestSharing(TempDataCase):
         copy = extras.import_mrpack(out, self.paths, self.cfg)
         self.assertEqual((self.paths.game_dir(copy) / "config" / "a.toml").read_text(encoding="utf-8"), "x=1")
 
+    @unittest.skipIf(sys.platform == "win32", "Windows has .lnk files instead")
     def test_desktop_shortcut_escapes_names(self) -> None:
         self.profile.name = "Evil\nExec=rm -rf"
         entry = extras.create_desktop_shortcut(self.profile, Path("/opt/a b/launcher.py"), self.tmp).read_text()
@@ -324,7 +326,7 @@ class TestPiClient(TempDataCase):
         dest = self.paths.root / "pi-client" / "pi-client-mc26.jar"
         self.assertEqual(self.args(), [f"-Dfabric.addMods={dest}"])
         self.assertEqual(dest.read_bytes(), b"v1")
-        self.assertEqual(self.args("-Dfabric.addMods=/x.jar"), [f"-Dfabric.addMods=/x.jar:{dest}"])
+        self.assertEqual(self.args("-Dfabric.addMods=/x.jar"), [f"-Dfabric.addMods=/x.jar{os.pathsep}{dest}"])
         for change in ({"pi_client": False}, {"loader": "vanilla"}, {"loader": "neoforge"}, {"mc_version": "1.21.1"}, {"mc_version": "26.2"}):
             self.assertEqual(self.args(**change), [], change)
         self.assertEqual(len(self.args(mc_version="26.4.1")), 1)
@@ -354,7 +356,8 @@ class TestPiClient(TempDataCase):
 class TestLauncherUpdates(TempDataCase):
     def release(self, tag: str, payload: bytes = b"new", digest: str = "") -> dict:
         digest = digest or "sha256:" + hashlib.sha256(payload).hexdigest()
-        names = [f"PiMC-Launcher-{tag}-aarch64.AppImage", f"pimc-launcher_{tag}_all.deb", "SHA256SUMS"]
+        names = [f"PiMC-Launcher-{tag}-{arch}.AppImage" for arch in ("aarch64", "x86_64")]
+        names += [f"pimc-launcher_{tag}_all.deb", "SHA256SUMS"]
         assets = [{"name": n, "browser_download_url": f"https://x.invalid/{n}", "size": 3, "digest": digest} for n in names]
         return {"tag_name": f"v{tag}", "body": "", "html_url": "https://x.invalid", "assets": assets}
 

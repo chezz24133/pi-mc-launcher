@@ -52,6 +52,7 @@ jobs:
     needs: [version, client]
     runs-on: ${{ matrix.runner }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { arch: aarch64, runner: ubuntu-24.04-arm }
@@ -70,8 +71,6 @@ jobs:
         with:
           name: pi-client
           path: src/pi_mc_launcher
-      - name: Unit tests
-        run: xvfb-run -a python3 -m unittest discover -s tests
       - name: Build .deb
         if: matrix.arch == 'aarch64' # it works on every processor
         run: packaging/build-deb.sh "${{ needs.version.outputs.version }}"
@@ -85,6 +84,8 @@ jobs:
           name: packages-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
+      - name: Unit tests
+        run: xvfb-run -a python3 -m unittest discover -s tests
 
   build-windows:
     name: build for Windows x86_64
@@ -103,9 +104,6 @@ jobs:
           pacboy: >-
             gcc:p python:p python-gobject:p python-cairo:p gtk4:p libadwaita:p librsvg:p
             webp-pixbuf-loader:p adwaita-icon-theme:p mesa:p
-      - name: Unit tests
-        shell: msys2 {0}
-        run: python -m unittest discover -s tests
       - name: Build the app
         shell: msys2 {0}
         run: python packaging/build_windows.py "${{ needs.version.outputs.version }}"
@@ -124,6 +122,10 @@ jobs:
           name: packages-windows
           path: dist/*
           if-no-files-found: error
+      - name: Unit tests
+        shell: msys2 {0}
+        # MSYSTEM makes this Python use / in paths, which the finished app doesn't
+        run: env -u MSYSTEM python -m unittest discover -s tests
       - name: Collect a software OpenGL for the game test
         if: github.event_name == 'workflow_dispatch'
         shell: msys2 {0}

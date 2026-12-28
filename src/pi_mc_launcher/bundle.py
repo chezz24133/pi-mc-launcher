@@ -12,6 +12,11 @@ from .system import IS_WINDOWS
 
 # Values from before setup() changed them, so programs we start (Java, xdg-open) don't see ours
 _original: Dict[str, Optional[str]] = {}
+SYSTEM_CERTIFICATES = (
+    "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu, Arch
+    "/etc/pki/tls/certs/ca-bundle.crt",  # Fedora
+    "/etc/ssl/ca-bundle.pem",  # openSUSE
+)
 
 
 def _set(name: str, value: str) -> None:
@@ -40,8 +45,10 @@ def setup() -> None:
     _set("GIO_MODULE_DIR", str(root / "usr/lib/gio-modules"))
     if not os.environ.get("GSK_RENDERER"):
         _set("GSK_RENDERER", "cairo")
-    if not Path("/etc/ssl/certs/ca-certificates.crt").is_file() and not os.environ.get("SSL_CERT_FILE"):
-        _set("SSL_CERT_FILE", str(share / "ca-certificates.crt"))
+    if not os.environ.get("SSL_CERT_FILE"):
+        # The bundled OpenSSL only looks where Debian keeps the certificates
+        found = next((p for p in SYSTEM_CERTIFICATES if Path(p).is_file()), None)
+        _set("SSL_CERT_FILE", found or str(share / "ca-certificates.crt"))
 
     template = root / "usr/lib/pixbuf-loaders.cache.in"
     if template.is_file():

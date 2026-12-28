@@ -163,7 +163,7 @@ def main() -> None:
     shutil.copy(prefix / "share/icons/hicolor/index.theme", app / "share/icons/hicolor")
     shutil.copytree(prefix / "lib/gdk-pixbuf-2.0", app / "lib/gdk-pixbuf-2.0", ignore=shutil.ignore_patterns("*.a"))
     cache = next((app / "lib/gdk-pixbuf-2.0").glob("*/loaders.cache")).read_text(encoding="utf-8")
-    if '"webp"' not in cache or re.search(r'^"[A-Za-z]:|^"/', cache, re.M):
+    if '"webp"' not in cache or re.search(r'^"[A-Za-z]:|^"/\w', cache, re.M):
         raise SystemExit(f"The image format list can't be used:\n{cache}")
     shutil.copy(prefix / "etc/ssl/cert.pem", app / "share/ca-certificates.crt")
 

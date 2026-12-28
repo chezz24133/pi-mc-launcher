@@ -72,9 +72,9 @@ final class Report {
         out.add("Benchmarks, newest first:");
         for (History.Run run : History.get().runs.reversed()) {
             out.add(String.format(Locale.ROOT, "  %s  %s, slowest 0.1%%: %.1f FPS, %.1f ms per frame", run.when(), run.text(), run.low01(), run.frameMs()));
-            out.add(String.format(Locale.ROOT, "    processor %.0f%% (100%% is one core), main thread %.0f%%, graphics %s, memory %d MB, "
-                    + "%.0f MB/s new, %.1f ms/s cleaning up, %d C%s", run.cpu(), run.render(), or(run.gpu(), "%"), run.mostHeapMb(),
-                    run.allocatedMbPerSecond(), run.gcMsPerSecond(), run.celsius(), run.slowed() ? " (too hot, slowed down)" : ""));
+            out.add(String.format(Locale.ROOT, "    processor %s (100%% is one core), main thread %s, graphics %s, memory %d MB, "
+                    + "%s new, %.1f ms/s cleaning up, %d C%s", or(run.cpu(), "%"), or(run.render(), "%"), or(run.gpu(), "%"), run.mostHeapMb(),
+                    or(run.allocatedMbPerSecond(), " MB/s"), run.gcMsPerSecond(), run.celsius(), run.slowed() ? " (too hot, slowed down)" : ""));
             out.add("    " + run.setup());
         }
         out.add("");

@@ -22,9 +22,8 @@ import net.minecraft.client.Minecraft;
 public final class Monitor {
     private static final int FRAMES = 1 << 15;
     private static final long[] TIMES = new long[FRAMES];
-    private static final ThreadMXBean THREADS = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-    private static final OperatingSystemMXBean SYSTEM =
-            (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+    /** Smaller Java downloads may leave this out, and Minecraft itself runs without it. */
+    private static final boolean DETAILS = ModuleLayer.boot().findModule("jdk.management").isPresent();
     private static final Path THERMAL = Path.of("/sys/class/thermal/thermal_zone0/temp");
     private static final Path CPU = Path.of("/sys/devices/system/cpu/cpufreq/policy0");
     private static final Path GPU_FILES = Path.of("/proc/self/fdinfo");
@@ -55,6 +54,12 @@ public final class Monitor {
      * whole processor, in percent.
      */
     public record Health(int celsius, boolean slowed, boolean lowPower, int others) {}
+
+    /** Only touched when DETAILS is true, so that a Java without these classes never looks for them. */
+    private static final class Details {
+        static final ThreadMXBean THREADS = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        static final OperatingSystemMXBean SYSTEM = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+    }
 
     private Monitor() {}
 
@@ -147,8 +152,9 @@ public final class Monitor {
                 gc += Math.max(0, bean.getCollectionTime());
             }
         }
-        return new Counters(System.nanoTime(), frames, gc, THREADS.getTotalThreadAllocatedBytes(), SYSTEM.getProcessCpuTime(),
-                renderThread < 0 ? -1 : THREADS.getThreadCpuTime(renderThread), gpuNanos());
+        return new Counters(System.nanoTime(), frames, gc, DETAILS ? Details.THREADS.getTotalThreadAllocatedBytes() : -1,
+                DETAILS ? Details.SYSTEM.getProcessCpuTime() : -1,
+                renderThread < 0 ? -1 : ManagementFactory.getThreadMXBean().getThreadCpuTime(renderThread), gpuNanos());
     }
 
     public static Stats between(Counters a, Counters b) {
@@ -226,7 +232,7 @@ public final class Monitor {
         long allowed = number(first(CPU.resolve("scaling_max_freq")));
         long now = number(first(CPU.resolve("scaling_cur_freq")));
         double own = latest == null ? 0 : latest.cpu / Runtime.getRuntime().availableProcessors();
-        double others = Math.max(0, SYSTEM.getCpuLoad() * 100 - own);
+        double others = DETAILS ? Math.max(0, Details.SYSTEM.getCpuLoad() * 100 - own) : 0;
         boolean busy = latest != null && latest.cpu > 80;
         // The Pi's firmware lowers the clock from 80 degrees on
         boolean hot = temperature >= 80_000 && (allowed < most || busy && now < most * 0.95);

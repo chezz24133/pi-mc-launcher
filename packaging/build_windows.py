@@ -69,6 +69,7 @@ def copy_dlls(app: Path, prefix: Path) -> None:
     # Loaded by name through the typelibs
     names = ["libgtk-4-1.dll", "libadwaita-1-0.dll", "libcairo-gobject-2.dll", "libharfbuzz-gobject-0.dll"]
     available = {p.name.lower(): p for p in (prefix / "bin").glob("*.dll")}
+    available.pop("opengl32.dll", None)  # Mesa's, which would be used instead of the graphics driver
     done: set[str] = set()
     while todo or names:
         if todo:
@@ -83,6 +84,8 @@ def copy_dlls(app: Path, prefix: Path) -> None:
         names = []
     if len(done) < 30:
         raise SystemExit("Too few DLLs found")
+    if any(name.startswith(("libLLVM", "libgallium")) for name in done):
+        raise SystemExit("A graphics driver got into the app")
     print(f"{len(done)} DLLs")
 
 

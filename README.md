@@ -1,14 +1,14 @@
 # PiMC Launcher
 
-A lightweight Minecraft: Java Edition launcher for **Raspberry Pi (ARM64 / ARM32 Linux)**. It has a native GTK4/Libadwaita interface and falls back to a simpler Tkinter one if GTK4 isn't installed. No pip packages are needed.
+A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and Windows**. It has a native GTK4/Libadwaita interface on all of them. On Linux it falls back to a simpler Tkinter one if GTK4 isn't installed. No pip packages are needed.
 
 ## Features
 
 **Playing**
 - Vanilla, Fabric, Quilt, Forge, NeoForge and custom version JSONs, with separate folders for every profile.
-- ARM builds of LWJGL are fetched automatically. Minecraft 1.13–1.18.2 is moved to LWJGL 3.2.3 where needed, the first release with ARM builds.
+- On ARM, the ARM builds of LWJGL are fetched automatically. Minecraft 1.13–1.18.2 is moved to LWJGL 3.2.3 where needed, the first release with ARM builds.
 - The right Java is picked for each version, and Temurin is downloaded into the launcher's folder if you don't have it.
-- Optional x86 mode through box64 or FEX.
+- On ARM, an optional x86 mode through box64 or FEX.
 - Per-profile memory, window size, fullscreen, environment variables, wrapper command and JVM flags, with a tuner that suggests flags.
 - **Repair** re-checks every file of a version and downloads damaged ones again.
 
@@ -49,13 +49,21 @@ It only changes what you see on your own screen, plus the sprint key. Some serve
 
 Get the latest version from the [Releases page](https://github.com/chezz24133/pi-mc-launcher/releases/latest).
 
-- **AppImage (arm64):** nothing to install, and it also runs on older systems such as Raspberry Pi OS Bookworm. Make it executable (`chmod +x PiMC-Launcher-*.AppImage`), then open it.
-- **.deb:** for Debian 13, Ubuntu 24.04, Raspberry Pi OS (Trixie) or newer. Install it with `sudo apt install ./pimc-launcher_*_all.deb`.
+| Your computer | File |
+| --- | --- |
+| Windows 10 or 11 (64-bit) | `PiMC-Launcher-*-windows-x86_64-setup.exe` |
+| Linux on a PC (x86_64) | `PiMC-Launcher-*-x86_64.AppImage` |
+| Raspberry Pi and other 64-bit ARM Linux | `PiMC-Launcher-*-aarch64.AppImage` |
 
-Java is not included in either one. The launcher uses the Java you have or downloads the right one.
+- **Windows:** the installer needs no administrator password. There is also a `.zip` that runs without installing, but it can't update itself. The files aren't signed, so Windows may warn that the app is unknown.
+- **AppImage:** nothing to install, and it also runs on older systems such as Debian 12 and Ubuntu 22.04. Make it executable (`chmod +x PiMC-Launcher-*.AppImage`), then open it.
+- **.deb:** for PCs and Raspberry Pi with Debian 13, Ubuntu 24.04, Raspberry Pi OS (Trixie) or newer. Install it with `sudo apt install ./pimc-launcher_*_all.deb`.
+
+Java is not included. The launcher uses the Java you have or downloads the right one.
 
 ## Run from source
 
+On Debian, Ubuntu or Raspberry Pi OS, install these first:
 
 ```bash
 sudo apt update
@@ -93,7 +101,7 @@ packaging/build_client.py
 
 ## Data folder
 
-Everything is stored in `~/.local/share/pi-mc-launcher`. Set `PI_MC_DIR=/path/to/dir` to use another folder.
+Everything is stored in `~/.local/share/pi-mc-launcher`, or `%LOCALAPPDATA%\pi-mc-launcher` on Windows. Uninstalling the launcher keeps this folder. Set `PI_MC_DIR=/path/to/dir` to use another folder.
 
 If `config.json` gets damaged, the launcher loads the last good copy (`config.json.bak`) and keeps the damaged file next to it.
 
@@ -105,8 +113,8 @@ python3 -m unittest discover -s tests
 
 ## Releases
 
-Every push to `main` that changes more than documentation is tested on GitHub's arm64 machines, then published as a new release with both packages. To pick the version number, change `__version__` in `src/pi_mc_launcher/__init__.py`. If that version is already released, the build number is added (for example `1.2.0-15`).
+Every push to `main` that changes more than documentation is tested on GitHub's arm64, x86_64 and Windows machines, then published as a new release with all packages. Starting the workflow by hand also opens Minecraft on Windows and x86_64 Linux. To pick the version number, change `__version__` in `src/pi_mc_launcher/__init__.py`. If that version is already released, the build number is added (for example `1.2.0-15`).
 
-To build the packages yourself, run `packaging/build_client.py` once, then `packaging/build-deb.sh` or `packaging/build-appimage.sh`.
+To build the packages yourself, run `packaging/build_client.py` once, then `packaging/build-deb.sh` or `packaging/build-appimage.sh`. The Windows app is built with `packaging/build_windows.py` in an MSYS2 UCRT64 shell, and `packaging/windows/setup.iss` makes the installer.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

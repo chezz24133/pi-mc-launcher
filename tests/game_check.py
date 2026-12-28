@@ -68,7 +68,7 @@ def main() -> int:
     launcher = subprocess.Popen([*command, "--launch", "check"])
     log = root / "instances/check/logs/latest.log"
     text, start = "", time.monotonic()
-    while time.monotonic() - start < 420 and launcher.poll() is None:
+    while time.monotonic() - start < 240 and launcher.poll() is None:
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
         if LOADED.search(text):
             break
@@ -77,6 +77,9 @@ def main() -> int:
     screenshot(shot)
     ok = bool(LOADED.search(text)) and "piclient" in text
     print(f"Loaded: {ok}, after {time.monotonic() - start:.0f} s\n{text[-3000:]}")
+    print("Graphics:", re.findall(r"(?:OpenGL|Backend|llvmpipe|GL Caps).*", text)[:4])
+    for crash in [*root.glob("instances/check/hs_err*"), *root.glob("instances/check/crash-reports/*")]:
+        print(crash.name, crash.read_text(encoding="utf-8", errors="replace")[:4000])
     if ok:
         ok = close_game(log)
     launcher.terminate()

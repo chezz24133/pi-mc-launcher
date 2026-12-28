@@ -225,6 +225,8 @@ jobs:
       - name: Windows
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
         run: |
           Start-Process (Get-Item files\packages-windows\*-setup.exe).FullName "/VERYSILENT" -Wait
           python tests\game_check.py --gl files\software-opengl windows.png "$env:LOCALAPPDATA\Programs\PiMC Launcher\bin\PiMC-Launcher.exe"

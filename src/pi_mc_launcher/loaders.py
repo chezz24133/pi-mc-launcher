@@ -13,6 +13,7 @@ from typing import Callable, Dict, List, Optional
 
 from . import USER_AGENT
 from .bundle import child_env
+from .system import NO_WINDOW
 from .config import LauncherPaths, pick_best_java, write_text_atomic
 from .mojang import download_file, ensure_vanilla_json, fetch_json, maven_name_to_path, sha1_file
 
@@ -325,6 +326,7 @@ def _run_headless_installer(
         text=True,
         errors="replace",
         bufsize=1,
+        **NO_WINDOW,
     )
     output_lines: List[str] = []
     if proc.stdout is not None:

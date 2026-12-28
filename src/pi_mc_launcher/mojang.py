@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import USER_AGENT
 from .config import LauncherPaths, detect_arch, write_text_atomic
+from .system import replace_file
 
 VERSION_MANIFEST_URL = "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json"
 RESOURCES_BASE_URL = "https://resources.download.minecraft.net"
@@ -121,7 +122,7 @@ def _download_once(url: str, dest: Path, expected_sha1: Optional[str], timeout: 
             actual = sha1_file(tmp)
             if actual != expected_sha1:
                 raise DownloadCorruptError(f"SHA-1 mismatch for {url}: got {actual}, expected {expected_sha1}")
-        tmp.replace(dest)
+        replace_file(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -205,7 +206,7 @@ def rules_allow(
         return True
     allowed = False
     feat_map = features or {}
-    sys_ver = platform.release()
+    sys_ver = platform.version() if os_name == "windows" else platform.release()  # "10.0.26100" on Windows
 
     for rule in rules:
         matches = True
@@ -377,6 +378,12 @@ def _resolve_library_targets(
     if classifier == "linux-aarch_64" and arch != "arm64":
         return None, None
 
+    # Windows lists the natives for every processor
+    if os_name == "windows" and re.fullmatch(r"natives-windows-(x86|arm64)", classifier or "") and not str(
+        classifier
+    ).endswith(f"-{arch}"):
+        return None, None
+
     downloads = lib.get("downloads") or {}
     cp_target: Optional[Tuple[str, str, Optional[str]]] = None
     native_target: Optional[Tuple[str, str, Optional[str]]] = None
@@ -481,7 +488,7 @@ def _extract_native_jar(jar_path: Path, natives_dir: Path, arch: str, exclude_pr
                 continue
             if arch == "arm32" and ("/x64/" in low or "/arm64/" in low or low.startswith(("linux/x64/", "linux/arm64/"))):
                 continue
-            if arch == "x86_64" and ("/arm64/" in low or "/arm32/" in low or low.startswith(("linux/arm64/", "linux/arm32/"))):
+            if arch == "x86_64" and ("/x86/" in low or "/arm64/" in low or "/arm32/" in low or low.startswith(("linux/arm64/", "linux/arm32/"))):
                 continue
 
             out_path = natives_dir / Path(member).name
@@ -491,7 +498,7 @@ def _extract_native_jar(jar_path: Path, natives_dir: Path, arch: str, exclude_pr
             # Replace, never overwrite: a running game may have the old library mapped in memory
             tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
             tmp_path.write_bytes(data)
-            tmp_path.replace(out_path)
+            replace_file(tmp_path, out_path)
 
 
 @dataclass

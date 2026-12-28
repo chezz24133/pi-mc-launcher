@@ -14,7 +14,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import USER_AGENT, __version__
 from .bundle import child_env, launch_command
+from .config import detect_arch
 from .mojang import fetch_json
+from .system import IS_WINDOWS
 
 REPO = "chezz24133/pi-mc-launcher"
 RELEASES_URL = f"https://github.com/{REPO}/releases/latest"
@@ -56,14 +58,22 @@ def is_newer(candidate: str, current: str = __version__) -> bool:
 
 
 def install_kind(launcher_py: Path) -> str:
-    """How this copy was installed: 'appimage', 'deb' or 'source'."""
-    if launch_command(launcher_py)[0] != "python3":
+    """How this copy was installed: "appimage", "deb", "windows" (with the installer), "portable" (the .zip) or "source"."""
+    program = Path(launch_command(launcher_py)[0])
+    if IS_WINDOWS and program.name == "PiMC-Launcher.exe":
+        return "windows" if (program.parents[1] / "unins000.exe").is_file() else "portable"
+    if program != Path("python3"):
         return "appimage"
     return "deb" if launcher_py == DEB_LAUNCHER else "source"
 
 
 def _pick_asset(assets: List[Dict[str, Any]], kind: str) -> Optional[Dict[str, Any]]:
-    suffix = {"appimage": "-aarch64.AppImage", "deb": "_all.deb"}.get(kind)
+    machine = "x86_64" if detect_arch()[1] == "x86_64" else "aarch64"
+    suffix = {
+        "appimage": f"-{machine}.AppImage",
+        "deb": "_all.deb",
+        "windows": "-windows-x86_64-setup.exe",
+    }.get(kind)
     return next((a for a in assets if suffix and str(a.get("name", "")).endswith(suffix)), None)
 
 
@@ -119,8 +129,21 @@ def install_update(
         _install_appimage(update, Path(os.environ["APPIMAGE"]), on_progress)
     elif kind == "deb":
         _install_deb(update, cache_dir, on_progress)
+    elif kind == "windows":
+        # Windows can't change a program that is open, so restart_command() runs the installer
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        for old in cache_dir.glob("*-setup.exe"):
+            old.unlink(missing_ok=True)
+        _download(update, cache_dir / update.file_name, on_progress)
     else:
         raise ValueError(f"Can't update a '{kind}' install.")
+
+
+def restart_command(update: Update, kind: str, cache_dir: Path, launcher_py: Path) -> List[str]:
+    """The command that opens the new version once this one has closed."""
+    if kind == "windows":
+        return [str(cache_dir / update.file_name), "/SILENT", "/update=yes"]
+    return launch_command(launcher_py)
 
 
 def _install_appimage(update: Update, current: Path, on_progress: Optional[ProgressCallback]) -> None:

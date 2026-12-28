@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=PiMC Launcher
-Comment=Minecraft: Java Edition launcher for Raspberry Pi
+Comment=Minecraft: Java Edition launcher for Raspberry Pi and other computers
 Exec=pimc-launcher
 Icon=dev.local.PiMcLauncher
 Terminal=false

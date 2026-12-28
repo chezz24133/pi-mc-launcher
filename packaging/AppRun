@@ -3,6 +3,6 @@
 # instead of through LD_LIBRARY_PATH, so Java and other programs keep using the system's own.
 HERE="$(dirname "$(readlink -f "$0")")"
 export PIMC_BUNDLE="$HERE"
-exec "$HERE/usr/lib/bundle/ld-linux-aarch64.so.1" \
+exec "$HERE/usr/lib/bundle/@LOADER@" \
     --library-path "$HERE/usr/lib/bundle" --argv0 "$HERE/usr/bin/python3" \
     "$HERE/usr/bin/python3" -E -s "$HERE/usr/share/pimc-launcher/launcher.py" "$@"

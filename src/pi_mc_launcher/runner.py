@@ -25,6 +25,7 @@ from .config import (
     resolve_x86_wrapper,
 )
 from .mojang import PreparedLaunch, rules_allow
+from .system import IS_WINDOWS, NO_WINDOW, link
 
 
 def _expand_args(
@@ -59,7 +60,12 @@ def _expand_args(
 
 def _split_shell(text: str, what: str) -> List[str]:
     try:
-        return shlex.split(text)
+        lexer = shlex.shlex(text, posix=True, punctuation_chars=False)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        if IS_WINDOWS:
+            lexer.escape = ""  # so that paths like C:\\Games keep their backslashes
+        return list(lexer)
     except ValueError as exc:
         raise ValueError(f"{what} has a problem ({exc}). Check for an unclosed quote.") from exc
 
@@ -91,7 +97,7 @@ def build_launch_command(
     quick_play_server: str = "",
     quick_play_world: str = "",
 ) -> Tuple[List[str], Dict[str, str]]:
-    """Construct (argv, env) for launching Minecraft on Raspberry Pi / Linux."""
+    """Construct (argv, env) for launching Minecraft with this profile."""
     os_name, arch, _ = detect_arch()
     wrapper_kind: Optional[str] = None
     wrapper_bin: Optional[str] = None
@@ -131,12 +137,12 @@ def build_launch_command(
             if found is not None and found < prepared.java_major_required:
                 raise FileNotFoundError(
                     f"This version needs Java {prepared.java_major_required}, but the newest installed is Java {found}. "
-                    f"Install it with `sudo apt install openjdk-{prepared.java_major_required}-jre`."
+                    "Use Install Java in the profile settings to get it."
                 )
         if not java_bin:
             raise FileNotFoundError(
-                f"No Java runtime found. Install OpenJDK {prepared.java_major_required} "
-                f"(e.g. `sudo apt install openjdk-{prepared.java_major_required}-jre`)."
+                f"No Java runtime found. This version needs Java {prepared.java_major_required}. "
+                "Use Install Java in the profile settings to get it."
             )
 
     game_dir = paths.game_dir(profile)
@@ -264,7 +270,7 @@ def build_launch_command(
         argv = [*prefix, *argv]
 
     env = child_env()
-    if profile.mesa_gl_override:
+    if profile.mesa_gl_override and not IS_WINDOWS:
         env.setdefault("MESA_GL_VERSION_OVERRIDE", "4.5")
         env.setdefault("MESA_GLSL_VERSION_OVERRIDE", "450")
     if wrapper_kind == "box64":
@@ -290,7 +296,10 @@ def _link_legacy_resources(prepared: PreparedLaunch, game_dir: Path) -> None:
     if prepared.map_assets_to_resources and prepared.legacy_assets_dir and not target.exists():
         if target.is_symlink():
             target.unlink()
-        target.symlink_to(prepared.legacy_assets_dir, target_is_directory=True)
+        try:
+            link(target, prepared.legacy_assets_dir)
+        except PermissionError:  # Windows without Developer Mode
+            shutil.copytree(prepared.legacy_assets_dir, target)
 
 
 def start_game(
@@ -317,6 +326,7 @@ def start_game(
         encoding="utf-8",
         errors="replace",  # mods print arbitrary bytes; a decode error would lose track of the game
         bufsize=1,
+        **NO_WINDOW,
     )
 
 
@@ -356,4 +366,5 @@ def launch_minecraft(
             text=True,
             start_new_session=True,
             close_fds=True,
+            **NO_WINDOW,
         )

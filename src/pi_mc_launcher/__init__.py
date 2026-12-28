@@ -1,4 +1,4 @@
-"""Super-light Minecraft launcher for Raspberry Pi (ARM64/ARM32 Linux)."""
+"""Super-light Minecraft launcher for Raspberry Pi, Linux and Windows."""
 
-__version__ = "1.5.0"
-USER_AGENT = f"pi-mc-launcher/{__version__} (RaspberryPi; Python)"
+__version__ = "1.6.0"
+USER_AGENT = f"pi-mc-launcher/{__version__} (Python)"

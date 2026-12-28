@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import uuid
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from .accounts import Account, make_offline_account
 from .config import LauncherConfig, LauncherPaths, Profile, recommended_ram_mb, save_config, unique_profile_id
 
 PRISM_CANDIDATE_DIRS = (
+    Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "PrismLauncher",
     Path.home() / ".local" / "share" / "PrismLauncher",
     Path.home() / ".var" / "app" / "org.prismlauncher.PrismLauncher" / "data" / "PrismLauncher",
     Path.home() / "snap" / "prismlauncher" / "common" / ".local" / "share" / "PrismLauncher",

@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Build dist/PiMC-Launcher-VERSION-aarch64.AppImage from this system's Python and GTK.
-# Meant for Debian 13 on arm64; .github/workflows/release.yml lists the packages it needs.
-# RUNTIME: path to runtime-aarch64 from https://github.com/AppImage/type2-runtime
+# Build dist/PiMC-Launcher-VERSION-MACHINE.AppImage from this system's Python and GTK.
+# Meant for Debian 13 on arm64 or x86_64, for the same processor; .github/workflows/release.yml lists the packages it needs.
+# RUNTIME: path to runtime-MACHINE from https://github.com/AppImage/type2-runtime
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
-[ "$(uname -m)" = aarch64 ] || { echo "This must run on arm64." >&2; exit 1; }
+MACHINE="$(uname -m)"
+case "$MACHINE" in
+    aarch64) LOADER=/lib/ld-linux-aarch64.so.1 ;;
+    x86_64) LOADER=/lib64/ld-linux-x86-64.so.2 ;;
+    *) echo "This must run on arm64 or x86_64." >&2; exit 1 ;;
+esac
 
 APPDIR="$(mktemp -d "$ROOT/build/AppDir.XXXXXX")"
 chmod 755 "$APPDIR"
-LIBDIR=/usr/lib/aarch64-linux-gnu
+LIBDIR=/usr/lib/$MACHINE-linux-gnu
 PYVER="$(/usr/bin/python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
 install_app "$APPDIR"
 U="$APPDIR/usr"
@@ -51,20 +56,20 @@ find "$U" -type f \( -name '*.so' -o -name '*.so.*' -o -path '*/bin/python3' \) 
 while read -r lib; do
     [ -e "$B/$(basename "$lib")" ] || cp -L "$lib" "$B/"
 done < "$ROOT/build/libs.txt"
-cp -L /lib/ld-linux-aarch64.so.1 "$B/"
-chmod 755 "$B/ld-linux-aarch64.so.1"
+install -m755 "$(readlink -f "$LOADER")" "$B/$(basename "$LOADER")"
 
 PY="/usr/bin/python3 -m compileall -q --invalidation-mode unchecked-hash"
 $PY "$U/lib/python$PYVER" "$U/lib/python3" "$U/share/pimc-launcher/src" || true
 
-install -m755 "$ROOT/packaging/AppRun" "$APPDIR/AppRun"
+sed "s#@LOADER@#$(basename "$LOADER")#" "$ROOT/packaging/AppRun" > "$APPDIR/AppRun"
+chmod 755 "$APPDIR/AppRun"
 cp "$ROOT/packaging/$APP_ID.desktop" "$ROOT/packaging/$APP_ID.svg" "$APPDIR/"
 ln -s "$APP_ID.svg" "$APPDIR/.DirIcon"
 echo "X-AppImage-Version=$VERSION" >> "$APPDIR/$APP_ID.desktop"
 du -sh "$APPDIR"
 
 [ -n "${RUNTIME:-}" ] || { echo "RUNTIME is not set, so only $APPDIR was made."; exit 0; }
-OUT="$DIST/PiMC-Launcher-$VERSION-aarch64.AppImage"
+OUT="$DIST/PiMC-Launcher-$VERSION-$MACHINE.AppImage"
 mksquashfs "$APPDIR" "$APPDIR.squashfs" -root-owned -noappend -comp zstd -Xcompression-level 19 -quiet -no-progress
 cat "$RUNTIME" "$APPDIR.squashfs" > "$OUT"
 chmod 755 "$OUT"

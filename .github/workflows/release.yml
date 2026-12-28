@@ -48,8 +48,14 @@ jobs:
           if-no-files-found: error
 
   build:
+    name: build for Linux ${{ matrix.arch }}
     needs: [version, client]
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+          - { arch: x86_64, runner: ubuntu-24.04 }
     container: debian:trixie
     steps:
       - name: Install build tools
@@ -67,38 +73,193 @@ jobs:
       - name: Unit tests
         run: xvfb-run -a python3 -m unittest discover -s tests
       - name: Build .deb
+        if: matrix.arch == 'aarch64' # it works on every processor
         run: packaging/build-deb.sh "${{ needs.version.outputs.version }}"
       - name: Build AppImage
         run: |
           curl -fsSL --retry 3 -o /tmp/runtime \
-            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-aarch64
+            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-${{ matrix.arch }}
           RUNTIME=/tmp/runtime packaging/build-appimage.sh "${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@v7
         with:
-          name: packages
+          name: packages-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 
+  build-windows:
+    name: build for Windows x86_64
+    needs: [version, client]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: pi-client
+          path: src/pi_mc_launcher
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          pacboy: >-
+            gcc:p python:p python-gobject:p python-cairo:p gtk4:p libadwaita:p librsvg:p
+            webp-pixbuf-loader:p adwaita-icon-theme:p mesa:p
+      - name: Unit tests
+        shell: msys2 {0}
+        run: python -m unittest discover -s tests
+      - name: Build the app
+        shell: msys2 {0}
+        run: python packaging/build_windows.py "${{ needs.version.outputs.version }}"
+      - name: Build the installer and the .zip
+        shell: pwsh
+        run: |
+          $version = "${{ needs.version.outputs.version }}"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$version" "/DSource=$env:APP_FOLDER" packaging\windows\setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location build
+          7z a -mx=9 "..\dist\PiMC-Launcher-$version-windows-x86_64.zip" PiMC-Launcher | Select-Object -Last 3
+          Pop-Location
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-windows
+          path: dist/*
+          if-no-files-found: error
+      - name: Collect a software OpenGL for the game test
+        if: github.event_name == 'workflow_dispatch'
+        shell: msys2 {0}
+        run: |
+          mkdir gl
+          cp /ucrt64/bin/{opengl32,libgallium_wgl}.dll gl/
+          ldd gl/*.dll | awk '$3 ~ /^\/ucrt64/ {print $3}' | sort -u | xargs -I{} cp -n {} gl/
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: software-opengl
+          path: gl
+
+  test-windows:
+    name: test on Windows
+    needs: [version, build-windows]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages-windows
+          path: dist
+      - name: Install, open and update the launcher
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist\*-setup.exe).FullName
+          $app = "$env:LOCALAPPDATA\Programs\PiMC Launcher"
+          $exe = "$app\bin\PiMC-Launcher.exe"
+          function Install($options) {
+            $p = Start-Process $setup $options -Wait -PassThru
+            if ($p.ExitCode) { throw "The installer failed: $($p.ExitCode)" }
+          }
+          function Check($program) {
+            $version = & $program --version | Out-String
+            if ($version.Trim() -ne "PiMC Launcher ${{ needs.version.outputs.version }}") { throw "Wrong version: $version" }
+            & $program --self-test 2>&1 | Out-String
+            if ($LASTEXITCODE) { throw "The self-test failed" }
+          }
+          Install "/VERYSILENT"
+          Check $exe
+
+          "== Update while it is open"
+          $env:PI_MC_DIR = "$env:RUNNER_TEMP\data"
+          $old = Start-Process $exe -PassThru
+          Start-Sleep 8
+          if ($old.HasExited) { throw "The launcher closed by itself" }
+          $p = Start-Process $setup "/VERYSILENT /update=yes" -PassThru
+          Start-Sleep 5
+          if ($p.HasExited) { throw "The installer did not wait" }
+          Stop-Process $old
+          $p.WaitForExit()
+          Start-Sleep 5
+          $new = Get-Process PiMC-Launcher
+          if ($new.Id -eq $old.Id) { throw "The launcher did not open again" }
+          Stop-Process $new
+          Start-Sleep 2
+
+          "== Uninstall"
+          Start-Process "$app\unins000.exe" "/VERYSILENT" -Wait
+          Start-Sleep 3
+          if (Test-Path $exe) { throw "It is still installed" }
+
+          "== The .zip"
+          Expand-Archive (Get-Item dist\*.zip) "$env:RUNNER_TEMP\portable folder"
+          Check "$env:RUNNER_TEMP\portable folder\PiMC-Launcher\bin\PiMC-Launcher.exe"
+
+  # Slow, so only when the workflow is started by hand
+  game:
+    name: play Minecraft on ${{ matrix.runner }}
+    if: github.event_name == 'workflow_dispatch'
+    needs: [build, build-windows]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+      - name: Linux
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          GDK_BACKEND: x11
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 imagemagick
+          chmod +x files/packages-x86_64/*.AppImage
+          xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/game_check.py linux.png "$PWD"/files/packages-x86_64/*.AppImage
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item files\packages-windows\*-setup.exe).FullName "/VERYSILENT" -Wait
+          python tests\game_check.py --gl files\software-opengl windows.png "$env:LOCALAPPDATA\Programs\PiMC Launcher\bin\PiMC-Launcher.exe"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-${{ runner.os }}
+          path: "*.png"
+
   test:
     needs: build
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.arch == 'x86_64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     container: ${{ matrix.image }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: AppImage, image: "debian:bookworm" }
-          - { kind: AppImage, image: "ubuntu:22.04" }
-          - { kind: deb, image: "debian:trixie" }
-          - { kind: deb, image: "ubuntu:24.04" }
-    name: test ${{ matrix.kind }} on ${{ matrix.image }}
+          - { arch: aarch64, kind: AppImage, image: "debian:bookworm" }
+          - { arch: aarch64, kind: AppImage, image: "ubuntu:22.04" }
+          - { arch: aarch64, kind: deb, image: "debian:trixie" }
+          - { arch: aarch64, kind: deb, image: "ubuntu:24.04" }
+          - { arch: x86_64, kind: AppImage, image: "debian:bookworm" }
+          - { arch: x86_64, kind: AppImage, image: "ubuntu:22.04" }
+          - { arch: x86_64, kind: AppImage, image: "fedora:43" }
+          - { arch: x86_64, kind: deb, image: "debian:trixie" }
+          - { arch: x86_64, kind: deb, image: "ubuntu:24.04" }
+    name: test ${{ matrix.kind }} on ${{ matrix.image }} ${{ matrix.arch }}
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: packages
+          pattern: packages-*
+          merge-multiple: true
           path: dist
       - name: Install a virtual screen
         run: |
+          if command -v dnf; then
+            dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth dejavu-sans-fonts
+            exit
+          fi
           apt-get update
           apt-get install -y --no-install-recommends xvfb xauth xkb-data fonts-dejavu-core ca-certificates
       - name: Install .deb
@@ -113,14 +274,14 @@ jobs:
           if [ "${{ matrix.kind }}" = deb ]; then
             app=pimc-launcher
           else
-            app="$(echo ./dist/*.AppImage)"
+            app="$(echo ./dist/*-${{ matrix.arch }}.AppImage)"
             chmod +x "$app"
           fi
           "$app" --version
           timeout 150 xvfb-run -a "$app" --self-test
 
   release:
-    needs: [version, test]
+    needs: [version, test, test-windows]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     permissions:
@@ -128,7 +289,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: packages
+          pattern: packages-*
+          merge-multiple: true
           path: dist
       - name: Publish
         env:
@@ -137,9 +299,15 @@ jobs:
         run: |
           (cd dist && sha256sum -- * > SHA256SUMS)
           cat > notes.md <<EOF
-          **AppImage (arm64):** works on Raspberry Pi OS and other 64-bit ARM Linux. Make it executable, then open it.
+          | Your computer | File |
+          | --- | --- |
+          | Windows 10 or 11 | \`windows-x86_64-setup.exe\`, or the \`.zip\` to run it without installing |
+          | Linux on a PC | \`x86_64.AppImage\` |
+          | Raspberry Pi and other ARM Linux | \`aarch64.AppImage\` |
 
-          **.deb:** for Debian 13, Ubuntu 24.04, Raspberry Pi OS (Trixie) or newer: \`sudo apt install ./pimc-launcher_${VERSION}_all.deb\`
+          Make an AppImage executable, then open it. Windows may warn that the app is unknown, because it isn't signed.
+
+          **.deb:** for PCs and Raspberry Pi with Debian 13, Ubuntu 24.04, Raspberry Pi OS (Trixie) or newer: \`sudo apt install ./pimc-launcher_${VERSION}_all.deb\`
           EOF
           gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "PiMC Launcher $VERSION" --notes-file notes.md --generate-notes

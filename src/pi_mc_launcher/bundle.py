@@ -1,4 +1,4 @@
-"""Support for running from the AppImage, which carries its own Python, GTK and system libraries."""
+"""Support for running from the AppImage or the Windows app, which carry their own Python and GTK."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import os
 import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional
+
+from .system import IS_WINDOWS
 
 # Values from before setup() changed them, so programs we start (Java, xdg-open) don't see ours
 _original: Dict[str, Optional[str]] = {}
@@ -20,6 +22,12 @@ def _set(name: str, value: str) -> None:
 def setup() -> None:
     """Point GTK at the bundled files. Must run before GTK is imported. Does nothing elsewhere."""
     bundle = os.environ.get("PIMC_BUNDLE")
+    if bundle and IS_WINDOWS:
+        # GTK finds its files next to its DLLs. Windows only knows the certificates it has needed before.
+        _original["PIMC_BUNDLE"] = None
+        if not os.environ.get("SSL_CERT_FILE"):
+            _set("SSL_CERT_FILE", str(Path(bundle) / "share/ca-certificates.crt"))
+        return
     if not bundle or not (Path(bundle) / "usr/lib/bundle").is_dir():
         return
     root = Path(bundle)
@@ -46,7 +54,7 @@ def setup() -> None:
 
 
 def child_env() -> Dict[str, str]:
-    """Environment for programs we start, without the AppImage's own settings."""
+    """Environment for programs we start, without this app's own settings."""
     env = os.environ.copy()
     for name, value in _original.items():
         if value is None:
@@ -58,6 +66,9 @@ def child_env() -> Dict[str, str]:
 
 def launch_command(launcher_py: Path) -> List[str]:
     """The command that starts this launcher again, for desktop shortcuts."""
+    bundle = os.environ.get("PIMC_BUNDLE")
+    if IS_WINDOWS and bundle:
+        return [str(Path(bundle) / "bin" / "PiMC-Launcher.exe")]
     appimage = os.environ.get("APPIMAGE")
     if _original and appimage:
         return [appimage]

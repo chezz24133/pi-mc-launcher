@@ -24,8 +24,8 @@ Installed-Size: $(du -sk "$PKG/usr" | cut -f1)
 Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), gir1.2-gdkpixbuf-2.0, ca-certificates
 Recommends: librsvg2-common, webp-pixbuf-loader, xdg-utils
 Homepage: https://github.com/chezz24133/pi-mc-launcher
-Description: Minecraft: Java Edition launcher for Raspberry Pi
- Runs Vanilla, Fabric, Quilt, Forge and NeoForge on ARM Linux, with profiles,
+Description: Minecraft: Java Edition launcher for Raspberry Pi and other computers
+ Runs Vanilla, Fabric, Quilt, Forge and NeoForge on ARM and x86 Linux, with profiles,
  mods and modpacks from Modrinth, world backups and snapshots.
  .
  Not an official Minecraft product. Not approved by or associated with Mojang

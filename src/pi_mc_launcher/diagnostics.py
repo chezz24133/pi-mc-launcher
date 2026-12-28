@@ -580,7 +580,7 @@ def analyze_crash_text(text: str, mods_dir: Optional[Path] = None) -> CrashAnaly
     if "unable to create native thread" in text:
         return CrashAnalysis(
             title="System Out of Resources",
-            summary="Linux refused to give Minecraft another thread, usually because memory is used up outside Java.",
+            summary="The system refused to give Minecraft another thread, usually because memory is used up outside Java.",
             suggestion="Close other apps and lower Memory Allocation (-Xmx) so the system keeps some RAM.",
         )
     if re.search(r"GLFW error 6554[2-7]|Failed to create (?:the GLFW )?window|does not appear to support OpenGL", text, re.IGNORECASE):
@@ -614,9 +614,9 @@ def analyze_crash_text(text: str, mods_dir: Optional[Path] = None) -> CrashAnaly
 
     if "UnsatisfiedLinkError" in text or "Failed to locate library:" in text:
         return CrashAnalysis(
-            title="Missing Native Library (ARM64/LWJGL)",
-            summary="Minecraft could not load a native shared library (.so) for your Raspberry Pi architecture.",
-            suggestion="Ensure the version is reinstalled cleanly and OpenJDK for ARM64 is selected.",
+            title="Missing Native Library (LWJGL)",
+            summary="Minecraft could not load a native shared library for this computer's processor.",
+            suggestion="Ensure the version is reinstalled cleanly and that Java is made for this processor.",
         )
 
     # 3. Fabric/Modrinth "Suspected Mods:" or Mixin error

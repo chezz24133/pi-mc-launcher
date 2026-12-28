@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
 from .bundle import child_env, launch_command
+from .system import IS_WINDOWS, JAVA_EXE, NO_WINDOW, create_windows_shortcut
 from .config import (
     LauncherConfig,
     LauncherPaths,
@@ -651,6 +652,13 @@ def versions_in_use(paths: LauncherPaths, cfg: LauncherConfig) -> set[str]:
 
 def create_desktop_shortcut(profile: Profile, launcher_py: Path, apps_dir: Optional[Path] = None) -> Path:
     """Add an app-menu entry that starts this profile directly."""
+    if IS_WINDOWS:
+        menu = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", profile.name).strip(" .") or profile.id
+        dest = (apps_dir or menu) / f"Minecraft {name}.lnk"
+        about = f"Minecraft {profile.mc_version} ({profile.loader})"
+        create_windows_shortcut(dest, [*launch_command(launcher_py), "--launch", profile.id], about)
+        return dest
     base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
     apps = apps_dir or base / "applications"
 
@@ -749,7 +757,9 @@ def install_native_java(
         raise RuntimeError("There is no ready-made Java download for this processor.")
     java_bin = _install_temurin(paths, 17 if major == 16 else major, arch, paths.root / "jdk", on_progress, log)
     try:
-        subprocess.run([str(java_bin), "-version"], capture_output=True, timeout=30, check=True, env=child_env())
+        subprocess.run(
+            [str(java_bin), "-version"], capture_output=True, timeout=30, check=True, env=child_env(), **NO_WINDOW
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         raise RuntimeError(f"The downloaded Java {major} does not run on this system: {exc}") from exc
     return java_bin
@@ -764,13 +774,14 @@ def _install_temurin(
     log: Optional[Callable[[str], None]],
 ) -> Path:
     paths.ensure()
-    url = f"https://api.adoptium.net/v3/binary/latest/{major}/ga/linux/{arch}/jre/hotspot/normal/eclipse"
-    tar_path = paths.cache_dir / f"temurin-{major}-{arch}-jre.tar.gz"
+    system = "windows" if IS_WINDOWS else "linux"
+    url = f"https://api.adoptium.net/v3/binary/latest/{major}/ga/{system}/{arch}/jre/hotspot/normal/eclipse"
+    archive = paths.cache_dir / f"temurin-{major}-{arch}-jre{'.zip' if IS_WINDOWS else '.tar.gz'}"
     dest_dir = target_root / f"temurin-{major}-{arch}"
     target_root.mkdir(parents=True, exist_ok=True)
 
     if log:
-        log(f"Downloading Eclipse Temurin {major} (Linux {arch} JRE)…")
+        log(f"Downloading Eclipse Temurin {major} ({arch})…")
     if on_progress:
         on_progress(0, 100, f"Connecting to Adoptium for Java {major} ({arch})…")
 
@@ -781,7 +792,7 @@ def _install_temurin(
     with urllib.request.urlopen(req, timeout=60) as resp:
         total = int(resp.headers.get("Content-Length") or 0)
         done = 0
-        with tar_path.open("wb") as out:
+        with archive.open("wb") as out:
             while True:
                 chunk = resp.read(131072)
                 if not chunk:
@@ -794,7 +805,7 @@ def _install_temurin(
                     on_progress(done, total, f"Downloading Java {major} ({arch}) ({mb_done:.1f}/{mb_tot:.1f} MB)…")
 
     if total and done != total:
-        tar_path.unlink(missing_ok=True)
+        archive.unlink(missing_ok=True)
         raise RuntimeError(f"The Java {major} download was interrupted. Please try again.")
     if on_progress:
         on_progress(95, 100, f"Extracting Java {major} ({arch})…")
@@ -805,16 +816,18 @@ def _install_temurin(
     tmp_extract.mkdir(parents=True, exist_ok=True)
 
     try:
-        with tarfile.open(tar_path, "r:gz") as tf:
-            base_resolved = tmp_extract.resolve()
-            for member in tf.getmembers():
-                member_dest = (tmp_extract / member.name).resolve()
-                if not (str(member_dest) == str(base_resolved) or str(member_dest).startswith(str(base_resolved) + "/")):
-                    continue
-                tf.extract(member, path=tmp_extract)
+        if IS_WINDOWS:
+            with zipfile.ZipFile(archive) as zf:
+                zf.extractall(tmp_extract)
+        else:
+            with tarfile.open(archive, "r:gz") as tf:
+                base_resolved = tmp_extract.resolve()
+                for member in tf.getmembers():
+                    if (tmp_extract / member.name).resolve().is_relative_to(base_resolved):
+                        tf.extract(member, path=tmp_extract)
 
         # Find extracted top-level directory containing bin/java
-        java_candidates = list(tmp_extract.glob("*/bin/java")) + list(tmp_extract.glob("bin/java"))
+        java_candidates = [*tmp_extract.glob(f"*/bin/{JAVA_EXE}"), *tmp_extract.glob(f"bin/{JAVA_EXE}")]
         if not java_candidates:
             raise RuntimeError(f"Extracted archive for Java {major} did not contain bin/java.")
         top_dir = java_candidates[0].parent.parent
@@ -825,13 +838,13 @@ def _install_temurin(
     finally:
         if tmp_extract.exists():
             shutil.rmtree(tmp_extract, ignore_errors=True)
-        if tar_path.exists():
+        if archive.exists():
             try:
-                tar_path.unlink()
+                archive.unlink()
             except OSError:
                 pass
 
-    java_bin = dest_dir / "bin" / "java"
+    java_bin = dest_dir / "bin" / JAVA_EXE
     java_bin.chmod(0o755)
     if log:
         log(f"Installed Java {major} ({arch}) at {java_bin}")

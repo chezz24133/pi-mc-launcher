@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .config import LauncherPaths, Profile, write_text_atomic
+from .system import link, replace_file
 
 SNAPSHOT_TARGETS = ("saves", "config", "options.txt", "servers.dat")
 SHARED_ASSET_DIRS = ("resourcepacks", "shaderpacks")
@@ -66,7 +67,7 @@ def _copy_atomic(src: Path, dest: Path) -> None:
     tmp = dest.with_name(f".{dest.name[:80]}.{os.getpid()}.tmp")
     try:
         shutil.copy2(src, tmp)
-        tmp.replace(dest)
+        replace_file(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -108,7 +109,7 @@ def _create_snapshot(paths: LauncherPaths, profile: Profile, label: str = "manua
                     digest, is_new = _store_object(obj_root, item)
                 except FileNotFoundError:
                     continue  # removed while we were looking
-                files_map[str(item.relative_to(game_dir))] = digest
+                files_map[item.relative_to(game_dir).as_posix()] = digest
                 new_objs += is_new
         elif target.is_file():
             files_map[target_name], is_new = _store_object(obj_root, target)
@@ -290,6 +291,10 @@ def enable_shared_assets(paths: LauncherPaths, profile: Profile) -> None:
     """
     gdir = paths.game_dir(profile)
     sdir = shared_assets_dir(paths)
+    probe = gdir / ".link-test"
+    probe.unlink(missing_ok=True)
+    link(probe, sdir)  # fails here, before anything is moved, if links aren't allowed
+    probe.unlink()
     # Local files that differ from the shared copy are kept here instead of being lost
     keep_dir = gdir / "before-shared-assets"
 
@@ -323,7 +328,7 @@ def enable_shared_assets(paths: LauncherPaths, profile: Profile) -> None:
             shutil.rmtree(local)
         elif local.exists():
             local.unlink()
-        local.symlink_to(shared, target_is_directory=True)
+        link(local, shared)
 
     for fname in SHARED_ASSET_FILES:
         local = gdir / fname
@@ -340,7 +345,7 @@ def enable_shared_assets(paths: LauncherPaths, profile: Profile) -> None:
                 _set_aside(local, fname)
             else:
                 local.unlink()
-        local.symlink_to(shared)
+        link(local, shared)
 
 
 def disable_shared_assets(paths: LauncherPaths, profile: Profile) -> None:

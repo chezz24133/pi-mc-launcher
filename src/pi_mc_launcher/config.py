@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .bundle import child_env
+from .system import IS_WINDOWS, JAVA_EXE, NO_WINDOW, java_roots, replace_file, windows_ram_mb
 
 X86_WRAPPERS = ("off", "auto", "box64", "fex")
 DEFAULT_JVM_ARGS = "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20"
@@ -29,9 +30,9 @@ def write_text_atomic(path: Path, text: str, mode: Optional[int] = None) -> None
     tmp = path.with_name(f".{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode if mode is not None else 0o644)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-        tmp.replace(path)
+        replace_file(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -42,6 +43,8 @@ def default_data_dir() -> Path:
     override = os.environ.get("PI_MC_DIR")
     if override:
         return Path(override).expanduser()
+    if IS_WINDOWS:
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "pi-mc-launcher"
     xdg = os.environ.get("XDG_DATA_HOME")
     base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
     return base / "pi-mc-launcher"
@@ -49,12 +52,12 @@ def default_data_dir() -> Path:
 
 def detect_arch() -> Tuple[str, str, Optional[str]]:
     """Return (os_name, normalized_arch, lwjgl_native_classifier)."""
+    if IS_WINDOWS:  # the Windows version is made for x86_64, which Windows on ARM can run too
+        return "windows", "x86_64", None
     sys_name = platform.system().lower()
     machine = platform.machine().lower()
     if sys_name == "darwin":
         os_name = "osx"
-    elif sys_name == "windows":
-        os_name = "windows"
     else:
         os_name = "linux"
 
@@ -82,7 +85,9 @@ def is_raspberry_pi() -> bool:
 
 
 def detect_total_ram_mb() -> int:
-    """Read system RAM in MiB from /proc/meminfo (fallback 4096)."""
+    """Read system RAM in MiB (fallback 4096)."""
+    if IS_WINDOWS:
+        return windows_ram_mb() or 4096
     meminfo = Path("/proc/meminfo")
     if meminfo.exists():
         try:
@@ -96,7 +101,7 @@ def detect_total_ram_mb() -> int:
 
 
 def recommended_ram_mb(total_mb: Optional[int] = None) -> int:
-    """Pick a safe Minecraft -Xmx allocation for Raspberry Pi memory sizes."""
+    """Pick a safe Minecraft -Xmx allocation for this much memory."""
     total = total_mb if total_mb is not None else detect_total_ram_mb()
     if total <= 1200:
         return 768
@@ -151,6 +156,7 @@ def java_major_of(java_bin: str, wrapper: Optional[str] = None, timeout: int = 5
             errors="replace",
             timeout=timeout,
             env=child_env(),
+            **NO_WINDOW,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -192,12 +198,12 @@ def find_java_binaries() -> List[Tuple[str, Optional[int]]]:
 
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if entry:
-            add_candidate(Path(entry) / "java")
+            add_candidate(Path(entry) / JAVA_EXE)
 
-    for jvm_root in (Path("/usr/lib/jvm"), Path("/opt/jdk"), Path("/opt/java"), default_data_dir() / "jdk"):
+    for jvm_root in (*java_roots(), default_data_dir() / "jdk"):
         if jvm_root.is_dir():
             for child in sorted(jvm_root.iterdir()):
-                add_candidate(child / "bin" / "java")
+                add_candidate(child / "bin" / JAVA_EXE)
 
     return [(str(cand), java_major_of(str(cand), timeout=3)) for cand in candidates]
 
@@ -325,7 +331,7 @@ class Profile:
     ram_mb: int = field(default_factory=recommended_ram_mb)
     java_path: str = ""
     jvm_args: str = DEFAULT_JVM_ARGS
-    mesa_gl_override: bool = True
+    mesa_gl_override: bool = field(default_factory=lambda: detect_arch()[1] != "x86_64")
     x86_wrapper: str = "off"  # "off" | "auto" | "box64" | "fex"
     width: int = 854
     height: int = 480

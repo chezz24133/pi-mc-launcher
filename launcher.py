@@ -31,5 +31,20 @@ def main() -> int:
     return launch_gui(launch_profile=args.launch)
 
 
+def show_error(text: str) -> None:
+    """A Windows app has no terminal, so without this it would just not open."""
+    import ctypes
+
+    ctypes.windll.user32.MessageBoxW(None, text[-1500:], "PiMC Launcher", 0x10)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception:
+        if sys.platform != "win32" or sys.stderr is not None:
+            raise
+        import traceback
+
+        show_error(traceback.format_exc())
+        raise SystemExit(1)

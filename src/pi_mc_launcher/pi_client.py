@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import List
 
 from .config import LauncherPaths, Profile
+from .system import replace_file
 
 JAR_FOLDER = Path(__file__).parent
 # Minecraft versions, and the jar made for them by packaging/build_client.py
@@ -52,6 +53,6 @@ def _install(paths: LauncherPaths, name: str) -> Path:
         fd, temp = tempfile.mkstemp(dir=dest.parent)
         with os.fdopen(fd, "wb") as out:
             out.write(data)
-        os.replace(temp, dest)  # a game that is still running keeps the old file
+        replace_file(Path(temp), dest)  # a game that is still running keeps the old file
     (dest.parent / "pi-client.jar").unlink(missing_ok=True)  # the copy from launcher 1.4
     return dest

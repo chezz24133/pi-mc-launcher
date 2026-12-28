@@ -10,8 +10,9 @@ import socket
 import struct
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, List, Optional, Tuple
+
+from .system import nameservers
 
 MC_COLOR_RE = re.compile(r"§[0-9a-fk-orx]", re.IGNORECASE)
 
@@ -100,14 +101,6 @@ def parse_server_address(address: str) -> Tuple[str, int]:
     return host.strip(), port if 0 < port < 65536 else DEFAULT_PORT
 
 
-def _nameservers() -> List[str]:
-    try:
-        text = Path("/etc/resolv.conf").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    return re.findall(r"^\s*nameserver\s+(\S+)", text, re.MULTILINE)
-
-
 def _read_dns_name(data: bytes, pos: int) -> Tuple[str, int]:
     """Read a possibly compressed DNS name. Returns (name, position after it)."""
     labels: List[str] = []
@@ -157,7 +150,7 @@ def lookup_srv(host: str, timeout: float = 1.5) -> Optional[Tuple[str, int]]:
     query_id = random.getrandbits(16)
     question = b"".join(bytes([len(p)]) + p for p in labels) + b"\x00" + struct.pack(">HH", 33, 1)
     packet = struct.pack(">HHHHHH", query_id, 0x0100, 1, 0, 0, 0) + question
-    for server in _nameservers()[:2]:
+    for server in nameservers()[:2]:
         try:
             family = socket.AF_INET6 if ":" in server else socket.AF_INET
             with socket.socket(family, socket.SOCK_DGRAM) as sock:

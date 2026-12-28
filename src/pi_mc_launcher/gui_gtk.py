@@ -119,7 +119,8 @@ from .mod_universe import ModUniverseWidget
 from .runner import launch_minecraft, start_game, supports_quick_play
 from .servers import SERVER_CATEGORIES, BrowserServer, ServerStatus, filter_browser_servers, ping_minecraft_server
 from .skin3d import SkinViewer3D, fetch_player_textures
-from .updates import Update, UpdateCancelled, check_for_update, install_kind, install_update
+from .system import ask_to_close, open_path
+from .updates import Update, UpdateCancelled, check_for_update, install_kind, install_update, restart_command
 from .world3d import WorldPreview3D
 from .snapshots import (
     create_snapshot,
@@ -417,7 +418,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
         prefs.add(grp_ver)
 
-        grp_perf = Adw.PreferencesGroup(title=_esc("Raspberry Pi & Java Settings"))
+        grp_perf = Adw.PreferencesGroup(title=_esc("Performance & Java"))
 
         max_ram = max(1024, self.total_ram_mb)
         adj = Gtk.Adjustment(value=2048, lower=512, upper=max_ram, step_increment=128, page_increment=512)
@@ -457,6 +458,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.ed_mesa_row = Adw.SwitchRow(
             title="Mesa OpenGL 4.5 Override",
             subtitle=_esc("Recommended on Raspberry Pi 4/5 for modern Minecraft & Sodium"),
+            visible=self.os_name == "linux",
         )
         grp_perf.add(self.ed_mesa_row)
 
@@ -472,6 +474,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             title=_esc("Box64 / FEX-Emu Wrapper"),
             subtitle=_esc(w_sub),
             model=self.x86_wrapper_model,
+            visible=self.arch.startswith("arm"),
         )
         inst_x86_btn = Gtk.Button(label="Install x86 Java…", valign=Gtk.Align.CENTER)
         inst_x86_btn.set_tooltip_text("Download & install Eclipse Temurin Linux x86_64 JRE for Box64 / FEX-Emu")
@@ -1045,9 +1048,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
     def _xdg_open(self, target: object) -> None:
         try:
-            subprocess.Popen(
-                ["xdg-open", str(target)], env=child_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
+            open_path(target, child_env())
         except OSError as exc:
             self._toast(f"Could not open it: {exc}")
 
@@ -1100,7 +1101,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             seen.add(path)
             tag = f"Java {major}" if major else "Java"
             self.java_options.append((path, f"{tag} — {path}"))
-        for path, major in find_x86_java_binaries(extra_roots=[self.paths.root / "x86_jdk"]):
+        for path, major in [] if not self.arch.startswith("arm") else find_x86_java_binaries(extra_roots=[self.paths.root / "x86_jdk"]):
             if path in seen:
                 continue
             tag = f"Java {major} [x86_64]" if major else "Java [x86_64]"
@@ -2029,7 +2030,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self._log("--- Stopping Minecraft process ---")
             self._stop_requested = True
             proc = self.game_process
-            proc.terminate()
+            ask_to_close(proc)
             self._toast("Sent stop signal to Minecraft.")
 
             def _force() -> bool:
@@ -2519,7 +2520,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             return
         mods_dir = self.paths.game_dir(prof) / "mods"
         self._set_busy(True)
-        self._set_progress(0, 1, "Installing Raspberry Pi FPS Optimization Pack…")
+        self._set_progress(0, 1, "Installing the FPS pack…")
 
         def _work() -> None:
             try:
@@ -3161,9 +3162,10 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 self._done_msg(cancelled)
                 return
             self.update_banner.set_revealed(False)
-            self.status_lbl.set_text(f"PiMC Launcher {update.version} is installed. Restart to use it.")
+            command = restart_command(update, kind, self.paths.cache_dir, LAUNCHER_PY)
+            self.status_lbl.set_text(f"PiMC Launcher {update.version} is ready. Restart to use it.")
             dlg = Adw.AlertDialog(
-                heading="Update Installed",
+                heading="Update Ready",
                 body=f"Restart PiMC Launcher to use version {update.version}."
                 + (" Close Minecraft first." if self.game_process is not None else ""),
             )
@@ -3173,16 +3175,16 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 dlg.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED)
                 dlg.set_default_response("restart")
             dlg.set_close_response("later")
-            dlg.connect("response", lambda _d, resp: self._restart_launcher() if resp == "restart" else None)
+            dlg.connect("response", lambda _d, resp: self._restart_launcher(command) if resp == "restart" else None)
             dlg.present(self)
 
         self._start_task(f"Downloading PiMC Launcher {update.version}…", _work, _done)
 
-    def _restart_launcher(self) -> None:
+    def _restart_launcher(self, command: List[str]) -> None:
         if self._block_while_running():
             return
         try:
-            subprocess.Popen(launch_command(LAUNCHER_PY), env=child_env(), start_new_session=True)
+            subprocess.Popen(command, env=child_env(), start_new_session=True)
         except OSError as exc:
             self._toast(f"Could not restart: {exc}")
             return

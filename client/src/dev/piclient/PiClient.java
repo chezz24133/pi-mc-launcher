@@ -87,10 +87,6 @@ public final class PiClient {
         if (mc.player == null || Compat.screen(mc) != null) {
             return;
         }
-        if (key == Settings.emoteKey) {
-            Compat.setScreen(mc, new EmoteScreen());
-            return;
-        }
         if (key == Settings.placeKey) {
             flash("Saved " + Places.add(mc).name, 2);
         }
@@ -108,20 +104,22 @@ public final class PiClient {
     }
 
     /**
-     * Opens the menu. Returns true if the key press was used up. This listens for the press itself: at a low frame
-     * rate a quick tap is over before the next frame could look at the keyboard.
+     * Opens the menu or the emotes. Returns true if the key press was used up: the game would hand it on to the new
+     * screen, which closes with the same key. This listens for the press itself: at a low frame rate a quick tap is over
+     * before the next frame could look at the keyboard.
      */
     public static boolean menuKeyPressed(Minecraft mc, int key, boolean repeat) {
-        if (key != Settings.menuKey || mc.player == null) {
+        boolean menu = key == Settings.menuKey;
+        if (!menu && key != Settings.emoteKey || mc.player == null) {
             return false;
         }
         if (repeat) {
-            return Compat.screen(mc) instanceof MenuScreen;
+            return menu ? Compat.screen(mc) instanceof MenuScreen : Compat.screen(mc) instanceof EmoteScreen;
         }
         if (Compat.screen(mc) != null) {
             return false;
         }
-        Compat.setScreen(mc, new MenuScreen());
+        Compat.setScreen(mc, menu ? new MenuScreen() : new EmoteScreen());
         return true;
     }
 

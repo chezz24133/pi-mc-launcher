@@ -70,6 +70,9 @@ public final class Compat {
         mc.player.displayClientMessage(text, false);
     }
 
+    /** Typed letters always arrive in this version. */
+    public static void setTyping(Minecraft mc, Object owner, boolean on) {}
+
     public static void setBloom(Minecraft mc, Identifier effect) {
         bloom = effect;
     }

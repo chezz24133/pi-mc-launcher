@@ -1,8 +1,10 @@
 package dev.piclient;
 
 import java.util.ArrayDeque;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 /** Keys, zoom and the other things that run while you play. */
 public final class PiClient {
@@ -15,6 +17,10 @@ public final class PiClient {
     private static float zoom = 1f;
     private static float zoomGoal = ZOOM;
     private static long zoomTime;
+    private static float fov = 70f;
+    private static boolean toolLow;
+    private static String flash = "";
+    private static long flashUntil;
 
     private PiClient() {}
 
@@ -28,17 +34,71 @@ public final class PiClient {
             mc.options.keySprint.setDown(false);
         }
         sprinting = sprint;
+        Places.tick(mc);
         Hud.tick(mc);
+        warnAboutTool(mc);
         Monitor.tick(mc);
         Benchmark.tick(mc);
         Tuner.tick(mc);
         Compat.setBloom(mc, Bloom.effect());
         boolean nowDead = mc.player != null && mc.player.isDeadOrDying();
-        if (nowDead && !dead && Feature.DEATH_COORDS.on()) {
-            Compat.showMessage(mc, Component.literal(String.format("You died at %d %d %d",
-                    mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ())));
+        if (nowDead && !dead) {
+            if (Feature.DEATH_COORDS.on()) {
+                Compat.showMessage(mc, Component.literal(String.format("You died at %d %d %d",
+                        mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ())));
+            }
+            if (Feature.DEATH_PLACE.on()) {
+                Places.died(mc);
+            }
         }
         dead = nowDead;
+    }
+
+    /** Once when a tool gets low, and again when you take it back into your hand. */
+    private static void warnAboutTool(Minecraft mc) {
+        ItemStack tool = mc.player == null ? ItemStack.EMPTY : mc.player.getMainHandItem();
+        int left = tool.getMaxDamage() - tool.getDamageValue();
+        boolean low = tool.isDamageableItem() && left <= Math.min(25, tool.getMaxDamage() / 10);
+        if (low && !toolLow && Feature.LOW_TOOL.on()) {
+            flash(tool.getHoverName().getString() + " is about to break: " + left + " left", 4);
+        }
+        toolLow = low;
+    }
+
+    public static Component withTime(Component message) {
+        return Feature.CHAT_TIME.on() ? Component.literal("[" + Hud.clock() + "] ").withStyle(ChatFormatting.GRAY)
+                .append(Component.empty().withStyle(ChatFormatting.WHITE).append(message)) : message;
+    }
+
+    /** Shows a line at the top of the screen for a moment. */
+    static void flash(String text, int seconds) {
+        flash = text;
+        flashUntil = System.nanoTime() + seconds * 1_000_000_000L;
+    }
+
+    static String flash() {
+        return System.nanoTime() - flashUntil < 0 ? flash : "";
+    }
+
+    /** Runs what the player put on this key. The game still gets the key as well. */
+    public static void keyPressed(Minecraft mc, int key) {
+        if (mc.player == null || Compat.screen(mc) != null) {
+            return;
+        }
+        if (key == Settings.placeKey) {
+            flash("Saved " + Places.add(mc).name, 2);
+        }
+        for (Feature f : Feature.values()) {
+            if (Settings.KEYS.getOrDefault(f, 0) != key) {
+                continue;
+            }
+            if (f.tab == Feature.Tab.PERFORMANCE && (Tuner.busy() || Benchmark.running())) {
+                continue; // it would spoil the measurement
+            }
+            f.set(!f.on());
+            flash(f.title + (f.on() ? ": on" : ": off"), 2);
+            Settings.save();
+        }
     }
 
     /**
@@ -75,7 +135,13 @@ public final class PiClient {
             zoom = 1f;
             zoomGoal = ZOOM;
         }
-        return fov / zoom;
+        PiClient.fov = fov / zoom;
+        return PiClient.fov;
+    }
+
+    /** What the world was last drawn with, from top to bottom in degrees. */
+    static float fov() {
+        return fov;
     }
 
     private static boolean zooming(Minecraft mc) {

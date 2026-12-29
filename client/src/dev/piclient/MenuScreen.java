@@ -6,6 +6,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 
@@ -18,9 +19,11 @@ public final class MenuScreen extends BaseScreen {
     private static Feature.Tab tab = Feature.Tab.HUD;
     private int scroll; // rows
 
-    private record Button(int x, int y, int w, int h, String label, Feature feature, Theme theme, boolean lit, String about, Runnable click) {
-        Button(int x, int y, int w, int h, String label, Feature feature, boolean lit, String about, Runnable click) {
-            this(x, y, w, h, label, feature, null, lit, about, click);
+    /** toggle: draws a switch. feature: the one that a right click gives a key. color: a small square, or 0. */
+    private record Button(int x, int y, int w, int h, String label, boolean toggle, Feature feature, int color, boolean lit, String about,
+            Runnable click) {
+        Button(int x, int y, int w, int h, String label, boolean lit, String about, Runnable click) {
+            this(x, y, w, h, label, false, null, 0, lit, about, click);
         }
 
         boolean has(double mx, double my) {
@@ -28,7 +31,13 @@ public final class MenuScreen extends BaseScreen {
         }
     }
 
-    private int waitingFor; // 1: menu key, 2: zoom key
+    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, FEATURE_KEY }
+
+    private Wait waitingFor = Wait.NOTHING;
+    private Feature keyFor;
+    private Places.Place naming;
+    private String name = "";
+    private Places.Place deleting;
 
     public MenuScreen() {
         super("Pi Client");
@@ -63,91 +72,165 @@ public final class MenuScreen extends BaseScreen {
         int tabX = x;
         for (Feature.Tab t : Feature.Tab.values()) {
             int tabW = t.ordinal() == tabs - 1 ? x + w - tabX : font.width(t.title) + padding;
-            list.add(new Button(tabX, y, tabW, ROW, t.title, null, t == tab, "", () -> {
+            list.add(new Button(tabX, y, tabW, ROW, t.title, t == tab, "", () -> {
                 tab = t;
                 scroll = 0;
-                waitingFor = 0;
             }));
             tabX += tabW + GAP;
         }
         y += ROW + 8;
         scroll = Math.clamp(scroll, 0, Math.max(0, rows() - visibleRows()));
         int i = -2 * scroll;
-        if (tab == Feature.Tab.LOOK) {
-            for (Theme t : Theme.values()) {
-                if (visible(i)) {
-                    list.add(new Button(x + i % 2 * (half + GAP), y + i / 2 * (ROW + 2), half, ROW, t.title, null, t,
-                            t == Settings.theme, "The colors of the menu and the HUD", () -> Settings.theme = t));
-                }
-                i++;
-            }
-        }
         for (Feature f : Feature.values()) {
             if (f.tab == tab) {
                 if (visible(i)) {
-                    list.add(new Button(x + i % 2 * (half + GAP), y + i / 2 * (ROW + 2), half, ROW, f.title, f, f.on(), f.about,
+                    list.add(new Button(x + i % 2 * (half + GAP), y + i / 2 * (ROW + 2), half, ROW, label(f), true, f, 0, f.on(), f.about,
                             () -> f.set(!f.on())));
                 }
                 i++;
             }
         }
+        if (tab == Feature.Tab.LOOK) {
+            for (Theme t : Theme.values()) {
+                if (visible(i)) {
+                    list.add(new Button(x + i % 2 * (half + GAP), y + i / 2 * (ROW + 2), half, ROW, t.title, false, null, t.accent(),
+                            t == Settings.theme, "The colors of the menu and the HUD", () -> Settings.theme = t));
+                }
+                i++;
+            }
+        }
+        if (tab == Feature.Tab.PLACES) {
+            for (Places.Place place : Places.here()) {
+                if (visible(i)) {
+                    addPlace(list, place, x, y + i / 2 * (ROW + 2), w);
+                }
+                i += 2;
+            }
+        }
         y = (height + panelH()) / 2 - 36;
         switch (tab) {
             case HUD -> {
-                list.add(new Button(x, y, third, ROW, "Move HUD…", null, false, "Drag each part where you want it",
+                list.add(new Button(x, y, third, ROW, "Move HUD…", false, "Drag each part where you want it",
                         () -> Compat.setScreen(minecraft, new MoveHudScreen())));
-                list.add(new Button(x + third + GAP, y, third, ROW, "Size: " + Settings.hudSize + "%", null, false,
+                list.add(new Button(x + third + GAP, y, third, ROW, "Size: " + Settings.hudSize + "%", false,
                         "How big the HUD is", () -> Settings.hudSize = after(Settings.HUD_SIZES, Settings.hudSize)));
-                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Reset places", null, false, "Put every part back",
+                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Reset layout", false, "Put every part back",
                         Settings.POSITIONS::clear));
             }
             case LOOK -> {
-                list.add(new Button(x, y, third, ROW, "Glow: " + Bloom.STRENGTHS[Settings.bloomStrength], null, false,
+                list.add(new Button(x, y - ROW - 2, third, ROW, "Shape: " + Crosshair.SHAPES[Settings.crosshairShape], false,
+                        "The shape of your own crosshair",
+                        () -> Settings.crosshairShape = (Settings.crosshairShape + 1) % Crosshair.SHAPES.length));
+                list.add(new Button(x + third + GAP, y - ROW - 2, third, ROW, "Size: " + Settings.crosshairSize, false,
+                        "How big your own crosshair is",
+                        () -> Settings.crosshairSize = after(Crosshair.SIZES, Settings.crosshairSize)));
+                list.add(new Button(x + 2 * (third + GAP), y - ROW - 2, third, ROW, "Color: " + Crosshair.COLOR_NAMES[Settings.crosshairColor],
+                        false, "The color of your own crosshair",
+                        () -> Settings.crosshairColor = (Settings.crosshairColor + 1) % Crosshair.COLOR_NAMES.length));
+                list.add(new Button(x, y, third, ROW, "Glow: " + Bloom.STRENGTHS[Settings.bloomStrength], false,
                         "How strong the bloom is",
                         () -> Settings.bloomStrength = (Settings.bloomStrength + 1) % Bloom.STRENGTHS.length));
-                list.add(new Button(x + third + GAP, y, third, ROW, "Size: " + Bloom.SPREADS[Settings.bloomSpread], null, false,
+                list.add(new Button(x + third + GAP, y, third, ROW, "Reach: " + Bloom.SPREADS[Settings.bloomSpread], false,
                         "How far the bloom reaches",
                         () -> Settings.bloomSpread = (Settings.bloomSpread + 1) % Bloom.SPREADS.length));
-                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Glows: " + Bloom.STARTS[Settings.bloomStart], null, false,
+                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Glows: " + Bloom.STARTS[Settings.bloomStart], false,
                         "How bright something has to be to glow",
                         () -> Settings.bloomStart = (Settings.bloomStart + 1) % Bloom.STARTS.length));
             }
             case CLIENT -> {
-                list.add(new Button(x, y, half, ROW, waitingFor == 1 ? "Press a key…" : "Menu key: " + keyName(Settings.menuKey),
-                        null, waitingFor == 1, "Click, then press the new key", () -> waitingFor = 1));
+                list.add(new Button(x, y, half, ROW, waitingFor == Wait.MENU_KEY ? "Press a key…" : "Menu key: " + keyName(Settings.menuKey),
+                        waitingFor == Wait.MENU_KEY, "Click, then press the new key", () -> waitingFor = Wait.MENU_KEY));
                 list.add(new Button(x + half + GAP, y, half, ROW,
-                        waitingFor == 2 ? "Press a key…" : "Zoom key: " + keyName(Settings.zoomKey),
-                        null, waitingFor == 2, "Click, then press the new key", () -> waitingFor = 2));
+                        waitingFor == Wait.ZOOM_KEY ? "Press a key…" : "Zoom key: " + keyName(Settings.zoomKey),
+                        waitingFor == Wait.ZOOM_KEY, "Click, then press the new key", () -> waitingFor = Wait.ZOOM_KEY));
+            }
+            case PLACES -> {
+                list.add(new Button(x, y, half, ROW, "Save this place", false, "Only you can see it. It stays on this computer", () -> {
+                    startNaming(Places.add(minecraft));
+                    scroll = 0;
+                }));
+                list.add(new Button(x + half + GAP, y, half, ROW,
+                        waitingFor == Wait.PLACE_KEY ? "Press a key…" : "Key to save: " + (Settings.placeKey == 0 ? "none" : keyName(Settings.placeKey)),
+                        waitingFor == Wait.PLACE_KEY, "Click, then press the new key. Backspace for none", () -> waitingFor = Wait.PLACE_KEY));
             }
             case PERFORMANCE -> {
-                list.add(new Button(x, y, third, ROW, "Best looks", null, false, "Everything is drawn", () -> preset(EnumSet.of(Feature.IDLE_FPS))));
-                list.add(new Button(x + third + GAP, y, third, ROW, "Balanced", null, false, "Skips what you'll hardly miss", () -> preset(BALANCED)));
-                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Most FPS", null, false, "Skips everything it can",
+                list.add(new Button(x, y, third, ROW, "Best looks", false, "Everything is drawn", () -> preset(EnumSet.of(Feature.IDLE_FPS))));
+                list.add(new Button(x + third + GAP, y, third, ROW, "Balanced", false, "Skips what you'll hardly miss", () -> preset(BALANCED)));
+                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Most FPS", false, "Skips everything it can",
                         () -> preset(EnumSet.allOf(Feature.class))));
             }
             case TUNE -> {
-                list.add(new Button(x, y - ROW - 2, third, ROW, "Mode: " + Settings.mode.title, null, false, Settings.mode.about,
+                list.add(new Button(x, y - ROW - 2, third, ROW, "Mode: " + Settings.mode.title, false, Settings.mode.about,
                         () -> Settings.mode = Tuner.Mode.values()[(Settings.mode.ordinal() + 1) % Tuner.Mode.values().length]));
-                list.add(new Button(x + third + GAP, y - ROW - 2, third, ROW, "Goal: " + Settings.goal + " FPS", null, false,
+                list.add(new Button(x + third + GAP, y - ROW - 2, third, ROW, "Goal: " + Settings.goal + " FPS", false,
                         "Tuning stops when the game is this fast", () -> Settings.goal = after(Tuner.GOALS, Settings.goal)));
-                list.add(new Button(x + 2 * (third + GAP), y - ROW - 2, third, ROW, "3D: " + Settings.resolution + "%", null, false,
+                list.add(new Button(x + 2 * (third + GAP), y - ROW - 2, third, ROW, "3D: " + Settings.resolution + "%", false,
                         Compat.canScale() ? "Fewer pixels for the world. HUD and menus stay sharp" : "Not possible with your shader, VR or LOD mod",
                         () -> Settings.resolution = Compat.canScale() ? lower(Settings.resolution) : 100));
-                list.add(new Button(x, y, third, ROW, "Benchmark", null, false, "Measures 20 seconds. Also saves a report", () -> {
+                list.add(new Button(x, y, third, ROW, "Benchmark", false, "Measures 20 seconds. Also saves a report", () -> {
                     Compat.setScreen(minecraft, null);
                     Benchmark.start(minecraft);
                 }));
-                list.add(new Button(x + third + GAP, y, third, ROW, "Find the best", null, false,
+                list.add(new Button(x + third + GAP, y, third, ROW, "Find the best", false,
                         "Tests each change here and keeps what helps", () -> {
                     Compat.setScreen(minecraft, null);
                     Tuner.findBest(minecraft);
                 }));
-                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Undo tuning", null, false,
+                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Undo tuning", false,
                         Settings.TUNED.isEmpty() ? "Nothing was changed by tuning" : "Takes back " + Settings.TUNED.size() + " changes made by tuning",
                         () -> Tuner.undoAll(minecraft)));
             }
         }
         return list;
+    }
+
+    private String label(Feature f) {
+        if (waitingFor == Wait.FEATURE_KEY && keyFor == f) {
+            return "Press a key…";
+        }
+        Integer key = Settings.KEYS.get(f);
+        return key == null ? f.title : f.title + " [" + keyName(key) + "]";
+    }
+
+    private void addPlace(List<Button> list, Places.Place place, int x, int y, int w) {
+        int nameW = w - 20 - 50 - 46 - 3 * GAP;
+        String at = "At " + place.x + " " + place.y + " " + place.z + ". Click to show or hide it";
+        String label = place == naming ? name + "_" : place.name + "  " + place.where(minecraft);
+        list.add(new Button(x, y, nameW, ROW, label, true, null, 0, place.shown, at, () -> Places.toggle(place)));
+        x += nameW + GAP;
+        list.add(new Button(x, y, 20, ROW, "", false, null, place.rgb(), false, "Change the color", () -> Places.nextColor(place)));
+        x += 20 + GAP;
+        boolean done = place == naming; // the click itself already ends it
+        list.add(new Button(x, y, 50, ROW, done ? "Done" : "Rename", done, "Type a name, then press Enter", () -> {
+            if (!done) {
+                startNaming(place);
+            }
+        }));
+        x += 50 + GAP;
+        list.add(new Button(x, y, 46, ROW, place == deleting ? "Sure?" : "Delete", place == deleting, "Click twice to delete it", () -> {
+            if (deleting == place) {
+                Places.remove(place);
+                deleting = null;
+            } else {
+                deleting = place;
+            }
+        }));
+    }
+
+    private void startNaming(Places.Place place) {
+        naming = place;
+        name = place.name;
+        Compat.setTyping(minecraft, this, true);
+    }
+
+    private void stopNaming(boolean keep) {
+        if (naming != null) {
+            if (keep) {
+                Places.rename(naming, name);
+            }
+            naming = null;
+            Compat.setTyping(minecraft, this, false);
+        }
     }
 
     private static int after(int[] values, int now) {
@@ -203,11 +286,12 @@ public final class MenuScreen extends BaseScreen {
         for (Feature f : Feature.values()) {
             count += f.tab == tab ? 1 : 0;
         }
-        return (count + 1) / 2;
+        return (count + 1) / 2 + (tab == Feature.Tab.PLACES ? Places.here().size() : 0);
     }
 
     private int visibleRows() {
-        return Math.max(1, (panelH() - 48 - 36) / (ROW + 2));
+        int buttons = tab == Feature.Tab.LOOK ? 2 : 1; // rows of them at the bottom
+        return Math.max(1, (panelH() - 48 - 16 - buttons * (ROW + 2)) / (ROW + 2));
     }
 
     private boolean visible(int index) {
@@ -237,25 +321,35 @@ public final class MenuScreen extends BaseScreen {
         String about = "";
         for (Button b : buttons()) {
             boolean hover = b.has(mx, my);
-            boolean filled = b.lit && b.feature == null;
+            boolean filled = b.lit && !b.toggle;
             g.fill(b.x, b.y, b.x + b.w, b.y + b.h, filled ? theme.selected() : hover ? theme.hover() : theme.button());
             int textY = b.y + (b.h - 8) / 2;
-            if (b.feature == null) {
+            if (!b.toggle) {
                 g.text(font, b.label, b.x + (b.w - font.width(b.label)) / 2, textY, theme.text(), false);
             } else {
-                g.text(font, b.label, b.x + 6, textY, theme.text(), false);
+                g.text(font, font.plainSubstrByWidth(b.label, b.w - 36), b.x + 6, textY, theme.text(), false);
                 int sx = b.x + b.w - 26;
                 int sy = b.y + (b.h - 10) / 2;
                 g.fill(sx, sy, sx + 20, sy + 10, b.lit ? theme.accent() : theme.switchOff());
                 int knob = b.lit ? sx + 11 : sx + 1;
                 g.fill(knob, sy + 1, knob + 8, sy + 9, 0xFFFFFFFF);
             }
-            if (b.theme != null) {
-                g.fill(b.x + 5, b.y + 4, b.x + 15, b.y + 14, b.theme.accent());
+            if (b.color != 0) {
+                g.fill(b.x + 5, b.y + 4, b.x + 15, b.y + 14, b.color);
             }
             if (hover) {
                 about = b.about;
             }
+        }
+        if (waitingFor == Wait.FEATURE_KEY) {
+            about = "Press the key for " + keyFor.title + ". Backspace for none";
+        }
+        if (tab == Feature.Tab.PLACES && Places.here().isEmpty()) {
+            g.text(font, "No places saved in this world yet", left + 12, top + 74, theme.quietText(), false);
+        }
+        int hidden = rows() - visibleRows();
+        if (about.isEmpty() && tab != Feature.Tab.TUNE) {
+            about = (hidden > 0 ? "Scroll for more. " : "") + "Right-click a switch to give it a key";
         }
         g.text(font, about, left + 8, top + h - 13, theme.quietText(), false);
         if (tab == Feature.Tab.TUNE) {
@@ -265,16 +359,12 @@ public final class MenuScreen extends BaseScreen {
                 y += 11;
             }
         }
-        int hidden = rows() - visibleRows();
         if (hidden > 0) {
             int track = visibleRows() * (ROW + 2) - 2;
             int bar = track * visibleRows() / rows();
             int barY = top + 48 + (track - bar) * scroll / hidden;
             g.fill(left + w - 6, top + 48, left + w - 3, top + 48 + track, theme.button());
             g.fill(left + w - 6, barY, left + w - 3, barY + bar, theme.accent());
-            if (about.isEmpty()) {
-                g.text(font, "Scroll for more", left + 8, top + h - 13, theme.quietText(), false);
-            }
         }
     }
 
@@ -286,29 +376,47 @@ public final class MenuScreen extends BaseScreen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-            for (Button b : buttons()) {
-                if (b.has(event.x(), event.y())) {
-                    b.click.run();
-                    return true;
-                }
+        List<Button> buttons = buttons();
+        Places.Place sure = deleting;
+        waitingFor = Wait.NOTHING;
+        stopNaming(true);
+        for (Button b : buttons) {
+            if (!b.has(event.x(), event.y())) {
+                continue;
+            }
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+                b.click.run();
+                deleting = deleting == sure ? null : deleting; // any other click takes the question back
+                return true;
+            }
+            if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && b.feature != null) {
+                waitingFor = Wait.FEATURE_KEY;
+                keyFor = b.feature;
+                return true;
             }
         }
+        deleting = null;
         return super.mouseClicked(event, doubleClick);
     }
 
     @Override
     public boolean keyPressed(KeyEvent event) {
         int key = event.key();
-        if (waitingFor != 0) {
-            if (key != InputConstants.KEY_ESCAPE) {
-                if (waitingFor == 1) {
-                    Settings.menuKey = key;
-                } else {
-                    Settings.zoomKey = key;
-                }
+        if (naming != null) {
+            if (key == InputConstants.KEY_ESCAPE) {
+                stopNaming(false);
+            } else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+                stopNaming(true);
+            } else if (key == InputConstants.KEY_BACKSPACE && !name.isEmpty()) {
+                name = name.substring(0, name.offsetByCodePoints(name.length(), -1));
             }
-            waitingFor = 0;
+            return true;
+        }
+        if (waitingFor != Wait.NOTHING) {
+            if (key != InputConstants.KEY_ESCAPE) {
+                setKey(key);
+            }
+            waitingFor = Wait.NOTHING;
             return true;
         }
         if (key == Settings.menuKey) {
@@ -316,5 +424,38 @@ public final class MenuScreen extends BaseScreen {
             return true;
         }
         return super.keyPressed(event);
+    }
+
+    private void setKey(int key) {
+        boolean none = key == InputConstants.KEY_BACKSPACE;
+        switch (waitingFor) {
+            case MENU_KEY -> Settings.menuKey = key;
+            case ZOOM_KEY -> Settings.zoomKey = key;
+            case PLACE_KEY -> Settings.placeKey = none ? 0 : key;
+            default -> {
+                if (none) {
+                    Settings.KEYS.remove(keyFor);
+                } else {
+                    Settings.KEYS.put(keyFor, key);
+                }
+            }
+        }
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (naming == null) {
+            return super.charTyped(event);
+        }
+        if (event.isAllowedChatCharacter() && name.length() < Places.LONGEST_NAME) {
+            name += event.codepointAsString();
+        }
+        return true;
+    }
+
+    @Override
+    public void removed() {
+        stopNaming(true);
+        super.removed();
     }
 }

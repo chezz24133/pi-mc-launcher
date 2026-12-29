@@ -70,6 +70,15 @@ public final class Compat {
         mc.player.sendSystemMessage(text);
     }
 
+    /** Minecraft only passes on typed letters while something asked for them. */
+    public static void setTyping(Minecraft mc, Object owner, boolean on) {
+        if (on) {
+            mc.textInputManager().startTextInput(owner);
+        } else {
+            mc.textInputManager().stopTextInput(owner);
+        }
+    }
+
     public static void setBloom(Minecraft mc, Identifier effect) {
         bloom = effect;
     }

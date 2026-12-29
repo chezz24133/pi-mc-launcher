@@ -16,6 +16,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
@@ -25,6 +27,12 @@ public final class Hud {
     private static final EquipmentSlot[] SLOTS = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.MAINHAND
     };
+    private static final String[] COMPASS_NAMES = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
+    private static final int COMPASS_HALF = 80;
+    private static final int GRAPH_FRAMES = 90;
+    private static final int GRAPH_HEIGHT = 30;
+    /** The top of the graph. */
+    private static final int GRAPH_MS = 100;
     private static final long STARTED = System.currentTimeMillis();
     private static double speed;
     private static double lastX;
@@ -59,8 +67,14 @@ public final class Hud {
                 || Compat.screen(mc) instanceof MoveHudScreen) {
             return;
         }
+        if (Feature.PLACES.on()) {
+            Places.draw(g, mc);
+        }
         drawAll(g, mc, false);
-        String hint = Benchmark.running() ? Benchmark.status() : Tuner.status();
+        String hint = PiClient.flash();
+        if (hint.isEmpty()) {
+            hint = Benchmark.running() ? Benchmark.status() : Tuner.status();
+        }
         if (hint.isEmpty() && !Settings.menuSeen) {
             hint = "Press " + MenuScreen.keyName(Settings.menuKey) + " for Pi Client";
         }
@@ -100,6 +114,12 @@ public final class Hud {
         } else if (f == Feature.MOUSE) {
             w = 58;
             h = 26;
+        } else if (f == Feature.COMPASS) {
+            w = 2 * COMPASS_HALF + 1;
+            h = 16;
+        } else if (f == Feature.FRAME_GRAPH) {
+            w = GRAPH_FRAMES + 4;
+            h = GRAPH_HEIGHT + 4;
         } else if (f == Feature.EFFECTS) {
             List<Line> lines = shown(f, mc, example);
             if (lines.isEmpty()) {
@@ -141,6 +161,12 @@ public final class Hud {
         if (f == Feature.MOUSE) {
             return new int[] {freeW - 2, Math.min(keysY + 54, freeH), w, h};
         }
+        if (f == Feature.COMPASS) {
+            return new int[] {freeW / 2, 2, w, h};
+        }
+        if (f == Feature.FRAME_GRAPH) {
+            return new int[] {freeW - 2, Math.min(54, freeH), w, h}; // below the game's own effect icons
+        }
         if (f == Feature.ARMOR) {
             boolean besideMouse = Feature.MOUSE.on() && !Settings.POSITIONS.containsKey(Feature.MOUSE);
             return new int[] {freeW - (besideMouse ? 64 : 2), Math.max(0, freeH - 40), w, h};
@@ -178,6 +204,14 @@ public final class Hud {
             mouse(g, font, mc.options.keyUse, "R", PiClient.clicksPerSecond(false), x + 30, y);
             return;
         }
+        if (f == Feature.COMPASS) {
+            compass(g, mc, b);
+            return;
+        }
+        if (f == Feature.FRAME_GRAPH) {
+            graph(g, b);
+            return;
+        }
         if (f == Feature.EFFECTS) {
             g.fill(x, y, x + b[2], y + b[3], theme.hudBack());
             int row = y + 2;
@@ -210,6 +244,56 @@ public final class Hud {
         }
         g.fill(x, y, x + b[2], y + b[3], theme.hudBack());
         g.text(font, shown(f, mc, example).getFirst().text, x + 3, y + 2, theme.hudText(), shadow);
+    }
+
+    /** One pixel for each degree, with the way you look in the middle. */
+    private static void compass(Canvas g, Minecraft mc, int[] b) {
+        Theme theme = Settings.theme;
+        int middle = b[0] + COMPASS_HALF;
+        float yaw = Compat.camera(mc).yRot();
+        g.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], theme.hudBack());
+        for (int angle = 0; angle < 360; angle += 15) {
+            int off = Math.round(turn(angle - yaw));
+            String name = angle % 45 == 0 ? COMPASS_NAMES[angle / 45] : "";
+            int half = Math.max(1, mc.font.width(name) / 2);
+            if (Math.abs(off) + half > COMPASS_HALF) {
+                continue;
+            }
+            if (name.isEmpty()) {
+                g.fill(middle + off, b[1] + 5, middle + off + 1, b[1] + 9, theme.hudText());
+            } else {
+                g.text(mc.font, name, middle + off - half, b[1] + 3, angle % 90 == 0 ? theme.accent() : theme.hudText(), false);
+            }
+        }
+        for (Places.Place place : Places.here()) {
+            if (!place.shown || !place.inSight(mc)) {
+                continue;
+            }
+            double angle = Math.toDegrees(Math.atan2(mc.player.getX() - place.x - 0.5, place.z + 0.5 - mc.player.getZ()));
+            int off = Math.clamp(Math.round(turn((float) angle - yaw)), 1 - COMPASS_HALF, COMPASS_HALF - 1);
+            g.fill(middle + off - 1, b[1] + 12, middle + off + 2, b[1] + 15, place.rgb());
+        }
+        g.fill(middle, b[1], middle + 1, b[1] + 2, theme.accent());
+    }
+
+    /** The shorter way around, from -180 to 180. */
+    private static float turn(float degrees) {
+        return degrees - 360f * Math.round(degrees / 360f);
+    }
+
+    /** The newest frame is on the right. The line is at 30 FPS. */
+    private static void graph(Canvas g, int[] b) {
+        g.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], Settings.theme.hudBack());
+        int bottom = b[1] + b[3] - 2;
+        int accent = Settings.theme.accent();
+        for (int i = 0; i < GRAPH_FRAMES; i++) {
+            float ms = Monitor.frameMs(i);
+            int height = Math.clamp(Math.round(ms * GRAPH_HEIGHT / GRAPH_MS), 0, GRAPH_HEIGHT);
+            int x = b[0] + b[2] - 3 - i;
+            g.fill(x, bottom - height, x + 1, bottom, ms > GRAPH_MS ? 0xFFFF5555 : accent);
+        }
+        int line = bottom - Math.round(1000f / 30 * GRAPH_HEIGHT / GRAPH_MS);
+        g.fill(b[0] + 2, line, b[0] + b[2] - 2, line + 1, 0x60FFFFFF);
     }
 
     private static void key(Canvas g, Font font, KeyMapping key, String label, int x, int y, int w, int h) {
@@ -281,7 +365,7 @@ public final class Hud {
             }
             case SPEED -> String.format(Locale.ROOT, "%.1f blocks/s", speed);
             case CPS -> PiClient.clicksPerSecond(true) + " | " + PiClient.clicksPerSecond(false) + " CPS";
-            case CLOCK -> LocalTime.now().format(TIME);
+            case CLOCK -> clock();
             case SESSION -> {
                 long minutes = (System.currentTimeMillis() - STARTED) / 60_000;
                 yield String.format(Locale.ROOT, "Played %d:%02d", minutes / 60, minutes % 60);
@@ -300,8 +384,39 @@ public final class Hud {
             case TARGET -> mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
                     ? mc.level.getBlockState(hit.getBlockPos()).getBlock().getName().getString()
                     : example ? "Block" : null;
+            case LIGHT -> "Light " + mc.level.getBrightness(LightLayer.BLOCK, p.blockPosition())
+                    + ", sky " + mc.level.getBrightness(LightLayer.SKY, p.blockPosition());
+            case NETHER -> {
+                if (mc.level.dimension() == Level.NETHER) {
+                    yield "Overworld " + p.getBlockX() * 8 + " " + p.getBlockZ() * 8;
+                }
+                yield mc.level.dimension() == Level.OVERWORLD
+                        ? "Nether " + Math.floorDiv(p.getBlockX(), 8) + " " + Math.floorDiv(p.getBlockZ(), 8)
+                        : example ? "Nether 0 0" : null;
+            }
+            case HELD -> {
+                ItemStack held = p.getMainHandItem();
+                if (held.isEmpty() || !held.isStackable()) {
+                    yield example ? "Item: 0" : null;
+                }
+                int count = 0;
+                for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+                    ItemStack stack = p.getInventory().getItem(i);
+                    count += stack.is(held.getItem()) ? stack.getCount() : 0;
+                }
+                yield held.getHoverName().getString() + ": " + count;
+            }
+            case SLOTS -> {
+                long free = p.getInventory().getNonEquipmentItems().stream().filter(ItemStack::isEmpty).count();
+                yield free == 1 ? "1 free slot" : free + " free slots";
+            }
+            case SATURATION -> String.format(Locale.ROOT, "Saturation %.1f", p.getFoodData().getSaturationLevel());
             default -> null;
         };
+    }
+
+    static String clock() {
+        return LocalTime.now().format(TIME);
     }
 
     private static String direction(float yaw) {

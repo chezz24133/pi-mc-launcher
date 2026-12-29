@@ -3,7 +3,7 @@
   "id": "piclient",
   "version": "${version}",
   "name": "Pi Client",
-  "description": "HUD, themes, bloom, zoom and performance switches for Minecraft on Raspberry Pi. Open the menu with Right Shift or from the pause menu.",
+  "description": "HUD, saved places, themes, zoom and performance switches for Minecraft on Raspberry Pi. Open the menu with Right Shift or from the pause menu.",
   "contact": { "homepage": "https://github.com/chezz24133/pi-mc-launcher" },
   "icon": "assets/piclient/icon.png",
   "environment": "client",

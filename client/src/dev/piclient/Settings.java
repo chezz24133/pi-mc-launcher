@@ -26,6 +26,13 @@ public final class Settings {
 
     public static int menuKey = DEFAULT_MENU_KEY;
     public static int zoomKey = InputConstants.KEY_C;
+    /** Saves the place you are at. 0: no key. */
+    public static int placeKey;
+    /** Switches a feature on or off without the menu. */
+    public static final Map<Feature, Integer> KEYS = new EnumMap<>(Feature.class);
+    public static int crosshairShape;
+    public static int crosshairSize = Crosshair.SIZES[1];
+    public static int crosshairColor;
     public static boolean menuSeen;
     public static Theme theme = Theme.EMBER;
     /** Indexes into the lists in {@link Bloom}. */
@@ -51,6 +58,11 @@ public final class Settings {
         /** By name: the numbers are different in Minecraft 1.21.11 and 26. */
         String menuKeyName;
         String zoomKeyName;
+        String placeKeyName;
+        Map<String, String> keys = new LinkedHashMap<>();
+        int crosshairShape;
+        int crosshairSize = Crosshair.SIZES[1];
+        int crosshairColor;
         /** From Pi Client 1.4, which only ran on 26. */
         Integer menuKey;
         Integer zoomKey;
@@ -84,6 +96,10 @@ public final class Settings {
                 if (at != null && at.length == 2 && Float.isFinite(at[0]) && Float.isFinite(at[1])) {
                     POSITIONS.put(f, at);
                 }
+                String key = data.keys == null ? null : data.keys.get(f.name());
+                if (key != null) {
+                    KEYS.put(f, InputConstants.getKey(key).getValue());
+                }
             }
             menuSeen = data.menuSeen;
             for (Theme t : Theme.values()) {
@@ -95,6 +111,9 @@ public final class Settings {
             bloomSpread = Math.clamp(data.bloomSpread, 0, Bloom.SPREADS.length - 1);
             bloomStart = Math.clamp(data.bloomStart, 0, Bloom.STARTS.length - 1);
             hudSize = Math.clamp(data.hudSize, HUD_SIZES[0], HUD_SIZES[HUD_SIZES.length - 1]);
+            crosshairShape = Math.clamp(data.crosshairShape, 0, Crosshair.SHAPES.length - 1);
+            crosshairSize = Math.clamp(data.crosshairSize, Crosshair.SIZES[0], Crosshair.SIZES[Crosshair.SIZES.length - 1]);
+            crosshairColor = Math.clamp(data.crosshairColor, 0, Crosshair.COLOR_NAMES.length - 1);
             resolution = Math.clamp(data.resolution, RESOLUTIONS[RESOLUTIONS.length - 1], RESOLUTIONS[0]);
             for (Tuner.Mode m : Tuner.Mode.values()) {
                 if (m.name().equals(data.mode)) {
@@ -107,6 +126,7 @@ public final class Settings {
             }
             menuKey = key(data.menuKeyName, data.menuKey, menuKey);
             zoomKey = key(data.zoomKeyName, data.zoomKey, zoomKey);
+            placeKey = key(data.placeKeyName, null, 0);
         } catch (IOException | RuntimeException e) {
             LOG.warn("Could not read {}, using the defaults", FILE, e);
         }
@@ -131,6 +151,11 @@ public final class Settings {
         POSITIONS.forEach((f, at) -> data.positions.put(f.name(), at));
         data.menuKeyName = keyName(menuKey);
         data.zoomKeyName = keyName(zoomKey);
+        data.placeKeyName = placeKey == 0 ? null : keyName(placeKey);
+        KEYS.forEach((f, key) -> data.keys.put(f.name(), keyName(key)));
+        data.crosshairShape = crosshairShape;
+        data.crosshairSize = crosshairSize;
+        data.crosshairColor = crosshairColor;
         data.theme = theme.name();
         data.bloomStrength = bloomStrength;
         data.bloomSpread = bloomSpread;

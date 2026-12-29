@@ -38,11 +38,14 @@ Pi Client is a small mod that comes with the launcher. Turn on **Pi Client** in 
 
 In a world, open its menu with Right Shift (Right Ctrl if Meteor is installed) or with the button in the pause menu:
 
-- **HUD:** FPS, coordinates, direction, ping, speed, clicks per second, clock, play time, memory, keystrokes, mouse buttons, armor and tool, potion effects, biome, day and time, and the block you look at. Drag each part where you want it and choose the size.
-- **Look:** eight color themes for the menu and the HUD, and bloom, a glow around bright things. Set how strong it is, how far it reaches and what glows. Bloom costs some FPS (20 to 35% on a Pi 5).
-- **Client:** zoom (scroll to change how close), always sprint, full brightness, no fire overlay, no damage shake, hide boss bars or the scoreboard, and a message with the place where you died. Both keys can be changed.
+- **HUD:** FPS, coordinates, direction, ping, speed, clicks per second, clock, play time, memory, keystrokes, mouse buttons, armor and tool, potion effects, biome, day and time, the block you look at, a compass bar, a graph of your frame times, light level, Nether coordinates, item count, free slots and saturation. Drag each part where you want it and choose the size.
+- **Look:** twelve color themes for the menu and the HUD, your own crosshair, a colored outline around the block you look at, and bloom, a glow around bright things. Set how strong it is, how far it reaches and what glows. Bloom costs some FPS (20 to 35% on a Pi 5).
+- **Client:** zoom (scroll to change how close), always sprint, full brightness, no fire overlay, no damage shake, hide boss bars, the scoreboard, the portal swirl or the pumpkin and frost overlay, the time in front of chat messages, a warning when your tool is about to break, and a message with the place where you died.
+- **Places:** save where you are and find it again. Each place is marked in the world with its distance, and on the compass. You can rename, recolor, hide or delete them, and your last death is saved for you. Places are kept for each world and server in `config/pi-client-places.json` on your computer, and nobody else can see them.
 - **Performance:** hide particles, weather, clouds, shadows, texture animations, and far mobs and chests, or slow the game down in the background. Pick single switches or a preset.
 - **Tune:** shows what limits your FPS right now, measures it, and finds settings that help. See below.
+
+Right-click any switch in the menu to give it a key, so you can turn it on and off while you play.
 
 It only changes what you see on your own screen, plus the sprint key. Some servers don't allow full brightness.
 

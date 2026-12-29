@@ -97,6 +97,12 @@ public final class Monitor {
         }
     }
 
+    /** How long one of the last frames took, in milliseconds. 0 is the newest. */
+    static float frameMs(int back) {
+        long frame = frames - 1 - back;
+        return frame < 0 ? 0 : TIMES[(int) (frame & FRAMES - 1)] / 1e6f;
+    }
+
     static double startSeconds() {
         return startSeconds;
     }

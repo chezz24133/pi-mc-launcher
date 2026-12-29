@@ -18,6 +18,8 @@ abstract class KeyboardHandlerMixin {
     private void piclient$menuKey(long window, int action, KeyEvent event, CallbackInfo ci) {
         if (action != RELEASE && PiClient.menuKeyPressed(Minecraft.getInstance(), event.key(), action == REPEAT)) {
             ci.cancel();
+        } else if (action != RELEASE && action != REPEAT) {
+            PiClient.keyPressed(Minecraft.getInstance(), event.key());
         }
     }
 }

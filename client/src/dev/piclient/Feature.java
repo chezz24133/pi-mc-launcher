@@ -18,11 +18,20 @@ public enum Feature {
     BIOME(Tab.HUD, "Biome", "The biome you are in", false),
     DAY(Tab.HUD, "Day and time", "The day and time in the world", false),
     TARGET(Tab.HUD, "Block you look at", "The name of the block under the crosshair", false),
+    COMPASS(Tab.HUD, "Compass", "A bar with the directions and your places", false),
+    FRAME_GRAPH(Tab.HUD, "Frame graph", "A bar for each frame. High bars are the stutters you feel", false),
+    LIGHT(Tab.HUD, "Light level", "Mobs can appear where both numbers are 0", false),
+    NETHER(Tab.HUD, "Nether coordinates", "Where a portal here comes out on the other side", false),
+    HELD(Tab.HUD, "Item count", "How many of the held item you carry in total", false),
+    SLOTS(Tab.HUD, "Free slots", "How many empty slots your inventory has", false),
+    SATURATION(Tab.HUD, "Saturation", "How long until you get hungry again", false),
 
     BLOOM(Tab.LOOK, "Bloom", "Bright things glow. Costs some FPS", false),
     HUD_BACK(Tab.LOOK, "HUD background", "A dark box behind each part of the HUD", true),
     HUD_COLOR(Tab.LOOK, "Colored HUD text", "HUD text in the color of the theme", false),
     HUD_SHADOW(Tab.LOOK, "HUD text shadow", "A shadow under the HUD text", true),
+    CROSSHAIR(Tab.LOOK, "Own crosshair", "Choose the shape, size and color below", false),
+    BLOCK_OUTLINE(Tab.LOOK, "Colored block outline", "The block you look at, in the color of the theme", false),
 
     ZOOM(Tab.CLIENT, "Zoom", "Hold the zoom key to look closer, scroll to change how close", true),
     SPRINT(Tab.CLIENT, "Always sprint", "Sprint without holding the sprint key", false),
@@ -32,6 +41,13 @@ public enum Feature {
     NO_BOSS_BAR(Tab.CLIENT, "Hide boss bars", "No health bars of bosses at the top", false),
     NO_SCOREBOARD(Tab.CLIENT, "Hide scoreboard", "No scoreboard at the side of the screen", false),
     DEATH_COORDS(Tab.CLIENT, "Tell where I died", "Writes the place in your chat. Only you see it", true),
+    LOW_TOOL(Tab.CLIENT, "Tool warning", "Tells you when the held tool is about to break", true),
+    CHAT_TIME(Tab.CLIENT, "Time in chat", "The time in front of each new message", false),
+    NO_OVERLAYS(Tab.CLIENT, "Hide pumpkin and frost", "Nothing over your view from pumpkins or powder snow", false),
+    NO_PORTAL(Tab.CLIENT, "Hide portal swirl", "No purple over the screen inside a portal", false),
+
+    PLACES(Tab.PLACES, "Show in the world", "Marks your places where they are, with the distance", true),
+    DEATH_PLACE(Tab.PLACES, "Save where I died", "Keeps your last death as a place", true),
 
     NO_PARTICLES(Tab.PERFORMANCE, "No particles", "Hides smoke, block dust, potion swirls and so on", false),
     NO_WEATHER(Tab.PERFORMANCE, "No rain or snow", "Weather still happens, it just isn't drawn", false),
@@ -43,7 +59,7 @@ public enum Feature {
     IDLE_FPS(Tab.PERFORMANCE, "Slow in background", "10 FPS while another window is in front", true);
 
     public enum Tab {
-        HUD("HUD"), LOOK("Look"), CLIENT("Client"), PERFORMANCE("Performance"), TUNE("Tune");
+        HUD("HUD"), LOOK("Look"), CLIENT("Client"), PLACES("Places"), PERFORMANCE("Performance"), TUNE("Tune");
 
         public final String title;
 

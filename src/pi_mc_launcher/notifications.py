@@ -14,9 +14,9 @@ from gi.repository import Gio, GLib
 KINDS = {  # the ones the player can switch off, with the texts of the settings
     "messages": ("Messages", "Friends and your party write to you"),
     "requests": ("Requests", "Friend requests and party invitations"),
-    "calls": ("Calls", "Someone calls you while another window is in front"),
+    "calls": ("Calls", "Someone calls you. The launcher rings either way"),
     "online": ("Friends Coming Online", "A friend opens the launcher or the game"),
-    "downloads": ("Finished Downloads", "Games, mods and Java, while another window is in front"),
+    "downloads": ("Finished Downloads", "Games, mods and Java"),
 }
 NAME = "org.freedesktop.Notifications"
 PATH = "/org/freedesktop/Notifications"

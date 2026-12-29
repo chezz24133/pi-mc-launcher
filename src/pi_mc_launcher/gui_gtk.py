@@ -980,7 +980,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         brief: bool = False,
         toast: bool = True,
     ) -> None:
-        """Something happened that the player may want to know: in the window, and on the desktop while it isn't in front.
+        """Something happened that the player may want to know: always on the desktop, and in the window too.
 
         click("default") is a click on the notification itself, the others are the names of its buttons.
         """
@@ -989,8 +989,6 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         if toast:
             text = f"{title}: {body}" if body else title
             self.friends_page.notice(text, "Show", (lambda: click("default")) if click else None)
-        if self.is_active():
-            return
 
         def _clicked(button: str, token: str) -> None:
             if button != "no":

@@ -150,7 +150,9 @@ public final class Props {
 
     private static void screen(PoseStack stack, SubmitNodeCollector out, Prop p, Vec3 eye, int slot) {
         panel(stack, out, p, eye, -1, 0.06, -0.02, 0xFF18181C);
-        panel(stack, out, p, eye, slot, 0, 0, slot < 0 ? 0xFF303038 : 0xFFFFFFFF);
+        int color = slot < 0 ? 0xFF303038 : 0xFFFFFFFF;
+        panel(stack, out, p, eye, slot, 0, 0, color);
+        panel(stack, out, new Prop(p.dimension, p.at, p.yaw + 180, 0), eye, slot, 0, 0.04, color); // also for who stands behind it
     }
 
     private static void camera(PoseStack stack, SubmitNodeCollector out, Prop p, Vec3 eye, boolean live) {

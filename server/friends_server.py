@@ -269,6 +269,7 @@ class FriendsServer:
             if path == "/ws":
                 socket = Socket(reader, writer, 1 << 13)
                 if address != "local" and not self.sign_ins.setdefault(address, Bucket(*SIGN_INS)).take():
+                    await socket.receive(LOGIN_SECONDS)  # closing with something unread could cut off the reason
                     return socket.close("Too many sign-ins. Wait a minute.")
                 await self._player(socket)
             else:

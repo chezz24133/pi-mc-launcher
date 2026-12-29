@@ -31,6 +31,10 @@ import org.slf4j.LoggerFactory;
 /** Who is doing an emote right now, and who else on this server uses Pi Client. All of it on the game's main thread. */
 public final class Emotes {
     private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
+    private static final String[] PARTS = {"whole body", "head", "body", "right arm", "left arm", "right leg", "left leg"};
+    private static final Set<String> TOLD = new HashSet<>();
+    private static final Method GET_EXTRA = ofEssential("getExtra");
+    private static final Method SET_EXTRA = ofEssential("setExtra");
     private static final boolean TEST = Boolean.getBoolean("piclient.test"); // for the tests with real games
     private static final int MOST_NEAR = 200; // the friends server takes no more
     private static final int ASK_EVERY = 40;
@@ -286,21 +290,64 @@ public final class Emotes {
 
     /** For the player's own model. Once an emote is fully there, it replaces whatever other mods did to it. */
     public static void applyLast(Look look, HumanoidModel<?> model) {
-        if (TEST && look.weight == 1 && ticks % 20 == 0) {
-            ModelPart[] parts = {model.root(), model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg};
-            for (int i = 0; i < parts.length; i++) {
-                float[] to = look.pose.parts[i];
-                double off = Math.abs(Math.IEEEremainder(parts[i].xRot - to[3], 2 * Math.PI))
-                        + Math.abs(Math.IEEEremainder(parts[i].yRot - to[4], 2 * Math.PI))
-                        + Math.abs(Math.IEEEremainder(parts[i].zRot - to[5], 2 * Math.PI));
-                if (off > 0.02) {
-                    LOG.info("Another mod turned part {} by {}", i, off);
+        if (look.weight < 1) {
+            return;
+        }
+        ModelPart[] parts = {model.root(), model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg};
+        for (int i = 0; i < parts.length; i++) {
+            ModelPart part = parts[i];
+            tellWhoMovedIt(i, part, look.pose.parts[i]);
+            part.xScale = part.yScale = part.zScale = 1;
+            dropExtra(i, part);
+        }
+        apply(look, model);
+    }
+
+    /** Once for each part, so that the log of a player with other mods says what goes on. */
+    private static void tellWhoMovedIt(int i, ModelPart part, float[] to) {
+        if (TOLD.contains(PARTS[i])) {
+            return;
+        }
+        double turned = Math.abs(Math.IEEEremainder(part.xRot - to[3], 2 * Math.PI))
+                + Math.abs(Math.IEEEremainder(part.yRot - to[4], 2 * Math.PI))
+                + Math.abs(Math.IEEEremainder(part.zRot - to[5], 2 * Math.PI));
+        double moved = Math.abs(part.x - to[0]) + Math.abs(part.y - to[1]) + Math.abs(part.z - to[2]);
+        if (turned > 0.02 || moved > 0.02) {
+            TOLD.add(PARTS[i]);
+            LOG.info("Emotes: another mod turned the {} by {} and moved it by {}, undone", PARTS[i], turned, moved);
+        }
+    }
+
+    /** Essential has one more transformation in each part. It comes on top of the pose, only while drawing. */
+    private static void dropExtra(int i, ModelPart part) {
+        if (GET_EXTRA == null || SET_EXTRA == null) {
+            return;
+        }
+        try {
+            if (GET_EXTRA.invoke(part) != null) {
+                SET_EXTRA.invoke(part, (Object) null);
+                if (TOLD.add("extra " + PARTS[i])) {
+                    LOG.info("Emotes: Essential transformed the {}, undone", PARTS[i]);
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            if (TOLD.add("extra")) {
+                LOG.warn("Emotes: can't undo what Essential does to the player", e);
+            }
+        }
+    }
+
+    private static Method ofEssential(String name) {
+        for (Class<?> type : ModelPart.class.getInterfaces()) {
+            if (type.getName().endsWith(".ExtraTransformHolder")) {
+                for (Method method : type.getMethods()) {
+                    if (method.getName().equals(name)) {
+                        return method;
+                    }
                 }
             }
         }
-        if (look.weight == 1) {
-            apply(look, model);
-        }
+        return null;
     }
 
     /** The short way around. */

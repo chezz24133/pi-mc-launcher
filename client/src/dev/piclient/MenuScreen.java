@@ -19,7 +19,7 @@ public final class MenuScreen extends BaseScreen {
     private static Feature.Tab tab = Feature.Tab.HUD;
     private int scroll; // rows
 
-    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, EMOTE_KEY, FEATURE_KEY }
+    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, EMOTE_KEY, CALL_KEY, FEATURE_KEY }
 
     private Wait waitingFor = Wait.NOTHING;
     private Feature keyFor;
@@ -126,14 +126,11 @@ public final class MenuScreen extends BaseScreen {
                         () -> Settings.bloomStart = (Settings.bloomStart + 1) % Bloom.STARTS.length));
             }
             case CLIENT -> {
-                list.add(new Button(x, y, third, ROW, waitingFor == Wait.MENU_KEY ? "Press a key…" : "Menu: " + keyName(Settings.menuKey),
-                        waitingFor == Wait.MENU_KEY, "The key for this menu. Click, then press the new one", () -> waitingFor = Wait.MENU_KEY));
-                list.add(new Button(x + third + GAP, y, third, ROW,
-                        waitingFor == Wait.ZOOM_KEY ? "Press a key…" : "Zoom: " + keyName(Settings.zoomKey),
-                        waitingFor == Wait.ZOOM_KEY, "The key to zoom. Click, then press the new one", () -> waitingFor = Wait.ZOOM_KEY));
-                list.add(new Button(x + 2 * (third + GAP), y, third, ROW,
-                        waitingFor == Wait.EMOTE_KEY ? "Press a key…" : "Emotes: " + keyName(Settings.emoteKey),
-                        waitingFor == Wait.EMOTE_KEY, "The key to pick an emote. Click, then press the new one", () -> waitingFor = Wait.EMOTE_KEY));
+                int quarter = (w - 3 * GAP) / 4;
+                list.add(keyButton(x, y, quarter, "Menu", Wait.MENU_KEY, Settings.menuKey, "The key for this menu."));
+                list.add(keyButton(x + quarter + GAP, y, quarter, "Zoom", Wait.ZOOM_KEY, Settings.zoomKey, "The key to zoom."));
+                list.add(keyButton(x + 2 * (quarter + GAP), y, quarter, "Emotes", Wait.EMOTE_KEY, Settings.emoteKey, "The key to pick an emote."));
+                list.add(keyButton(x + 3 * (quarter + GAP), y, quarter, "Call", Wait.CALL_KEY, Settings.callKey, "The key for calls, cameras and screens."));
             }
             case PLACES -> {
                 list.add(new Button(x, y, half, ROW, "Save this place", false, "Only you can see it. It stays on this computer", () -> {
@@ -402,12 +399,19 @@ public final class MenuScreen extends BaseScreen {
         return super.keyPressed(event);
     }
 
+    private Button keyButton(int x, int y, int w, String name, Wait wait, int key, String about) {
+        boolean waiting = waitingFor == wait;
+        return new Button(x, y, w, ROW, waiting ? "Press a key…" : name + ": " + keyName(key), waiting, about + " Click, then press the new one",
+                () -> waitingFor = wait);
+    }
+
     private void setKey(int key) {
         boolean none = key == InputConstants.KEY_BACKSPACE;
         switch (waitingFor) {
             case MENU_KEY -> Settings.menuKey = key;
             case ZOOM_KEY -> Settings.zoomKey = key;
             case EMOTE_KEY -> Settings.emoteKey = key;
+            case CALL_KEY -> Settings.callKey = key;
             case PLACE_KEY -> Settings.placeKey = none ? 0 : key;
             default -> {
                 if (none) {

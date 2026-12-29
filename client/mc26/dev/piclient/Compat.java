@@ -5,15 +5,20 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.authlib.exceptions.AuthenticationException;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
 import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import org.lwjgl.system.MemoryUtil;
 
 /** What is named or placed differently between Minecraft versions. This one is for 26.3 and 26.4. */
 public final class Compat {
@@ -30,6 +35,10 @@ public final class Compat {
 
     public static int refreshRate(Minecraft mc) {
         return Math.round(mc.getWindow().getActiveVideoMode().getRefreshRate());
+    }
+
+    static RenderTarget mainTarget(Minecraft mc) {
+        return mc.gameRenderer.mainRenderTarget();
     }
 
     static RenderTarget newTarget(RenderTarget full, int w, int h) {
@@ -98,6 +107,36 @@ public final class Compat {
 
     static void unpublish(IntegratedServer server) {
         server.unpublishServer();
+    }
+
+    /** 26.4 has other classes for textures than 26.3, so this looks for the methods by name. */
+    static void upload(int slot, int[] colors, int w, int h) {
+        ByteBuffer bytes = bytes(colors);
+        try {
+            Object texture = TextureManager.class.getMethod("getTexture", Identifier.class)
+                    .invoke(Minecraft.getInstance().getTextureManager(), pictureTexture(slot));
+            Method view = Stream.of(texture.getClass().getMethods()).filter(m -> m.getParameterCount() == 0 && m.getReturnType() == GpuTextureView.class)
+                    .findFirst().orElseThrow(NoSuchMethodException::new);
+            view.setAccessible(true);
+            RenderSystem.getDevice().createCommandEncoder().writeToTexture(((GpuTextureView) view.invoke(texture)).texture(), bytes, 0, 0, 0, 0, w, h);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Textures work differently in this version", e);
+        } finally {
+            MemoryUtil.memFree(bytes);
+        }
+    }
+
+    /** A picture of a call: slot is from 0 to 7, or -1 for plain white. */
+    static Identifier pictureTexture(int slot) {
+        return Identifier.fromNamespaceAndPath(Bloom.NAMESPACE, "textures/call/" + (slot < 0 ? "plain" : slot) + ".png");
+    }
+
+    private static ByteBuffer bytes(int[] colors) {
+        ByteBuffer bytes = MemoryUtil.memAlloc(colors.length * 4);
+        for (int i = 0; i < colors.length; i++) {
+            bytes.putInt(i * 4, Integer.reverseBytes(colors[i] << 8 | 255)); // red comes first in memory
+        }
+        return bytes;
     }
 
     static boolean loading(Minecraft mc) {

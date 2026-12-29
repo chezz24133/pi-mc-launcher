@@ -47,6 +47,8 @@ public enum Feature {
     FRIENDS(Tab.CLIENT, "Friends", "Friends, chat, parties and shared worlds. Open it from the pause menu", false),
     PEERS(Tab.CLIENT, "Pi Client players", "\u03c0 in the Tab list. They see you and your emotes too. Needs Friends", true),
     EMOTE_SOUND(Tab.CLIENT, "Emote music", "Hear the music of emotes, yours and those of others", true),
+    CALLS(Tab.CLIENT, "Calls", "Friends and your party can call you. Off: it never rings. Needs Friends", true),
+    CALL_PICTURES(Tab.CLIENT, "Call pictures", "Small pictures of the others at the side during a call", true),
     NO_PORTAL(Tab.CLIENT, "Hide portal swirl", "No purple over the screen inside a portal", false),
 
     PLACES(Tab.PLACES, "Show in the world", "Marks your places where they are, with the distance", true),

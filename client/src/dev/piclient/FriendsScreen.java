@@ -24,6 +24,7 @@ public final class FriendsScreen extends BaseScreen {
         "",
         "It also learns who is on the same server as you, so that",
         "Pi Client players there see each other and their emotes.",
+        "Calls pass through it. It never keeps sound or pictures.",
     };
 
     private enum Tab { FRIENDS, CHAT, PARTY, WORLDS }
@@ -211,6 +212,8 @@ public final class FriendsScreen extends BaseScreen {
             return list;
         }
         list.add(new Button(x + w - 50, top() + 4, 50, 14, "Turn off", false, "Disconnects. Your friends are kept", Friends::turnOff));
+        list.add(new Button(x + w - 104, top() + 4, 50, 14, "Call" + (Call.CALLERS.isEmpty() ? "" : " *"), Call.active(), "Talk to friends, with pictures if you want",
+                () -> Compat.setScreen(minecraft, new CallScreen())));
         int asks = Friends.state.requests.size();
         int invites = Friends.state.invites.size();
         String[] titles = {"Friends" + (asks > 0 ? " (" + asks + ")" : ""), "Chat" + (Friends.UNREAD.isEmpty() ? "" : " *"),
@@ -298,7 +301,7 @@ public final class FriendsScreen extends BaseScreen {
                 g.text(font, INTRO[i], x, top() + 30 + i * 12, theme.text(), false);
             }
         } else {
-            g.text(font, font.plainSubstrByWidth(Friends.status, w - 110), x + 50, top() + 7, theme.quietText(), false);
+            g.text(font, font.plainSubstrByWidth(Friends.status, w - 164), x + 50, top() + 7, theme.quietText(), false);
             if (tab == Tab.CHAT) {
                 drawChat(g, theme);
             } else {

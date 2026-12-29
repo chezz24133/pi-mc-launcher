@@ -302,6 +302,89 @@ class FriendsServerTest(unittest.TestCase):
         b.ws.close()
         self.assertEqual(a.wait("here")["ids"], [])
 
+    def media(self, player: Player) -> WebSocketClient:
+        """The connection for sound and pictures that a player gets for a call."""
+        socket = WebSocketClient(f"ws://127.0.0.1:{self.port}/media", "test")
+        self.addCleanup(socket.close)
+        socket.send(TEXT, player.wait("media")["ticket"].encode())
+        return socket
+
+    def test_calls(self) -> None:
+        a, b, c, d = (self.join(n, "game") for n in ("Ann", "Bob", "Cat", "Dan"))
+        self.befriend(a, b)
+        self.befriend(b, c)
+        a.do("call", id=c.id)
+        self.assertIn("only call friends", a.wait("error")["text"])
+        a.do("answer", id=b.id)
+        self.assertIn("over", a.wait("error")["text"])
+
+        a.do("call", id=b.id)
+        media_a = self.media(a)
+        self.assertEqual(b.wait("ring")["from"], a.id)
+        c.do("answer", id=a.id)  # it isn't for them
+        self.assertIn("over", c.wait("error")["text"])
+        b.do("answer", id=a.id)
+        b.wait("ringless")
+        media_b = self.media(b)
+        both = a.wait("call", lambda m: len(m["members"]) == 2)
+        self.assertEqual([m["shows"] for m in both["members"]], ["", ""])  # nothing is shown before someone wants to
+        a.do("show", what="webcam", mic=False)
+        shown = b.wait("call", lambda m: any(p["shows"] for p in m["members"]))
+        self.assertEqual({p["id"]: (p["shows"], p["mic"]) for p in shown["members"]}, {a.id: ("webcam", False), b.id: ("", True)})
+
+        media_a.send(BINARY, b"\x07not a kind of media")
+        media_a.send(BINARY, b"\x01sound")
+        self.assertEqual(media_b.receive(5), (BINARY, bytes.fromhex(a.id) + b"\x01sound"))
+        media_b.send(BINARY, b"\x02picture")
+        self.assertEqual(media_a.receive(5), (BINARY, bytes.fromhex(b.id) + b"\x02picture"))
+
+        c.do("block", id=a.id)
+        b.do("call", id=c.id)
+        c.wait("ring")
+        c.do("answer", id=b.id)
+        self.assertIn("blocked", c.wait("error")["text"])
+        b.do("hangup")
+        self.assertEqual(a.wait("call", lambda m: len(m["members"]) < 2)["members"], [])  # nobody is left alone in a call
+        d.do("show", what="game", mic=True)  # without a call nothing happens
+        with self.assertRaises(Exception):
+            while True:
+                media_a.receive(5)
+
+    def test_calls_end_when_someone_disappears(self) -> None:
+        a, b = self.join("Ann", "game"), self.join("Bob", "game")
+        self.befriend(a, b)
+        a.do("call", id=b.id)
+        b.wait("ring")
+        a.do("hangup")
+        b.wait("ringless")
+        b.do("call", id=a.id)
+        a.wait("ring")
+        a.do("reject", id=b.id)
+        self.assertEqual(b.wait("call", lambda m: not m["ringing"])["members"], [])
+        a.do("call", id=b.id)
+        b.wait("ring")
+        b.do("answer", id=a.id)
+        a.wait("call", lambda m: len(m["members"]) == 2)
+        b.ws.close()
+        self.assertEqual(a.wait("call", lambda m: len(m["members"]) < 2)["members"], [])
+
+    def test_too_much_media_is_dropped(self) -> None:
+        a, b = self.join("Ann", "game"), self.join("Bob", "game")
+        self.befriend(a, b)
+        a.do("call", id=b.id)
+        b.wait("ring")
+        b.do("answer", id=a.id)
+        media_a, media_b = self.media(a), self.media(b)
+        time.sleep(0.2)
+        for _ in range(20):
+            media_a.send(BINARY, b"\x02" + bytes(50_000))
+        time.sleep(1.5)
+        media_a.send(BINARY, b"\x01end")
+        got = 0
+        while media_b.receive(5)[1][16:] != b"\x01end":
+            got += 1
+        self.assertTrue(1 <= got <= 12, got)
+
     def test_one_address_cannot_flood_mojang(self) -> None:
         def closed_with() -> str:
             with socket.create_connection(("127.0.0.1", self.port), 5) as raw:

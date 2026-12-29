@@ -1,5 +1,8 @@
 package dev.piclient;
 
+import org.lwjgl.system.MemoryUtil;
+import java.nio.ByteBuffer;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -29,6 +32,10 @@ public final class Compat {
 
     public static int refreshRate(Minecraft mc) {
         return mc.getWindow().getRefreshRate();
+    }
+
+    static RenderTarget mainTarget(Minecraft mc) {
+        return mc.getMainRenderTarget();
     }
 
     static RenderTarget newTarget(RenderTarget full, int w, int h) {
@@ -91,6 +98,29 @@ public final class Compat {
 
     /** This version can't: the world stays open to your own network until you leave it. */
     static void unpublish(IntegratedServer server) {}
+
+    static void upload(int slot, int[] colors, int w, int h) {
+        ByteBuffer bytes = bytes(colors);
+        try {
+            RenderSystem.getDevice().createCommandEncoder().writeToTexture(
+                    Minecraft.getInstance().getTextureManager().getTexture(pictureTexture(slot)).getTexture(), bytes, NativeImage.Format.RGBA, 0, 0, 0, 0, w, h);
+        } finally {
+            MemoryUtil.memFree(bytes);
+        }
+    }
+
+    /** A picture of a call: slot is from 0 to 7, or -1 for plain white. */
+    static Identifier pictureTexture(int slot) {
+        return Identifier.fromNamespaceAndPath(Bloom.NAMESPACE, "textures/call/" + (slot < 0 ? "plain" : slot) + ".png");
+    }
+
+    private static ByteBuffer bytes(int[] colors) {
+        ByteBuffer bytes = MemoryUtil.memAlloc(colors.length * 4);
+        for (int i = 0; i < colors.length; i++) {
+            bytes.putInt(i * 4, Integer.reverseBytes(colors[i] << 8 | 255)); // red comes first in memory
+        }
+        return bytes;
+    }
 
     static boolean loading(Minecraft mc) {
         return mc.getOverlay() != null;

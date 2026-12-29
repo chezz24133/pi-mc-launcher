@@ -1,5 +1,6 @@
 package dev.piclient;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -56,6 +58,7 @@ public final class Emotes {
         void piclient$look(Look look);
     }
 
+    private static boolean asked;
     private static final Map<UUID, Playing> PLAYING = new HashMap<>();
     private static Set<UUID> here = Set.of();
     private static Set<UUID> told = Set.of();
@@ -110,6 +113,30 @@ public final class Emotes {
     }
 
     // Emotes
+
+    /**
+     * Resource packs like Fresh Moves give players another body through the mod Entity Model Features. An emote doesn't fit on
+     * that one, so whoever does an emote has the usual body for as long as it takes. Does nothing without that mod.
+     */
+    static void askForUsualBody() {
+        try {
+            Class<?> entity = Class.forName("traben.entity_model_features.utils.EMFEntity");
+            Method id = entity.getMethod("etf$getUuid");
+            Function<Object, Boolean> dances = who -> {
+                try {
+                    return !PLAYING.isEmpty() && who != null && id.invoke(who) instanceof UUID uuid && PLAYING.containsKey(uuid);
+                } catch (ReflectiveOperationException e) {
+                    return false;
+                }
+            };
+            Class.forName("traben.entity_model_features.EMFAnimationApi").getMethod("registerVanillaModelCondition", Function.class).invoke(null, dances);
+            LOG.info("Emotes: works together with Entity Model Features");
+        } catch (ClassNotFoundException e) {
+            // Not installed
+        } catch (ReflectiveOperationException | LinkageError e) {
+            LOG.warn("Emotes may look wrong together with this version of Entity Model Features: {}", e.toString());
+        }
+    }
 
     static void start(Minecraft mc, Emote emote) {
         LocalPlayer me = mc.player;
@@ -174,6 +201,10 @@ public final class Emotes {
     }
 
     static void tick(Minecraft mc) {
+        if (!asked) {
+            asked = true;
+            askForUsualBody();
+        }
         if (mc.level == null) {
             PLAYING.clear();
             cameraBefore = null;

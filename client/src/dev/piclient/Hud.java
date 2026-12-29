@@ -71,6 +71,7 @@ public final class Hud {
             Places.draw(g, mc);
         }
         drawAll(g, mc, false);
+        Call.draw(g, mc);
         String hint = PiClient.flash();
         if (hint.isEmpty()) {
             hint = Benchmark.running() ? Benchmark.status() : Tuner.status();

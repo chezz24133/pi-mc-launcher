@@ -2,7 +2,7 @@
 """One real game with other mods that move the player, going through emotes. Not part of the unit tests.
 
 Usage: emotes_with_mods.py MINECRAFT_VERSION SCREENSHOT_FOLDER [MOD...]
-A mod is a Modrinth slug or a jar file. Needs the same things as two_players.py.
+A mod is a Modrinth slug, a jar file, or pack:ID for a version of a resource pack. Needs the same things as two_players.py.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 sys.argv[2] = str(Path(sys.argv[2]).resolve())
 import two_players as two  # noqa: E402
 
-EMOTES = ["pixel_bounce", "windmill", "midnight_sway", "stretch", "star_jumps", "clap", "wave", "victory", "disco_miner"]
+EMOTES = ["pixel_bounce", "windmill", "midnight_sway", "stretch", "star_jump", "clap", "wave", "victory", "disco_miner"]
 
 
 def get(url: str) -> bytes:
@@ -32,6 +32,14 @@ def add_mods(names: list, mc: str, folder: Path, seen: set) -> None:
         if name in seen:
             continue
         seen.add(name)
+        if name.startswith("pack:"):  # a version of a resource pack, also one for an older Minecraft
+            file = json.loads(get(f"https://api.modrinth.com/v2/version/{name[5:]}"))["files"][0]
+            packs = folder.parent / "resourcepacks"
+            packs.mkdir(exist_ok=True)
+            (packs / "pack.zip").write_bytes(get(file["url"]))
+            two.OPTIONS += 'resourcePacks:["vanilla","file/pack.zip"]\nincompatibleResourcePacks:["file/pack.zip"]\n'
+            print("pack", file["filename"], flush=True)
+            continue
         if name.endswith(".jar"):
             shutil.copy(name, folder)
             print("mod ", Path(name).name, flush=True)

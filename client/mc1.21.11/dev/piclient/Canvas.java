@@ -26,6 +26,11 @@ public record Canvas(GuiGraphics g) {
         g.drawString(font, text, x, y, color, shadow);
     }
 
+    /** The picture of a player in a call. */
+    public void picture(int slot, int x, int y, int w, int h) {
+        g.blit(Compat.pictureTexture(slot), x, y, x + w, y + h, 0, 1, 0, 1);
+    }
+
     public void item(ItemStack stack, int x, int y) {
         g.renderItem(stack, x, y);
     }

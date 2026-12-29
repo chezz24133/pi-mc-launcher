@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Two real games in a call: voice, webcam, shared game, camera and screens in the world. Not part of the unit tests.
+
+Usage: call_of_two.py MINECRAFT_VERSION SCREENSHOT_FOLDER
+Needs the same things as two_players.py, and a microphone that is not silent.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.argv[2] = str(Path(sys.argv[2]).resolve())
+import two_players as two  # noqa: E402
+
+CALL_BUTTON, ANSWER, HANG_UP, MICROPHONE = (912, 196), (844, 196), (884, 156), (640, 476)
+WEBCAM, GAME, WORLD, PUT_SCREEN = (562, 432), (716, 432), (870, 432), (638, 520)
+
+
+def enter_world(game: two.Game) -> None:
+    two.wait(f"{game.name}'s game started", lambda: game.count(two.LOADED), 180)
+    time.sleep(8)
+    game.click(640, 296, 8)
+    game.click(440, 692)
+    two.wait(f"{game.name}'s world created", lambda: f"{game.name} joined the game" in game.text(), 180)
+
+
+def play(mc: str) -> None:
+    processes = two.processes
+    processes.append(subprocess.Popen([sys.executable, two.HERE / "fake_mojang.py", str(two.MOJANG)], stdout=subprocess.DEVNULL))
+    session = f"http://127.0.0.1:{two.MOJANG}{two.fake_mojang.SESSION}hasJoined"
+    server = [two.HERE.parent / "server/friends_server.py", "--port", two.SERVER, "--data", two.ROOT / "friends", "--session-url", session]
+    processes.append(subprocess.Popen([sys.executable, *map(str, server)]))
+    time.sleep(2)
+    launchers = [two.Launcher("Ann"), two.Launcher("Bob")]
+    two.wait("two players online", lambda: all(x.state for x in launchers), 20)
+    launchers[0].client.do("add", name="Bob")
+    two.wait("friend request", lambda: launchers[1].state["requests"], 10)
+    launchers[1].client.do("accept", id=two.player_id("Ann"))
+    two.wait("friends", lambda: launchers[0].state["friends"], 10)
+
+    prepared = two.install_and_prepare(two.PATHS, two.install_loader_version(two.PATHS, "fabric", mc, ""))
+    games = []
+    for name, screen in (("Ann", 91), ("Bob", 92)):
+        config = two.PATHS.game_dir(two.Profile(id=name.lower(), name=name, mc_version=mc)) / "config"
+        config.mkdir(parents=True, exist_ok=True)
+        (config / "pi-client.json").write_text(json.dumps({"menuSeen": True}))
+        games.append(two.Game(name, screen, mc, prepared))
+        enter_world(games[-1])
+    ann, bob = games
+    ann_id, bob_id = two.player_id("Ann"), two.player_id("Bob")
+    time.sleep(10)
+
+    ann.key("n")
+    ann.shot("1-before")
+    ann.click(*CALL_BUTTON)
+    ann.shot("2-ringing")
+    bob.shot("3-is-calling")
+    bob.key("n")
+    bob.shot("4-answer")
+    bob.click(*ANSWER)
+    two.wait("both are in the call", lambda: ann.count(r"Call: \[\S+, \S+\]") and bob.count(r"Call: \[\S+, \S+\]"), 10)
+    two.wait("Bob hears Ann", lambda: bob.count(f"First sound of {ann_id}: [1-9]\\d\\d"), 15)
+    two.wait("Ann hears Bob", lambda: ann.count(f"First sound of {bob_id}: [1-9]\\d\\d"), 15)
+    assert not ann.count("First picture") and not bob.count("First picture"), "someone was shown without choosing it"
+
+    if mc.startswith("26"):
+        bob.click(*WEBCAM)
+        two.wait("Ann sees Bob's webcam", lambda: ann.count(f"First picture of {bob_id}: f[0-9a-f][78]"), 20)
+        ann.shot("5-sees-webcam")
+    ann.click(*GAME)
+    two.wait("Bob sees Ann's game", lambda: bob.count(f"First picture of {ann_id}"), 20)
+    bob.shot("6-sees-game")
+    ann.key("Escape")
+    ann.shot("7-shares-game")
+    bob.click(*PUT_SCREEN, 3)
+    bob.shot("8-screen")
+
+    ann.key("n")
+    ann.click(*WORLD)
+    two.wait("Bob sees through Ann's camera", lambda: bob.count(f"First picture of {ann_id}") == 2, 30)
+    ann.key("Escape")
+    ann.tool("keydown", "w", "sleep", "0.6", "keyup", "w")
+    time.sleep(3)
+    bob.shot("9-sees-camera")
+    ann.key("F5")
+    ann.shot("a-camera")
+    ann.key("F5")
+    ann.shot("b-front")
+    ann.key("F5")
+    ann.shot("c-usual-view")
+
+    ann.key("n")
+    ann.click(*MICROPHONE)
+    two.wait("Bob is told that Ann is muted", lambda: bob.count(r"Call: \[.*Ann/world/false"), 10)
+    ann.shot("d-muted")
+    ann.click(*HANG_UP)
+    two.wait("the call is over for both", lambda: ann.count("Call: over") and bob.count("Call: over"), 10)
+    time.sleep(3)
+    bob.shot("e-over")
+    problems = [line for game in games for line in game.text().splitlines() if "Tunnel" in line and "WARN" in line or "Rendering overlay" in line]
+    assert not problems, problems
+
+
+if __name__ == "__main__":
+    two.SHOTS = Path(sys.argv[2])
+    two.SHOTS.mkdir(parents=True, exist_ok=True)
+    two.PATHS = two.LauncherPaths(two.ROOT)
+    two.PATHS.ensure()
+    code = 1
+    try:
+        play(sys.argv[1])
+        code = 0
+        print("Everything worked")
+    except AssertionError as exc:
+        print("FAILED:", exc)
+        for log in two.ROOT.glob("instances/*/output.log"):
+            print(f"==== {log.parent.name}\n{log.read_text(encoding='utf-8', errors='replace')[-6000:]}")
+    finally:
+        for number, display in ((1, ":91"), (2, ":92")):
+            shot = ["import", "-display", display, "-window", "root", str(two.SHOTS / f"end-{number}.png")]
+            subprocess.run(shot, check=False, stderr=subprocess.DEVNULL)
+        for process in reversed(two.processes):
+            process.terminate()
+    raise SystemExit(code)

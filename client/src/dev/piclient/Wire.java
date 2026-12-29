@@ -1,5 +1,6 @@
 package dev.piclient;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -24,19 +25,27 @@ final class Wire implements WebSocket.Listener, AutoCloseable {
 
     private final BlockingQueue<Object> inbox = new LinkedBlockingQueue<>();
     private final StringBuilder text = new StringBuilder();
+    private final ByteArrayOutputStream parts; // only when it matters where a message ends
     private volatile long heard = System.nanoTime();
     private WebSocket socket;
     private CompletableFuture<?> sending = CompletableFuture.completedFuture(null);
 
-    private Wire() {}
+    private Wire(boolean whole) {
+        parts = whole ? new ByteArrayOutputStream() : null;
+    }
 
     static Wire open(String url) throws IOException, InterruptedException {
+        return open(url, false);
+    }
+
+    /** whole: hands out each binary message in one piece, the way it was sent. */
+    static Wire open(String url, boolean whole) throws IOException, InterruptedException {
         synchronized (Wire.class) {
             if (client == null) {
                 client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
             }
         }
-        Wire wire = new Wire();
+        Wire wire = new Wire(whole);
         try {
             wire.socket = client.newWebSocketBuilder().header("User-Agent", "PiClient").connectTimeout(Duration.ofSeconds(15))
                     .buildAsync(URI.create(url), wire).get();
@@ -106,7 +115,23 @@ final class Wire implements WebSocket.Listener, AutoCloseable {
     @Override
     public CompletionStage<?> onBinary(WebSocket socket, ByteBuffer data, boolean last) {
         heard = System.nanoTime();
-        inbox.add(ByteBuffer.allocate(data.remaining()).put(data).flip()); // only the bytes matter, not where a frame ends
+        byte[] piece = new byte[data.remaining()];
+        data.get(piece);
+        if (parts == null) {
+            inbox.add(ByteBuffer.wrap(piece));
+            return null;
+        }
+        if (parts.size() + piece.length > 1 << 17) {
+            inbox.add(new End("The friends server sent too much"));
+            return null;
+        }
+        parts.writeBytes(piece);
+        if (last) {
+            inbox.add(ByteBuffer.wrap(parts.toByteArray()));
+            parts.reset();
+        } else {
+            socket.request(1);
+        }
         return null;
     }
 

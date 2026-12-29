@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The server behind Friends in PiMC Launcher and Pi Client: friends, chat, parties and hosted worlds.
+"""The server behind Friends in PiMC Launcher and Pi Client: friends, chat, parties, calls and hosted worlds.
 
 Everyone proves who they are through Mojang, the same way Minecraft servers check their players. The server never sees a
 login token. It listens on this computer only; a Cloudflare tunnel makes it reachable.
@@ -54,6 +54,13 @@ MOST_NEAR = 200  # players on the same Minecraft server
 MOST_VISITORS = 30  # tunnels into one world, a few for each player
 TICKET_SECONDS = 25
 TUNNEL_FRAME = 1 << 17
+MOST_IN_CALL = 8
+RING_SECONDS = 40
+MEDIA_FRAME = 1 << 16  # one picture, or a piece of sound
+MEDIA_RATE = (400_000, 200_000)  # bytes from one player: at once, then per second
+ALL_MEDIA_RATE = (3_000_000, 2_000_000)  # bytes to everyone together, or the internet connection here is full
+SOUND, PICTURE = 1, 2  # the first byte of what a player sends in a call
+SHOWS = ("", "webcam", "game", "world")
 
 
 def clean(text: Any, longest: int) -> str:
@@ -72,13 +79,13 @@ class Bucket:
         self.burst, self.rate = burst, per_second
         self.left, self.at = burst, time.monotonic()
 
-    def take(self) -> bool:
+    def take(self, amount: float = 1) -> bool:
         now = time.monotonic()
         self.left = min(self.burst, self.left + (now - self.at) * self.rate)
         self.at = now
-        if self.left < 1:
+        if self.left < amount:
             return False
-        self.left -= 1
+        self.left -= amount
         return True
 
 
@@ -212,6 +219,26 @@ class Party:
         self.invited: Dict[str, str] = {}  # who, and who asked them
 
 
+class Caller:
+    """One player in a call."""
+
+    def __init__(self, connection: Connection) -> None:
+        self.connection = connection
+        self.shows = ""
+        self.mic = True
+        self.secret = secrets.token_urlsafe(24)
+        self.media: Optional[Socket] = None
+        self.rate = Bucket(*MEDIA_RATE)
+
+
+class Call:
+    """Nothing in it is kept: sound and pictures only pass through."""
+
+    def __init__(self) -> None:
+        self.members: Dict[str, Caller] = {}
+        self.ringing: Dict[str, tuple] = {}  # who: when it stops, and who called them
+
+
 class Ticket:
     """One connection from a guest into a hosted world. Each side gets its own secret."""
 
@@ -229,6 +256,8 @@ class FriendsServer:
         self.online: Dict[str, List[Connection]] = defaultdict(list)
         self.worlds: Dict[str, World] = {}
         self.parties: Dict[str, Party] = {}
+        self.calls: Dict[str, Call] = {}  # by player
+        self.media_rate = Bucket(*ALL_MEDIA_RATE)
         self.tickets: Dict[str, tuple] = {}  # secret -> (ticket, side)
         self.addresses: Counter = Counter()
         self.sign_ins: Dict[str, Bucket] = {}
@@ -254,7 +283,7 @@ class FriendsServer:
             self.addresses[address] += 1
             crowded = self.total > MOST_CONNECTIONS or address != "local" and self.addresses[address] > MOST_PER_ADDRESS
             key = headers.get("sec-websocket-key", "")
-            if path not in ("/ws", "/tunnel") or not key or crowded:
+            if path not in ("/ws", "/tunnel", "/media") or not key or crowded:
                 status = "503 Busy" if crowded else "200 OK" if path == "/" else "404 Not Found"
                 body = b"PiMC friends server\n"
                 writer.write(
@@ -272,6 +301,8 @@ class FriendsServer:
                     await socket.receive(LOGIN_SECONDS)  # closing with something unread could cut off the reason
                     return socket.close("Too many sign-ins. Wait a minute.")
                 await self._player(socket)
+            elif path == "/media":
+                await self._media(Socket(reader, writer, MEDIA_FRAME))
             else:
                 await self._tunnel(Socket(reader, writer, TUNNEL_FRAME))
         except (OSError, EOFError, ValueError, TypeError, RecursionError, asyncio.LimitOverrunError, asyncio.TimeoutError):
@@ -343,6 +374,11 @@ class FriendsServer:
         world = self.worlds.get(me.player)
         if world and world.host is me:
             self._close_world(me.player)
+        call = self.calls.get(me.player)
+        if call and call.members[me.player].connection is me:
+            self._hang_up(me.player)
+        if not self._games(me.player):
+            self._stop_ringing(me.player)
         if not mine:
             del self.online[me.player]
             self._leave(me.player)
@@ -358,6 +394,10 @@ class FriendsServer:
             for ticket, side in list(self.tickets.values()):
                 for socket in ticket.sides.values():
                     socket.send(ws.PING, b"")
+            for call in self._all_calls():
+                for caller in call.members.values():
+                    if caller.media:
+                        caller.media.send(ws.PING, b"")
             self.sign_ins = {a: b for a, b in self.sign_ins.items() if time.monotonic() - b.at < b.burst / b.rate}
             self.store.db.execute("DELETE FROM waiting WHERE at<?", (int(time.time()) - KEEP_WAITING,))
 
@@ -511,6 +551,12 @@ class FriendsServer:
             self._end_if_alone(party)
         elif party and other in party.members:
             self._leave(me.player)
+        call = self.calls.get(me.player)
+        if call and (other in call.members or other in call.ringing):
+            self._hang_up(me.player)
+        call = self.calls.get(other)
+        if call and me.player in call.ringing:
+            self._stop_ringing(me.player, call)
         self._look_around({me.player, other})
 
     def do_unblock(self, me: Connection, order: dict) -> None:
@@ -618,6 +664,141 @@ class FriendsServer:
         for member in party.members:
             self._tell(member, "note", text=text)
         self._touch(*party.members, *party.invited)
+
+    # Calls
+
+    def _all_calls(self) -> List[Call]:
+        return list({id(c): c for c in self.calls.values()}.values())
+
+    def do_call(self, me: Connection, order: dict) -> None:
+        """Rings a friend or someone from your party, and brings them into the call you are in."""
+        other = self._who(order)
+        if me.kind != "game":
+            raise Refused("Start a call in the game.")
+        party = self.parties.get(me.player)
+        close = other in self.store.friends(me.player) or party and other in party.members
+        if other == me.player or not close or self.store.blocked(me.player, other):
+            raise Refused("You can only call friends and your party.")
+        name = self.store.name(other)
+        if not self._games(other):
+            raise Refused(f"{name} is not in the game right now.")
+        call = self.calls.get(me.player)
+        if call and call.members[me.player].connection is not me:
+            raise Refused("You are in a call in another game.")
+        if call and (other in call.members or other in call.ringing):
+            raise Refused(f"{name} is already in this call.")
+        if call and len(call.members) + len(call.ringing) >= MOST_IN_CALL:
+            raise Refused(f"A call has {MOST_IN_CALL} players at most.")
+        if not me.dances.take():
+            raise Refused("Wait a moment before you call again.")
+        if call is None:
+            call = Call()
+            self._pick_up(call, me)
+        timer = asyncio.get_running_loop().call_later(RING_SECONDS, self._stop_ringing, other, call)
+        call.ringing[other] = (timer, me.player)
+        for c in self._games(other):
+            c.send("ring", name=me.name, **{"from": me.player})
+        self._show_call(call)
+
+    def do_answer(self, me: Connection, order: dict) -> None:
+        """The id is the caller's."""
+        call = self.calls.get(self._who(order))
+        if me.kind != "game" or call is None or me.player not in call.ringing:
+            raise Refused("This call is over.")
+        if any(self.store.blocked(me.player, member) for member in call.members):
+            self._stop_ringing(me.player, call)
+            raise Refused("Someone you blocked, or who blocked you, is in this call.")
+        self._hang_up(me.player)
+        self._quiet(call, me.player)
+        self._pick_up(call, me)
+        self._show_call(call)
+
+    def do_reject(self, me: Connection, order: dict) -> None:
+        call = self.calls.get(self._who(order))
+        if call and me.player in call.ringing:
+            self._stop_ringing(me.player, call)
+
+    def do_hangup(self, me: Connection, order: dict) -> None:
+        self._hang_up(me.player)
+
+    def do_show(self, me: Connection, order: dict) -> None:
+        """What you send right now. Only for the others to see: the game itself starts and stops it."""
+        call = self.calls.get(me.player)
+        if call and call.members[me.player].connection is me and order.get("what") in SHOWS:
+            caller = call.members[me.player]
+            caller.shows, caller.mic = order["what"], order.get("mic") is True
+            self._show_call(call)
+
+    def _pick_up(self, call: Call, me: Connection) -> None:
+        caller = call.members[me.player] = Caller(me)
+        self.calls[me.player] = call
+        me.send("media", ticket=caller.secret)
+
+    def _hang_up(self, player: str) -> None:
+        call = self.calls.pop(player, None)
+        if call is None:
+            return
+        caller = call.members.pop(player)
+        if caller.media:
+            caller.media.close()
+        caller.connection.send("call", members=[], ringing=[])
+        for other in [i for i, (_, by) in call.ringing.items() if by == player]:
+            self._quiet(call, other)
+        self._end_or_show(call)
+
+    def _stop_ringing(self, player: str, only: Optional[Call] = None) -> None:
+        for call in [only] if only else self._all_calls():
+            if player in call.ringing:
+                self._quiet(call, player)
+                self._end_or_show(call)
+
+    def _quiet(self, call: Call, player: str) -> None:
+        timer, caller = call.ringing.pop(player)
+        timer.cancel()
+        for c in self._games(player):
+            c.send("ringless", **{"from": caller})
+
+    def _end_or_show(self, call: Call) -> None:
+        if len(call.members) + len(call.ringing) > 1 and call.members:
+            return self._show_call(call)
+        for player in list(call.ringing):
+            self._stop_ringing(player, call)
+        for player in list(call.members):
+            self._hang_up(player)
+
+    def _show_call(self, call: Call) -> None:
+        members = [
+            {"id": i, "name": c.connection.name, "shows": c.shows, "mic": c.mic} for i, c in call.members.items()
+        ]
+        ringing = [{"id": i, "name": self.store.name(i)} for i in call.ringing]
+        for caller in call.members.values():
+            caller.connection.send("call", members=members, ringing=ringing)
+
+    async def _media(self, socket: Socket) -> None:
+        """Sound and pictures of one player, to everyone else in the call. Late ones are worthless, so a slow receiver
+        misses some instead of slowing the others down."""
+        kind, data = await socket.receive(10)
+        secret = data.decode(errors="replace") if kind == ws.TEXT else ""
+        found = [(call, i) for call in self._all_calls() for i, c in call.members.items() if c.secret == secret and not c.media]
+        if not found:
+            return socket.close("Ticket not valid")
+        call, player = found[0]
+        me = call.members[player]
+        me.media = socket
+        try:
+            while call.members.get(player) is me:
+                kind, data = await socket.receive()
+                if kind != ws.BINARY or len(data) < 2 or data[0] not in (SOUND, PICTURE) or not me.rate.take(len(data)):
+                    continue
+                packet = bytes.fromhex(player) + data
+                for other in list(call.members.values()):
+                    if other is me or other.media is None:
+                        continue
+                    waiting = other.media.writer.transport.get_write_buffer_size()
+                    if waiting < (1 << 18 if data[0] == SOUND else 1 << 16) and self.media_rate.take(len(packet)):
+                        other.media.send(ws.BINARY, packet)
+        finally:
+            me.media = None
 
     # Playing on the same Minecraft server
 

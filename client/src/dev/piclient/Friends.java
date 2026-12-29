@@ -167,6 +167,7 @@ public final class Friends {
                 state = new State();
                 told = "";
                 Emotes.forget();
+                Call.over();
                 Tunnel.refused();
             });
         }
@@ -217,6 +218,10 @@ public final class Friends {
                 }
                 case "here" -> Emotes.here(message.getAsJsonArray("ids").asList().stream().map(id -> uuid(id.getAsString())).collect(Collectors.toSet()));
                 case "emote" -> Emotes.shown(uuid(text(message, "from")), text(message, "id"), message.get("age").getAsLong());
+                case "ring" -> Call.ring(mc, text(message, "from"), text(message, "name"));
+                case "ringless" -> Call.ringless(text(message, "from"));
+                case "media" -> Call.begin(text(message, "ticket"));
+                case "call" -> Call.update(message);
                 case "go" -> goTo = text(message, "id");
                 case "tunnel" -> {
                     IntegratedServer server = mc.getSingleplayerServer();
@@ -273,7 +278,7 @@ public final class Friends {
 
     /** How many things wait for an answer. */
     public static int waiting() {
-        return state.requests.size() + state.invites.size() + UNREAD.size();
+        return state.requests.size() + state.invites.size() + UNREAD.size() + Call.CALLERS.size();
     }
 
     // Worlds

@@ -9,10 +9,12 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Lock
@@ -140,6 +142,15 @@ def bloom_effect(strength: float, spread: int, start: float) -> str:
     return json.dumps({"targets": targets, "passes": passes})
 
 
+def blank_picture(w: int, h: int, shade: int) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack("!I", len(data)) + kind + data + struct.pack("!I", zlib.crc32(kind + data))
+
+    row = b"\0" + bytes([shade, shade, shade, 255]) * w
+    head = struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(row * h)) + chunk(b"IEND", b"")
+
+
 def shader_files(java: int) -> dict:
     files = {}
     for path in (CLIENT / "shaders").iterdir():
@@ -150,6 +161,10 @@ def shader_files(java: int) -> dict:
     for (a, strength), (b, spread), (c, start) in itertools.product(*map(enumerate, (STRENGTH, SPREAD, START))):
         effect = bloom_effect(strength, spread, start)
         files[f"shaderpack/assets/piclient/post_effect/bloom_{a}_{b}_{c}.json"] = effect.encode()
+    shrink = one_pass("minecraft:post/blit", {"In": "minecraft:main"}, "piclient:small", "BlitConfig", "ColorModulate", "vec4", [1.0] * 4)
+    files["shaderpack/assets/piclient/post_effect/shrink.json"] = json.dumps({"targets": {}, "passes": [shrink]}).encode()
+    for name, shade in [("plain", 255), *((str(slot), 40) for slot in range(8))]:  # Call.java writes the pictures of a call into these
+        files[f"shaderpack/assets/piclient/textures/call/{name}.png"] = blank_picture(320, 180, shade)
     files["shaderpack/assets/piclient/post_effect/stretch.json"] = json.dumps({"targets": {}, "passes": [copy("piclient:small")]}).encode()
     return files
 

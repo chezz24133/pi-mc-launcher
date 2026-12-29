@@ -2,6 +2,7 @@ package dev.piclient.mixin;
 
 import com.mojang.blaze3d.platform.FramerateLimitTracker;
 import dev.piclient.Feature;
+import dev.piclient.Film;
 import dev.piclient.FrameLimit;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class FramerateLimitTrackerMixin {
     @Inject(method = "getFramerateLimit", at = @At("RETURN"), cancellable = true)
     private void piclient$slowInBackground(CallbackInfoReturnable<Integer> cir) {
-        if (FrameLimit.lifted()) {
+        if (FrameLimit.lifted() || Film.filming()) {
             cir.setReturnValue(260); // means unlimited
             return;
         }

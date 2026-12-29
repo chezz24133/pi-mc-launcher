@@ -30,6 +30,7 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 **Friends**
 - See who is online, chat, make a party and join each other's worlds with one click. See [Friends](#friends).
 - 59 emotes with music that other Pi Client players on your server see and hear.
+- Voice and video calls with friends in the game: show your webcam, your game, or what a camera in your world films, on screens you put anywhere.
 
 **Everything else**
 - Console with search, and explanations for common crashes.
@@ -88,10 +89,16 @@ Friends is off until you turn it on, on the launcher's **Friends** page or with 
 - **Public:** while this switch is on, everyone who uses Friends sees your world and can join it. It is off each time you start hosting. You can kick or block guests.
 - **Multiplayer screen:** worlds you can join are listed there too, below your saved servers.
 - **Emotes:** press B in the game and pick one of 59 dances, tricks and moods, or press B and then a number for a favorite. Right-click an emote to add it to your favorites. Move to stop. The moves and the music are Pi Client's own.
+- **Calls:** press N in the game and pick a friend or someone from your party, up to 8 in one call. Everyone starts with voice only. These buttons choose what the others see, and you can change it at any time:
+  - **Webcam:** you, at 10 pictures a second. Needs Minecraft 26.3 or newer.
+  - **My game:** what you see in the world, without your chat and menus.
+  - **World camera:** what the camera in your world films. **Put camera** places it where you stand, and it films what you see right then.
+  - **Put screen** puts a big screen on the wall or ground you look at. It shows the others in the call; a second screen shows the next player. Only you see your camera and screens, and they are gone when you leave the world.
+  - While others can see you, **LIVE** is next to your name at the side of the screen. Turning off **Microphone** closes it. Use headphones, or the others hear themselves.
 - **Tab list:** a π in front of a name means that player uses Pi Client with Friends on. This works on any server that uses real accounts. Turn it off with **Pi Client players** in the Pi Client menu; then nobody there sees you or your emotes either.
 - **Join from the launcher:** **Join** starts the right profile and takes you into the world, or sends a game that is already running there. Everyone needs the same Minecraft version, and the same mods if they add blocks or items.
 
-What others can see: friends see whether you are online, in the game or hosting. Pi Client players on the same Minecraft server see that you use it, and your emotes. For that, your game tells the friends server which players are on the server you are on. It keeps that list in memory only, and shows two players to each other only when both of their games list the other. Nobody sees your internet address, because all traffic goes through the server. The server checks your name with Mojang, the way Minecraft servers do, and never gets your login. It stores names, friends, blocks and unread messages. Messages are not end-to-end encrypted, so whoever runs the server could read them.
+What others can see: friends see whether you are online, in the game or hosting. Pi Client players on the same Minecraft server see that you use it, and your emotes. For that, your game tells the friends server which players are on the server you are on. It keeps that list in memory only, and shows two players to each other only when both of their games list the other. Nobody sees your internet address, because all traffic goes through the server. The server checks your name with Mojang, the way Minecraft servers do, and never gets your login. It stores names, friends, blocks and unread messages. Messages are not end-to-end encrypted, so whoever runs the server could read them. Calls pass through the friends server, which never keeps sound or pictures; like messages, they are not end-to-end encrypted. Only friends and your party can call you, nobody you blocked is ever in a call with you, and your webcam stays off until you choose it.
 
 Hosting also opens the world to your home network, like Minecraft's own "Open to LAN". On 1.21.11 that part ends only when you leave the world.
 
@@ -177,7 +184,7 @@ python3 -m unittest discover -s tests
 
 ## Releases
 
-Every push to `main` that changes more than documentation is tested on GitHub's arm64, x86_64 and Windows machines, then published as a new release with all packages. Starting the workflow by hand also opens Minecraft on Windows and x86_64 Linux, and lets two games join each other through the friends server. To pick the version number, change `__version__` in `src/pi_mc_launcher/__init__.py`. If that version is already released, the build number is added (for example `1.2.0-15`).
+Every push to `main` that changes more than documentation is tested on GitHub's arm64, x86_64 and Windows machines, then published as a new release with all packages. Starting the workflow by hand also opens Minecraft on Windows and x86_64 Linux, and lets two games join and call each other through the friends server. To pick the version number, change `__version__` in `src/pi_mc_launcher/__init__.py`. If that version is already released, the build number is added (for example `1.2.0-15`).
 
 To build the packages yourself, run `packaging/build_client.py` once, then `packaging/build-deb.sh` or `packaging/build-appimage.sh`. The Windows app is built with `packaging/build_windows.py` in an MSYS2 UCRT64 shell, and `packaging/windows/setup.iss` makes the installer.
 

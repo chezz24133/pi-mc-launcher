@@ -58,7 +58,7 @@ public final class CallScreen extends BaseScreen {
             list.add(new Person(name + " is calling", false, List.of(no, yes)));
         });
         for (Call.Member m : Call.members()) {
-            String shows = Call.Show.title(m.shows);
+            String shows = m.shows.isEmpty() ? "" : Call.Show.title(m.shows);
             list.add(new Person((m.id.equals(Friends.me) ? "You" : m.name) + (shows.isEmpty() ? "" : "  shows: " + shows.toLowerCase())
                     + (m.mic ? "" : "  muted"), false, List.of()));
         }

@@ -78,6 +78,9 @@ def play(mc: str, mods: list) -> None:
         for shot in range(2):
             game.shot(f"{number}-{emote}-{shot}")
             time.sleep(0.4)
+    packs = re.findall(r"Reloading ResourceManager.*?(file/[^,\n]+)", game.text())
+    print("active packs", packs)
+    assert packs or not any(m.startswith("pack:") for m in mods), "the resource pack was not loaded"
     moved = sorted(set(re.findall(r"Another mod turned part \d", game.text())))
     print("\n".join(moved) or "No other mod turned a part")
 

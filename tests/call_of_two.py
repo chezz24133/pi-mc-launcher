@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two real games in a call: voice, webcam, shared game, camera and screens in the world. Not part of the unit tests.
 
-Usage: call_of_two.py MINECRAFT_VERSION SCREENSHOT_FOLDER
+Usage: call_of_two.py MINECRAFT_VERSION SCREENSHOT_FOLDER [MOD...]
 Needs the same things as two_players.py, and a microphone that is not silent.
 """
 
@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.argv[2] = str(Path(sys.argv[2]).resolve())
 import two_players as two  # noqa: E402
+from emotes_with_mods import add_mods  # noqa: E402
 
 CALL_BUTTON, ANSWER, HANG_UP, MICROPHONE = (912, 196), (844, 196), (884, 156), (640, 476)
 WEBCAM, GAME, WORLD, PUT_SCREEN = (562, 432), (716, 432), (870, 432), (638, 520)
@@ -28,7 +29,7 @@ def enter_world(game: two.Game) -> None:
     two.wait(f"{game.name}'s world created", lambda: f"{game.name} joined the game" in game.text(), 180)
 
 
-def play(mc: str) -> None:
+def play(mc: str, mods: list) -> None:
     processes = two.processes
     processes.append(subprocess.Popen([sys.executable, two.HERE / "fake_mojang.py", str(two.MOJANG)], stdout=subprocess.DEVNULL))
     session = f"http://127.0.0.1:{two.MOJANG}{two.fake_mojang.SESSION}hasJoined"
@@ -47,6 +48,8 @@ def play(mc: str) -> None:
     for name, screen in (("Ann", 91), ("Bob", 92)):
         config = two.PATHS.game_dir(two.Profile(id=name.lower(), name=name, mc_version=mc)) / "config"
         config.mkdir(parents=True, exist_ok=True)
+        (config.parent / "mods").mkdir(exist_ok=True)
+        add_mods(mods, mc, config.parent / "mods", set())
         (config / "pi-client.json").write_text(json.dumps({"menuSeen": True}))
         games.append(two.Game(name, screen, mc, prepared))
         enter_world(games[-1])
@@ -83,6 +86,10 @@ def play(mc: str) -> None:
     ann.click(*WORLD)
     two.wait("Bob sees through Ann's camera", lambda: bob.count(f"First picture of {ann_id}") == 2, 30)
     ann.key("Escape")
+    ann.tool("keydown", "s", "sleep", "0.8", "keyup", "s")
+    time.sleep(1)
+    ann.shot("9-behind-camera")
+    ann.tool("keydown", "w", "sleep", "0.8", "keyup", "w")
     ann.tool("keydown", "w", "sleep", "0.6", "keyup", "w")
     time.sleep(3)
     bob.shot("9-sees-camera")
@@ -112,7 +119,7 @@ if __name__ == "__main__":
     two.PATHS.ensure()
     code = 1
     try:
-        play(sys.argv[1])
+        play(sys.argv[1], sys.argv[3:])
         code = 0
         print("Everything worked")
     except AssertionError as exc:

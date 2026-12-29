@@ -7,11 +7,13 @@ import re
 import subprocess
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Dict, List, Optional
 
 from .accounts import ensure_fresh_account, login_with_token, make_offline_account, offline_uuid
+from .browser_login import APP_ID_HELP, CLIENT_ID_RE, Cancelled, sign_in
 from .config import (
     LauncherConfig,
     LauncherPaths,
@@ -467,6 +469,7 @@ class PiMcLauncherApp:
         ab = ttk.Frame(acc_card, style="Card.TFrame")
         ab.pack(fill="x", pady=(6, 0))
         ttk.Button(ab, text="+ Offline", command=self._add_account_dialog).pack(side="left", padx=(0, 4))
+        ttk.Button(ab, text="+ Microsoft", command=self._browser_login).pack(side="left", padx=(0, 4))
         ttk.Button(ab, text="+ MS Token", command=self._add_msa_token_dialog).pack(side="left", padx=(0, 4))
         ttk.Button(ab, text="Import Prism", command=self._import_prism_accounts_tk).pack(side="left", padx=(0, 4))
         ttk.Button(ab, text="Set Active", command=self._activate_selected_account).pack(side="left", padx=(0, 4))
@@ -791,6 +794,43 @@ class PiMcLauncherApp:
         except Exception as exc:
             messagebox.showerror("Token Login Failed", str(exc))
             return
+        self._signed_in(acc)
+
+    def _browser_login(self) -> None:
+        app_id = simpledialog.askstring(
+            "Your Microsoft App ID",
+            f"Application (client) ID of your own app at Microsoft.\nHow to get one: {APP_ID_HELP}",
+            initialvalue=self.cfg.microsoft_app_id,
+            parent=self.root,
+        )
+        if not app_id:
+            return
+        if not CLIENT_ID_RE.fullmatch(app_id.strip()):
+            messagebox.showerror("Sign-in", "That is not an app ID.")
+            return
+        self.cfg.microsoft_app_id = app_id.strip()
+        save_config(self.paths, self.cfg)
+        result: list = []
+
+        def _work() -> None:
+            try:
+                result.append(sign_in(self.cfg.microsoft_app_id, webbrowser.open))
+            except Exception as exc:
+                result.append(exc)
+
+        def _look() -> None:
+            if not result:
+                self.root.after(300, _look)
+            elif isinstance(result[0], Exception):
+                if not isinstance(result[0], Cancelled):
+                    messagebox.showerror("Sign-in", str(result[0]))
+            else:
+                self._signed_in(result[0])
+
+        threading.Thread(target=_work, daemon=True).start()
+        _look()
+
+    def _signed_in(self, acc) -> None:
         if acc.username not in self.cfg.accounts:
             self.cfg.accounts.append(acc.username)
         self.cfg.msa_accounts[acc.username] = {

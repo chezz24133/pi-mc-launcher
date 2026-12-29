@@ -25,7 +25,7 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 
 **Servers and accounts**
 - Server bookmarks and a server list with live status, including addresses that use SRV records.
-- Offline accounts, Microsoft tokens, and import from Prism Launcher. Skin and cape preview and upload.
+- Sign in with Microsoft in the browser, offline accounts, Microsoft tokens, and import from Prism Launcher. Skin and cape preview and upload.
 
 **Friends**
 - See who is online, chat, make a party and join each other's worlds with one click. See [Friends](#friends).
@@ -78,6 +78,17 @@ What we measured on a Raspberry Pi 5 at 1280x720 with a render distance of 6 (yo
 The graphics chip was the limit in all of these places, so fewer pixels helped most. Somewhere with many mobs or chests the other switches may still be worth it, which is why the tuner tests them where you stand.
 
 Pi Client leaves chunk building, culling, lighting, memory and network to Sodium, Lithium, EntityCulling, FerriteCore, ScalableLux and Krypton. They do that well, and doing it twice would only cause trouble.
+
+## Sign in with Microsoft
+
+**Sign In With Microsoft** on the **Accounts** page opens Microsoft's own page in your browser. The launcher never sees your password. Microsoft only allows this for registered apps, so you need an app ID of your own, once:
+
+1. Open [App registrations](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) and choose **New registration**.
+2. Account types: **Personal Microsoft accounts only**. Redirect address: platform **Public client/native**, address `http://localhost`.
+3. Copy the **Application (client) ID**. Ask Mojang to allow it for Minecraft with [this form](https://aka.ms/mce-reviewappid). Until they do, sign-in stops at the last step.
+4. Enter the ID in the launcher.
+
+Please don't use the ID of another launcher. It tells Microsoft and you that you are signing in to that app.
 
 ## Friends
 

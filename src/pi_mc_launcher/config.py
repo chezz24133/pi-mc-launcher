@@ -379,6 +379,7 @@ class LauncherConfig:
     check_updates: bool = True
     friends: bool = False  # connect to the friends server
     friends_server: str = FRIENDS_SERVER
+    microsoft_app_id: str = ""  # your own app at Microsoft, for signing in through the browser
     skipped_update: str = ""  # a launcher version the user chose not to install
 
     def is_msa_account(self, username: str) -> bool:
@@ -600,6 +601,7 @@ def load_config(paths: LauncherPaths) -> LauncherConfig:
         check_updates=bool(raw.get("check_updates", True)),
         skipped_update=str(raw.get("skipped_update") or ""),
         friends=bool(raw.get("friends", False)),
+        microsoft_app_id=str(raw.get("microsoft_app_id") or ""),
         friends_server=server if re.fullmatch(r"wss?://[^/\s]+", server) else FRIENDS_SERVER,
     )
     cfg.active_profile_id = cfg.active_profile().id
@@ -626,6 +628,7 @@ def save_config(paths: LauncherPaths, cfg: LauncherConfig) -> None:
         "skipped_update": cfg.skipped_update,
         "friends": cfg.friends,
         "friends_server": cfg.friends_server,
+        "microsoft_app_id": cfg.microsoft_app_id,
         "profiles": [asdict(p) for p in cfg.profiles],
     }
     text = json.dumps(payload, indent=2)

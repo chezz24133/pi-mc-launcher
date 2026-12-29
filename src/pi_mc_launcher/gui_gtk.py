@@ -31,6 +31,7 @@ from .accounts import (
     upload_minecraft_skin,
 )
 from . import __version__, pi_client
+from .browser_login import APP_ID_HELP, CLIENT_ID_RE, Cancelled, sign_in
 from .bundle import child_env, launch_command
 from .config import (
     X86_WRAPPERS,
@@ -856,8 +857,12 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         imp_acc_btn.set_tooltip_text("Import Microsoft (with refresh token) & Offline accounts from Prism Launcher")
         imp_acc_btn.connect("clicked", lambda _b: self._import_prism_accounts_action())
         ahdr.append(imp_acc_btn)
+        browser_btn = Gtk.Button(label="Sign In With Microsoft")
+        browser_btn.add_css_class("suggested-action")
+        browser_btn.set_tooltip_text("Opens Microsoft's sign-in page in your browser")
+        browser_btn.connect("clicked", lambda _b: self._browser_login())
+        ahdr.append(browser_btn)
         add_msa_btn = Gtk.Button(label="Microsoft Token")
-        add_msa_btn.add_css_class("suggested-action")
         add_msa_btn.set_tooltip_text("Sign in using a Microsoft/Minecraft access token and/or refresh token")
         add_msa_btn.connect("clicked", lambda _b: self._add_msa_token_dialog())
         ahdr.append(add_msa_btn)
@@ -2170,6 +2175,93 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         dlg.connect("response", _on_resp)
         dlg.present(self)
 
+    def _signed_in(self, acc) -> bool:
+        if acc.username not in self.cfg.accounts:
+            self.cfg.accounts.append(acc.username)
+        self.cfg.msa_accounts[acc.username] = {
+            "uuid": acc.uuid_str,
+            "access_token": acc.access_token,
+            "refresh_token": acc.refresh_token,
+            "client_id": acc.client_id,
+            "expires_at": acc.expires_at,
+        }
+        self.cfg.active_account = acc.username
+        save_config(self.paths, self.cfg)
+        self._refresh_accounts_ui()
+        suffix = " (auto-refresh enabled)" if acc.can_refresh else ""
+        self.status_lbl.set_text(f"Signed in as {acc.username}{suffix}.")
+        self._toast(f"Signed in as {acc.username}{suffix}")
+        return False
+
+    def _browser_login(self) -> None:
+        """Asks for the app ID the first time, then opens Microsoft's page."""
+        if CLIENT_ID_RE.fullmatch(self.cfg.microsoft_app_id):
+            self._open_microsoft_page()
+            return
+        dlg = Adw.AlertDialog(
+            heading="Your Microsoft App ID",
+            body="Microsoft only lets registered apps show its sign-in page. Register one for free, and enter its Application (client) ID here. You only do this once.",
+        )
+        entry = Gtk.Entry(placeholder_text="01234567-89ab-cdef-0123-456789abcdef", text=self.cfg.microsoft_app_id)
+        dlg.set_extra_child(entry)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("how", "Show Steps")
+        dlg.add_response("next", "Continue")
+        dlg.set_response_appearance("next", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("next")
+
+        def _on_resp(_d, resp: str) -> None:
+            if resp == "how":
+                Gtk.UriLauncher.new(APP_ID_HELP).launch(self, None, None)
+            elif resp == "next" and CLIENT_ID_RE.fullmatch(entry.get_text().strip()):
+                self.cfg.microsoft_app_id = entry.get_text().strip()
+                save_config(self.paths, self.cfg)
+                self._open_microsoft_page()
+            elif resp == "next":
+                self._toast("That is not an app ID.")
+
+        dlg.connect("response", _on_resp)
+        dlg.present(self)
+
+    def _open_microsoft_page(self) -> None:
+        stop = threading.Event()
+        dlg = Adw.AlertDialog(heading="Continue in Your Browser", body="Sign in on Microsoft's page, then come back here.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("other", "Change App ID")
+        done = [False]
+
+        def _on_resp(_d, resp: str) -> None:
+            stop.set()
+            if resp == "other" and not done[0]:
+                self.cfg.microsoft_app_id = ""
+                save_config(self.paths, self.cfg)
+                self._browser_login()
+
+        def _finish(acc, problem: str) -> bool:
+            done[0] = True
+            dlg.close()
+            if acc:
+                self._signed_in(acc)
+            elif problem:
+                self.status_lbl.set_text(problem)
+                self._toast(problem)
+            return False
+
+        def _open(url: str) -> None:
+            GLib.idle_add(lambda: (Gtk.UriLauncher.new(url).launch(self, None, None), False)[1])
+
+        def _work() -> None:
+            try:
+                GLib.idle_add(_finish, sign_in(self.cfg.microsoft_app_id, _open, stop.is_set), "")
+            except Cancelled:
+                GLib.idle_add(_finish, None, "")
+            except Exception as exc:
+                GLib.idle_add(_finish, None, str(exc))
+
+        dlg.connect("response", _on_resp)
+        dlg.present(self)
+        threading.Thread(target=_work, daemon=True).start()
+
     def _add_msa_token_dialog(self) -> None:
         dlg = Adw.AlertDialog(
             heading="Sign in with Microsoft Token",
@@ -2205,25 +2297,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 try:
                     acc = login_with_token(token=token, refresh_token=rt, client_id=cid)
 
-                    def _ok() -> bool:
-                        if acc.username not in self.cfg.accounts:
-                            self.cfg.accounts.append(acc.username)
-                        self.cfg.msa_accounts[acc.username] = {
-                            "uuid": acc.uuid_str,
-                            "access_token": acc.access_token,
-                            "refresh_token": acc.refresh_token,
-                            "client_id": acc.client_id,
-                            "expires_at": acc.expires_at,
-                        }
-                        self.cfg.active_account = acc.username
-                        save_config(self.paths, self.cfg)
-                        self._refresh_accounts_ui()
-                        suffix = " (auto-refresh enabled)" if acc.can_refresh else ""
-                        self.status_lbl.set_text(f"Signed in as {acc.username}{suffix}.")
-                        self._toast(f"Signed in as {acc.username}{suffix}")
-                        return False
-
-                    GLib.idle_add(_ok)
+                    GLib.idle_add(self._signed_in, acc)
                 except Exception as exc:
                     GLib.idle_add(lambda e=str(exc): (self.status_lbl.set_text(f"Auth error: {e}"), self._toast(e), False)[2])
 

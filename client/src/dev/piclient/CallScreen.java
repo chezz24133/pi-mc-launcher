@@ -114,16 +114,16 @@ public final class CallScreen extends BaseScreen {
             list.add(new Button(x + w - 50, y + 44, 50, ROW, Video.on() ? "Stop" : "Play", Video.on(),
                     "A video, live stream or radio from the web, on your screens", this::playOrStop));
             int third = (w - 2 * GAP) / 3;
-            list.add(new Button(x, y + 44, third, ROW, Props.camera(minecraft) == null ? "Put camera" : "Move camera", false,
+            list.add(new Button(x, y + 66, third, ROW, Props.camera(minecraft) == null ? "Put camera" : "Move camera", false,
                     "Here, and it films what you see right now", () -> {
                 Props.putCamera(minecraft);
                 onClose();
             }));
-            list.add(new Button(x + third + GAP, y + 44, third, ROW, "Put screen", false, "Where you look. Shows your video, or the others in the call", () -> {
+            list.add(new Button(x + third + GAP, y + 66, third, ROW, "Put screen", false, "Where you look. Shows your video, or the others in the call", () -> {
                 Props.putScreen(minecraft);
                 onClose();
             }));
-            list.add(new Button(x + 2 * (third + GAP), y + 44, third, ROW, "Remove both", false, "Takes away the camera and all " + Props.screens() + " screens", () -> {
+            list.add(new Button(x + 2 * (third + GAP), y + 66, third, ROW, "Remove both", false, "Takes away the camera and all " + Props.screens() + " screens", () -> {
                 Video.stop();
                 if (Call.show == Call.Show.WORLD) {
                     Call.show(Call.Show.NOTHING);

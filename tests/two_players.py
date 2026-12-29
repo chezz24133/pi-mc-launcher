@@ -158,18 +158,19 @@ def play(mc: str) -> None:
     wait("a stranger sees it once it is public", cat.worlds, 20)
 
     guest = Game("Bob", 92, mc, prepared, join=player_id("Ann"))
-    joined = r"Bob joined the game"
+    joined = r"Server thread/INFO\]: .*Bob joined the game"  # the host's own chat repeats it
+    left = joined.replace("joined", "left")
     wait("Bob joins by himself after starting", lambda: host.count(joined) == 1, 240)
     print(re.findall(r".*Bob\[.*logged in.*", host.text()))
     time.sleep(25)
     host.shot("5-host-with-guest")
     guest.shot("6-guest")
-    assert host.count("Bob left the game") == 0, "Bob was thrown out"
+    assert host.count(left) == 0, "Bob was thrown out"
     wait("the list shows two players", lambda: cat.worlds()[0]["players"] == 2, 5)
 
     bob.client.do("say", to=player_id("Ann"), text="hello from the launcher")
     host.click(826, 312, 3)  # Kick
-    wait("kicked", lambda: host.count("Bob left the game") == 1, 20)
+    wait("kicked", lambda: host.count(left) == 1, 20)
     time.sleep(3)
     guest.shot("7-kicked")
     bob.client.do("go", id=player_id("Ann"))
@@ -179,7 +180,7 @@ def play(mc: str) -> None:
     host.shot("8-chat")
     host.click(870, 212)
     host.click(486, 264, 3)
-    wait("hosting stopped, Bob is out", lambda: host.count("Bob left the game") == 2, 20)
+    wait("hosting stopped, Bob is out", lambda: host.count(left) == 2, 20)
     wait("the world is gone from the list", lambda: not cat.worlds() and not bob.worlds(), 10)
     host.shot("9-stopped")
 

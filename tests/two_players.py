@@ -37,6 +37,8 @@ OPTIONS = (
     "guiScale:2\npauseOnLostFocus:false\nsoundCategory_master:0.0\nmaxFps:20\nparticles:2\n"
 )
 friends.prove_login = functools.partial(friends.prove_login, url=f"http://127.0.0.1:{MOJANG}{fake_mojang.SESSION}join")
+LOADED = r"Sound engine started|Created: .*blocks\.png-atlas"  # there may be no sound device
+BROKEN = r"BackendCreationException: Failed.*|---- Minecraft Crash Report ----"
 processes: List[subprocess.Popen] = []
 
 
@@ -81,7 +83,7 @@ class Game:
         folder = PATHS.game_dir(profile)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "options.txt").write_text(OPTIONS)
-        profile.env_vars = f"DISPLAY={self.display} SDL_VIDEODRIVER=x11 LP_NUM_THREADS=2"
+        profile.env_vars = f"DISPLAY={self.display} SDL_VIDEODRIVER=x11 SDL_VIDEO_FORCE_EGL=1 LP_NUM_THREADS=2"
         cfg = LauncherConfig(friends=True, friends_server=URL)
         flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG)
         self.log = folder / "output.log"
@@ -94,7 +96,11 @@ class Game:
     def text(self) -> str:
         if self.process.poll() is not None:
             raise AssertionError(f"{self.name}'s game ended with {self.process.returncode}")
-        return self.log.read_text(encoding="utf-8", errors="replace") if self.log.is_file() else ""
+        text = self.log.read_text(encoding="utf-8", errors="replace") if self.log.is_file() else ""
+        broken = re.search(BROKEN, text)
+        if broken:
+            raise AssertionError(f"{self.name}'s game can't run here: {broken[0]}")
+        return text
 
     def count(self, pattern: str) -> int:
         return len(re.findall(pattern, self.text()))
@@ -130,7 +136,7 @@ def play(mc: str) -> None:
     version = install_loader_version(PATHS, "fabric", mc, "")
     prepared = install_and_prepare(PATHS, version)
     host = Game("Ann", 91, mc, prepared)
-    wait("host's game started", lambda: "Sound engine started" in host.text(), 180)
+    wait("host's game started", lambda: host.count(LOADED), 120)
     wait("Ann is shown as playing", lambda: bob.state["friends"][0]["status"] == "game", 30)
     time.sleep(6)
     host.shot("1-title")

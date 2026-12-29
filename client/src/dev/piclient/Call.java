@@ -332,7 +332,12 @@ public final class Call {
                     } else if (data[ID] == PICTURE) {
                         try {
                             int[] colors = Jpeg.read(data, ID + 1);
-                            later(line, () -> line.reels.computeIfAbsent(from, id -> new Reel()).add(colors));
+                            later(line, () -> {
+                            // one can still be on its way when its player stops showing anything
+                            if (people.members.stream().anyMatch(m -> m.id.equals(from) && !m.shows.isEmpty())) {
+                                line.reels.computeIfAbsent(from, id -> new Reel()).add(colors);
+                            }
+                        });
                         } catch (IOException | RuntimeException e) {
                             LOG.debug("Call: a picture could not be read: {}", e.toString());
                         }

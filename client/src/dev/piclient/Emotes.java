@@ -250,6 +250,25 @@ public final class Emotes {
         }
     }
 
+    /** For the player's own model. Once an emote is fully there, it replaces whatever other mods did to it. */
+    public static void applyLast(Look look, HumanoidModel<?> model) {
+        if (TEST && look.weight == 1 && ticks % 20 == 0) {
+            ModelPart[] parts = {model.root(), model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg};
+            for (int i = 0; i < parts.length; i++) {
+                float[] to = look.pose.parts[i];
+                double off = Math.abs(Math.IEEEremainder(parts[i].xRot - to[3], 2 * Math.PI))
+                        + Math.abs(Math.IEEEremainder(parts[i].yRot - to[4], 2 * Math.PI))
+                        + Math.abs(Math.IEEEremainder(parts[i].zRot - to[5], 2 * Math.PI));
+                if (off > 0.02) {
+                    LOG.info("Another mod turned part {} by {}", i, off);
+                }
+            }
+        }
+        if (look.weight == 1) {
+            apply(look, model);
+        }
+    }
+
     /** The short way around. */
     private static float turned(float weight, float from, float to) {
         return from + weight * (float) Math.IEEEremainder(to - from, 2 * Math.PI);

@@ -1,0 +1,22 @@
+package dev.piclient.mixin;
+
+import dev.piclient.Emotes;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/** Other mods pose the player here too. The high priority puts this behind all of them, or they would move single arms. */
+@Mixin(value = PlayerModel.class, priority = 5000)
+abstract class PlayerModelMixin {
+    @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
+    private void piclient$emoteLast(AvatarRenderState state, CallbackInfo ci) {
+        Emotes.Look look = ((Emotes.Holder) state).piclient$look();
+        if (look != null) {
+            Emotes.applyLast(look, (HumanoidModel<?>) (Object) this);
+        }
+    }
+}

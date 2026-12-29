@@ -40,6 +40,8 @@ public final class PiClient {
         Emotes.tick(mc);
         Props.tick(mc);
         Call.tick(mc);
+        Voice.wanted = mc.options.soundDevice().get();
+        Shared.tick(mc);
         Video.tick(mc);
         Hud.tick(mc);
         warnAboutTool(mc);

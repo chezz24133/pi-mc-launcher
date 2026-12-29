@@ -21,18 +21,22 @@ from emotes_with_mods import add_mods  # noqa: E402
 CALL_BUTTON, ANSWER, HANG_UP, MICROPHONE = (912, 174), (844, 174), (884, 134), (640, 454)
 WEBCAM, GAME, WORLD, VIDEO = (514, 410), (636, 410), (758, 410), (880, 410)
 ADDRESS, PLAY, PUT_SCREEN = (586, 498), (894, 498), (638, 542)
-WEB = 18792
 two.OPTIONS = two.OPTIONS.replace("maxFps:20", "maxFps:60")  # or the pictures could not be smooth
 
 
-def make_video(folder: Path) -> None:
-    """Red, with a tone. It is longer than the test needs."""
-    subprocess.run(
-        "gst-launch-1.0 -q webmmux name=mux ! filesink location=red.webm "
-        "videotestsrc pattern=red num-buffers=1800 ! video/x-raw,width=640,height=360,framerate=30/1 ! vp8enc deadline=1 ! mux. "
-        "audiotestsrc num-buffers=2800 ! audio/x-raw,rate=48000 ! audioconvert ! vorbisenc ! mux.".split(),
-        cwd=folder, check=True,
-    )  # fmt: skip
+def move_the_sound(game: two.Game) -> None:
+    """Headphones connect, and are gone again. The sound of the video has to follow both times."""
+    begins = "Video: the sound begins"
+    subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=headphones"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["pactl", "set-default-sink", "headphones"], check=True)
+    two.wait("the sound moves to the headphones", lambda: game.count(begins) == 2, 15)
+    time.sleep(4)
+    subprocess.run(["pactl", "unload-module", "module-null-sink"], check=True)  # all of them, also the first speakers
+    time.sleep(2)
+    subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=speakers"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["pactl", "set-default-sink", "speakers"], check=True)
+    two.wait("the sound comes back after a time without speakers", lambda: game.count(begins) >= 3, 20)
+    subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=voice"], check=True, stdout=subprocess.DEVNULL)
 
 
 def enter_world(game: two.Game) -> None:
@@ -49,10 +53,7 @@ def play(mc: str, mods: list) -> None:
     session = f"http://127.0.0.1:{two.MOJANG}{two.fake_mojang.SESSION}hasJoined"
     server = [two.HERE.parent / "server/friends_server.py", "--port", two.SERVER, "--data", two.ROOT / "friends", "--session-url", session]
     processes.append(subprocess.Popen([sys.executable, *map(str, server)]))
-    web = two.ROOT / "web"
-    web.mkdir()
-    make_video(web)
-    processes.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "--bind", "127.0.0.1", "-d", str(web)], stderr=subprocess.DEVNULL))
+    two.serve_video()
     time.sleep(2)
     launchers = [two.Launcher("Ann"), two.Launcher("Bob")]
     two.wait("two players online", lambda: all(x.state for x in launchers), 20)
@@ -102,7 +103,7 @@ def play(mc: str, mods: list) -> None:
 
     ann.key("n")
     ann.click(*ADDRESS)
-    ann.tool("type", "--delay", "60", f"http://127.0.0.1:{WEB}/red.webm")
+    ann.tool("type", "--delay", "60", two.VIDEO)
     ann.shot("8-video-address")
     ann.key("Return")
     two.wait("Ann's screen plays the video", lambda: ann.count("First picture of the video: [ef][0-9a-f]0"), 30)
@@ -111,6 +112,7 @@ def play(mc: str, mods: list) -> None:
     two.wait("Bob sees Ann's video", lambda: bob.count(f"First picture of {ann_id}: [ef][0-9a-f]0") == 1, 30)
     two.wait("Bob hears Ann's video", lambda: bob.count(f"Video sound of {ann_id}") > 1, 30)
     bob.shot("8-sees-video")
+    move_the_sound(ann)
     ann.key("Escape")
     ann.shot("8-video-screen")
     ann.key("n")

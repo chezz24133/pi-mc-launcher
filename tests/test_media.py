@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import array
-import functools
-import http.server
+import hashlib
 import json
 import math
+import os
 import struct
 import subprocess
 import sys
@@ -16,9 +16,10 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from pi_mc_launcher import calls, media  # noqa: E402
+import range_server  # noqa: E402
+from pi_mc_launcher import calls, media, ytdlp  # noqa: E402
 from pi_mc_launcher.websocket import BINARY  # noqa: E402
 
 try:
@@ -62,20 +63,51 @@ class Addresses(unittest.TestCase):
             with self.assertRaises(media.MediaError, msg=bad):
                 media.check_address(bad)
 
-    def test_pages_need_yt_dlp(self) -> None:
-        with mock.patch.object(media.shutil, "which", return_value=None), self.assertRaisesRegex(media.MediaError, "yt-dlp"):
-            media.video_in_page("https://example.org/watch")
-        done = subprocess.CompletedProcess([], 0, "https://cdn.example.org/v.mp4\n", "")
-        with mock.patch.object(media.shutil, "which", return_value="/usr/bin/yt-dlp"), mock.patch.object(
-            media.subprocess, "run", return_value=done
-        ) as run:
-            self.assertEqual(media.video_in_page("https://example.org/--exec"), "https://cdn.example.org/v.mp4")
-        self.assertEqual(run.call_args[0][0][-2:], ["--", "https://example.org/--exec"])
+    def test_others_cant_reach_into_your_network(self) -> None:
+        for bad in ("http://127.0.0.1/", "http://localhost:8080/a", "https://192.168.1.1/", "http://[::1]/", "http://169.254.169.254/x", "http://10.0.0.7/"):
+            with self.assertRaises(media.MediaError, msg=bad):
+                media.check_public(bad)
+        media.check_public("https://1.1.1.1/video.mp4")
 
 
-class Quiet(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *args) -> None:
-        pass
+class YtDlp(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.mine = Path(folder.name) / "tools" / ytdlp.PROGRAM
+        patch = mock.patch.object(ytdlp, "default_data_dir", return_value=Path(folder.name))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def files(self, data: bytes, sum_of: bytes) -> object:
+        sums = f"{'0' * 64}  other\n{hashlib.sha256(sum_of).hexdigest()}  {ytdlp.PROGRAM}\n".encode()
+        return mock.patch.object(ytdlp, "_load", side_effect=lambda name, most: sums if "SUMS" in name else data)
+
+    def test_only_what_its_makers_published(self) -> None:
+        with self.files(b"evil", b"good"), mock.patch.object(ytdlp.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(ytdlp.NoVideo, "yt-dlp"):
+                ytdlp.command(lambda text: None)
+        self.assertFalse(self.mine.exists())
+        with self.files(b"good", b"good"):
+            self.assertIn(str(self.mine), ytdlp.command(lambda text: None))
+        self.assertEqual(self.mine.read_bytes(), b"good")
+        with mock.patch.object(ytdlp, "_load", side_effect=OSError) as load:
+            ytdlp.command(lambda text: None)
+            load.assert_not_called()  # it is new
+            os.utime(self.mine, (1, 1))
+            self.assertIn(str(self.mine), ytdlp.command(lambda text: None))  # old, but there is no internet
+            load.assert_called()
+
+    def test_find(self) -> None:
+        def answer(out: str, err: str = "") -> object:
+            return mock.patch.object(ytdlp.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, out, err))
+
+        with mock.patch.object(ytdlp, "command", return_value=["yt-dlp"]):
+            with answer("https://a/v\nhttps://a/s\n") as run:
+                self.assertEqual(ytdlp.find("https://example.org/--exec", lambda text: None), ["https://a/v", "https://a/s"])
+            self.assertEqual(run.call_args[0][0][-2:], ["--", "https://example.org/--exec"])
+            with answer("", "ERROR: [youtube] abc: Private video"), self.assertRaisesRegex(ytdlp.NoVideo, "Private video"):
+                ytdlp.find("https://example.org/", lambda text: None)
 
 
 @needs_gstreamer
@@ -84,19 +116,18 @@ class Playing(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
-        self.web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=folder.name))
-        self.web.handle_error = lambda *args: None  # the player stops reading when it knows enough
+        self.web = range_server.Server(0, folder.name)
         threading.Thread(target=self.web.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.web.server_close)
         self.addCleanup(self.web.shutdown)
 
-    def play(self, name: str) -> tuple:
-        """What the game would get: pictures, seconds of sound, and the last word."""
-        address = f"http://127.0.0.1:{self.web.server_port}/{name}\n"
+    def play(self, name: str, start: str = "-1") -> tuple:
+        """What the game would get: pictures, seconds of sound, the last word, and how far it was in the end."""
+        address = f"http://127.0.0.1:{self.web.server_port}/{name}\n{start}\n"
         run = subprocess.Popen([sys.executable, ROOT / "launcher.py", "--play"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         run.stdin.write(address.encode())
         run.stdin.flush()
-        pictures, sound, end = [], 0, None
+        pictures, sound, end, at = [], 0, None, (0, 0)
         while end is None:
             kind, size = struct.unpack(">BI", run.stdout.read(5))
             data = run.stdout.read(size)
@@ -104,25 +135,53 @@ class Playing(unittest.TestCase):
                 pictures.append(data)
             elif kind == media.SOUND:
                 sound += size
+            elif kind == media.TIME:
+                at = struct.unpack(">qq", data)
             elif kind == media.END:
                 end = data.decode()
         run.stdin.close()
         run.stdout.close()
         self.assertEqual(run.wait(10), 0)
-        return pictures, sound / 4 / 48000, end
+        return pictures, sound / 4 / 48000, end, at
 
-    def test_a_video_with_sound(self) -> None:
-        line = (
-            "webmmux name=mux ! filesink location={} "
-            "videotestsrc pattern=red num-buffers=60 ! video/x-raw,width=640,height=360,framerate=30/1 ! vp8enc deadline=1 ! mux. "
-            "audiotestsrc num-buffers=94 samplesperbuffer=1024 ! audio/x-raw,rate=48000 ! audioconvert ! vorbisenc ! mux."
-        ).format(json.dumps(str(self.folder / "video.webm")))
-        making = media.gst().parse_launch(line)
+    def make(self, name: str, video: str, audio: str) -> None:
+        line = f"webmmux name=mux ! filesink location={json.dumps(str(self.folder / name))} "
+        if video:
+            line += f"videotestsrc pattern=red num-buffers={video} ! video/x-raw,width=640,height=360,framerate=30/1 ! vp8enc deadline=1 ! mux. "
+        if audio:
+            line += f"audiotestsrc num-buffers={audio} samplesperbuffer=1024 ! audio/x-raw,rate=48000 ! audioconvert ! vorbisenc ! mux."
+        making = GST.parse_launch(line)
         making.set_state(GST.State.PLAYING)
         making.get_bus().timed_pop_filtered(30 * GST.SECOND, GST.MessageType.EOS | GST.MessageType.ERROR)
         making.set_state(GST.State.NULL)
+
+    def test_start_in_the_middle(self) -> None:
+        self.make("long.webm", "240", "375")  # 8 seconds
+        pictures, sound, end, at = self.play("long.webm", "5")
+        self.assertEqual(end, "")
+        self.assertAlmostEqual(at[1], 8000, delta=100)
+        self.assertGreater(at[0], 6000)
+        self.assertTrue(1 < sound < 3.3, sound)  # what is left, less the time to load
+        self.assertIn("private network", self.play("long.webm", "5 shared")[2])
+
+    def test_pictures_and_sound_from_two_addresses(self) -> None:
+        self.make("v.webm", "90", "")
+        self.make("a.webm", "", "141")
+        got = {media.PICTURE: 0, media.SOUND: 0}
+
+        def out(kind: int, data: bytes) -> None:
+            if kind in got:
+                got[kind] += len(data)
+
+        base = f"http://127.0.0.1:{self.web.server_port}/"
+        media.Player([base + "v.webm", base + "a.webm"], out).run()
+        self.assertGreater(got[media.PICTURE] / (media.WIDTH * media.HEIGHT * 4), 60)
+        self.assertAlmostEqual(got[media.SOUND] / 4 / 48000, 3, delta=0.3)
+
+    def test_a_video_with_sound(self) -> None:
+        self.make("video.webm", "60", "94")
         start = time.monotonic()
-        pictures, sound, end = self.play("video.webm")
+        pictures, sound, end, _at = self.play("video.webm")
         self.assertEqual(end, "")
         self.assertGreater(len(pictures), 40)
         self.assertGreater(time.monotonic() - start, 1.5)  # as fast as it should be watched
@@ -133,10 +192,7 @@ class Playing(unittest.TestCase):
         self.assertAlmostEqual(sound, 2, delta=0.3)
 
     def test_what_is_no_video(self) -> None:
-        (self.folder / "page.html").write_text("<html>hello</html>")
         (self.folder / "noise.mp4").write_bytes(b"nothing useful " * 100)
-        with mock.patch.dict("os.environ", {"PATH": ""}):
-            self.assertIn("web page", self.play("page.html")[2])
         self.assertIn("Can't play", self.play("noise.mp4")[2])
         self.assertIn("nothing at this address", self.play("missing.mp4")[2])
 

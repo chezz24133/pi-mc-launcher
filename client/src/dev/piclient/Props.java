@@ -12,11 +12,12 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** The camera and the screens you put into the world. Only you see them, and they are gone when you leave the world. */
+/** The camera and the screens in the world: yours, which are gone when you leave the world, and those of the players with you. */
 public final class Props {
     private static final double WIDE = 3.2;
     private static final double HIGH = 1.8;
     private static final double REACH = 12;
+    private static final double SEEN = 128; // blocks that a screen of someone else is drawn from
     private static final int MOST_SCREENS = 16;
     private static final int BRIGHT = 0xF000F0;
 
@@ -32,7 +33,7 @@ public final class Props {
 
     private Props() {}
 
-    private static String dimension(Minecraft mc) {
+    static String dimension(Minecraft mc) {
         return mc.level.dimension().toString();
     }
 
@@ -48,7 +49,7 @@ public final class Props {
         Vec3 eye = Compat.camera(mc).position();
         for (int i = 0; i < SCREENS.size(); i++) {
             Prop p = SCREENS.get(i);
-            if (p.dimension.equals(dimension(mc)) && (Call.slotForScreen(i) == Video.SLOT || !Video.visible())) {
+            if (p.dimension.equals(dimension(mc)) && (Call.contentForScreen(i).equals("video") || !Video.visible())) {
                 closest = Math.min(closest, eye.distanceTo(p.at));
             }
         }
@@ -73,6 +74,14 @@ public final class Props {
 
     static int screens() {
         return SCREENS.size();
+    }
+
+    static Prop screen(int number) {
+        return SCREENS.get(number);
+    }
+
+    static Prop camera() {
+        return camera;
     }
 
     /** The camera, if it is in the dimension you are in. */
@@ -120,17 +129,35 @@ public final class Props {
         for (int i = 0; i < SCREENS.size(); i++) {
             Prop p = SCREENS.get(i);
             if (p.dimension.equals(here)) {
-                int slot = Call.slotForScreen(i);
-                panel(stack, out, p, eye, -1, 0.06, -0.02, 0xFF18181C);
-                panel(stack, out, p, eye, slot, 0, 0, slot < 0 ? 0xFF303038 : 0xFFFFFFFF);
+                screen(stack, out, p, eye, Call.slotFor(Call.contentForScreen(i), ""));
+            }
+        }
+        for (Shared.Player other : Shared.players()) {
+            for (Shared.Thing thing : other.screens) {
+                Prop p = thing.prop();
+                if (p.dimension.equals(here) && eye.distanceTo(p.at) < SEEN) {
+                    screen(stack, out, p, eye, Call.slotFor(thing.shows, other.from));
+                }
+            }
+            if (other.camera != null && other.camera.dimension.equals(here) && eye.distanceTo(other.camera.prop().at) < SEEN) {
+                camera(stack, out, other.camera.prop(), eye, other.camera.live);
             }
         }
         if (camera(mc) != null && !Film.filming() && eye.distanceTo(camera.at) > 0.9) { // or it would block your view
-            box(stack, out, camera, eye, 0.22, 0.16, -0.5, -0.08, 0xFF26262B);
-            box(stack, out, camera, eye, 0.09, 0.09, -0.08, 0, 0xFF6FA8DC);
-            if (Call.active() && Call.show == Call.Show.WORLD) {
-                box(stack, out, camera.above(0.2), eye, 0.03, 0.03, -0.14, -0.08, 0xFFFF3030);
-            }
+            camera(stack, out, camera, eye, Call.active() && Call.show == Call.Show.WORLD);
+        }
+    }
+
+    private static void screen(PoseStack stack, SubmitNodeCollector out, Prop p, Vec3 eye, int slot) {
+        panel(stack, out, p, eye, -1, 0.06, -0.02, 0xFF18181C);
+        panel(stack, out, p, eye, slot, 0, 0, slot < 0 ? 0xFF303038 : 0xFFFFFFFF);
+    }
+
+    private static void camera(PoseStack stack, SubmitNodeCollector out, Prop p, Vec3 eye, boolean live) {
+        box(stack, out, p, eye, 0.22, 0.16, -0.5, -0.08, 0xFF26262B);
+        box(stack, out, p, eye, 0.09, 0.09, -0.08, 0, 0xFF6FA8DC);
+        if (live) {
+            box(stack, out, p.above(0.2), eye, 0.03, 0.03, -0.14, -0.08, 0xFFFF3030);
         }
     }
 

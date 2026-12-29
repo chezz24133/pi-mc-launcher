@@ -30,7 +30,8 @@ from pi_mc_launcher.loaders import install_loader_version  # noqa: E402
 from pi_mc_launcher.mojang import install_and_prepare  # noqa: E402
 from pi_mc_launcher.runner import start_game  # noqa: E402
 
-MOJANG, SERVER = 18791, 18790
+MOJANG, SERVER, WEB = 18791, 18790, 18792
+VIDEO = f"http://127.0.0.1:{WEB}/red.webm"
 URL = f"ws://127.0.0.1:{SERVER}"
 OPTIONS = (
     "onboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\ntutorialStep:none\nrenderDistance:2\nsimulationDistance:5\n"
@@ -40,6 +41,19 @@ friends.prove_login = functools.partial(friends.prove_login, url=f"http://127.0.
 LOADED = r"Sound engine started|Created: .*blocks\.png-atlas"  # there may be no sound device
 BROKEN = r"BackendCreationException: Failed.*|---- Minecraft Crash Report ----"
 processes: List[subprocess.Popen] = []
+
+
+def serve_video() -> None:
+    """Red, with a tone, 100 seconds."""
+    web = ROOT / "web"
+    web.mkdir()
+    subprocess.run(
+        "gst-launch-1.0 -q webmmux name=mux ! filesink location=red.webm "
+        "videotestsrc pattern=red num-buffers=3000 ! video/x-raw,width=640,height=360,framerate=30/1 ! vp8enc deadline=1 keyframe-max-dist=60 ! mux. "
+        "audiotestsrc num-buffers=4690 ! audio/x-raw,rate=48000 ! audioconvert ! vorbisenc ! mux.".split(),
+        cwd=web, check=True,
+    )  # fmt: skip
+    processes.append(subprocess.Popen([sys.executable, HERE / "range_server.py", str(WEB), str(web)]))
 
 
 def player_id(name: str) -> str:
@@ -83,7 +97,7 @@ class Game:
         folder = PATHS.game_dir(profile)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "options.txt").write_text(OPTIONS)
-        profile.env_vars = f"DISPLAY={self.display} SDL_VIDEODRIVER=x11 SDL_VIDEO_FORCE_EGL=1 LP_NUM_THREADS=2"
+        profile.env_vars = f"DISPLAY={self.display} SDL_VIDEODRIVER=x11 SDL_VIDEO_FORCE_EGL=1 LP_NUM_THREADS=2 PIMC_TEST_LOCAL=1"
         cfg = LauncherConfig(friends=True, friends_server=URL)
         flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true"]
         self.log = folder / "output.log"
@@ -123,11 +137,44 @@ class Game:
         subprocess.run(["import", "-window", "root", str(SHOTS / f"{name}.png")], env={**os.environ, "DISPLAY": self.display}, check=False)
 
 
+def share_screens(host: Game, guest: Game) -> None:
+    ann_id = player_id("Ann")
+    host.key("n")
+    host.click(586, 498)
+    host.tool("type", "--delay", "60", VIDEO)
+    host.key("Return")
+    host.key("Escape")
+    wait("Ann's screen plays the video", lambda: host.count("First picture of the video: [ef][0-9a-f]0"), 30)
+    wait("Bob's game knows her screen and video", lambda: guest.count(f"Screens of {ann_id}: 1, camera false, video \\d+"), 10)
+    wait("Bob's game plays it too", lambda: guest.count("First picture of the video: [ef][0-9a-f]0"), 30)
+    host.shot("e-screen")
+    guest.shot("e-screen-of-ann")
+    behind = r"Video: (-?\d+) ms behind"
+    wait("both compared their videos", lambda: guest.count(behind) >= 4, 60)
+    off = [int(n) for n in re.findall(behind, guest.text())]
+    print("Bob's video was behind by", off, "ms")
+    assert abs(off[-1]) < 1500, "Bob's video is not in step"
+    for game in (host, guest):
+        print(game.name, re.findall(r"Video: .*sound.*", game.text())[-6:])
+        assert game.count("Video: 5 seconds of sound") > 1, f"{game.name}'s video has no sound"
+    host.key("n")
+    host.click(434, 542, 3)  # Put camera
+    wait("Bob's game knows her camera", lambda: guest.count(f"Screens of {ann_id}: 1, camera true"), 10)
+    host.key("n")
+    host.click(894, 498)  # Stop
+    wait("it stops for Bob too", lambda: guest.count(f"Screens of {ann_id}: 1, camera true, video none"), 10)
+    guest.shot("e-stopped")
+    host.click(842, 542)  # Remove both
+    wait("the screen is gone for Bob too", lambda: guest.count(f"Screens of {ann_id}: 0, camera false"), 10)
+    host.key("Escape")
+
+
 def play(mc: str) -> None:
     processes.append(subprocess.Popen([sys.executable, HERE / "fake_mojang.py", str(MOJANG)], stdout=subprocess.DEVNULL))
     session = f"http://127.0.0.1:{MOJANG}{fake_mojang.SESSION}hasJoined"
     server = [HERE.parent / "server/friends_server.py", "--port", SERVER, "--data", ROOT / "friends", "--session-url", session]
     processes.append(subprocess.Popen([sys.executable, *map(str, server)]))
+    serve_video()
     time.sleep(2)
     ann, bob, cat = Launcher("Ann"), Launcher("Bob"), Launcher("Cat")
     wait("three players online", lambda: ann.state and bob.state and cat.state, 20)
@@ -190,6 +237,7 @@ def play(mc: str) -> None:
     host.tool("keyup", "Tab")
     host.tool("keydown", "w", "sleep", "0.4", "keyup", "w")
     wait("walking stops the emote", lambda: guest.count(ann_dances + "stop"), 10)
+    share_screens(host, guest)
     host.key("Escape")
     host.click(236, 692)
 

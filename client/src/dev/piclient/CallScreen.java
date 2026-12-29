@@ -1,6 +1,7 @@
 package dev.piclient;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.input.CharacterEvent;
@@ -103,7 +104,7 @@ public final class CallScreen extends BaseScreen {
                     case WEBCAM -> Webcam.POSSIBLE ? "The others see you through your webcam" : "Webcams need Minecraft 26.3 or newer";
                     case GAME -> "The others see your game, without your chat and menus";
                     case WORLD -> "The others see what the camera below films";
-                    case VIDEO -> Video.on() ? "The others see and hear the video below" : "Play a video below first";
+                    case VIDEO -> Video.on() && Video.owner().isEmpty() ? "The others see and hear the video below" : "Play a video below first";
                 };
                 list.add(new Button(x + i++ * (fifth + GAP), y, fifth, ROW, s.title, Call.show == s, about, () -> choose(s)));
             }
@@ -111,8 +112,9 @@ public final class CallScreen extends BaseScreen {
                     () -> Call.mic(!Call.mic)));
         }
         if (minecraft.player != null) {
-            list.add(new Button(x + w - 50, y + 44, 50, ROW, Video.on() ? "Stop" : "Play", Video.on(),
-                    "A video, live stream or radio from the web, on your screens", this::playOrStop));
+            list.add(new Button(x + w - 50, y + 44, 50, ROW, Video.on() ? "Stop" : offered() != null ? "Watch" : "Play", Video.on(),
+                    offered() != null ? "The video that " + Shared.name(offered().from) + " shows, from " + site(offered().video.url)
+                            : "YouTube, a video, live stream or radio, on your screens", this::playOrStop));
             int third = (w - 2 * GAP) / 3;
             list.add(new Button(x, y + 66, third, ROW, Props.camera(minecraft) == null ? "Put camera" : "Move camera", false,
                     "Here, and it films what you see right now", () -> {
@@ -124,7 +126,9 @@ public final class CallScreen extends BaseScreen {
                 onClose();
             }));
             list.add(new Button(x + 2 * (third + GAP), y + 66, third, ROW, "Remove both", false, "Takes away the camera and all " + Props.screens() + " screens", () -> {
-                Video.stop();
+                if (Video.owner().isEmpty()) {
+                    Video.stop();
+                }
                 if (Call.show == Call.Show.WORLD) {
                     Call.show(Call.Show.NOTHING);
                 }
@@ -141,7 +145,7 @@ public final class CallScreen extends BaseScreen {
         if (s == Call.Show.WORLD && minecraft.player != null && Props.camera(minecraft) == null) {
             Props.putCamera(minecraft);
         }
-        if (s == Call.Show.VIDEO && !Video.on()) {
+        if (s == Call.Show.VIDEO && !(Video.on() && Video.owner().isEmpty())) {
             return;
         }
         Call.show(s);
@@ -149,16 +153,35 @@ public final class CallScreen extends BaseScreen {
 
     private void playOrStop() {
         if (Video.on()) {
+            if (!Video.owner().isEmpty()) {
+                Shared.leave(Video.owner(), Video.number());
+            }
             Video.stop();
         } else if (!Video.possible()) {
             PiClient.flash("Start the game with PiMC Launcher 1.13 or newer to play videos", 5);
             Video.status = "Needs PiMC Launcher 1.13 or newer";
+        } else if (offered() != null) {
+            Shared.accept(offered());
         } else if (!address.isBlank()) {
             Video.start(address);
             setTyping(false);
             if (Props.screens() == 0) {
                 Props.putScreen(minecraft);
             }
+        }
+    }
+
+    /** What someone else shows here, while you don't want to play something yourself. */
+    private Shared.Player offered() {
+        return address.isBlank() ? Shared.offer(minecraft) : null;
+    }
+
+    private static String site(String address) {
+        try {
+            String host = URI.create(address).getHost();
+            return host == null ? "the web" : host;
+        } catch (IllegalArgumentException e) {
+            return "the web";
         }
     }
 
@@ -186,7 +209,7 @@ public final class CallScreen extends BaseScreen {
         while (font.width(shown) > boxW() - 10) {
             shown = shown.substring(shown.offsetByCodePoints(0, 1)); // the end is what you are typing
         }
-        g.text(font, blank ? "Paste a video or stream address" : shown, x + 5, boxY() + 5, blank ? theme.quietText() : theme.text(), false);
+        g.text(font, blank ? "Paste a YouTube, video or stream address" : shown, x + 5, boxY() + 5, blank ? theme.quietText() : theme.text(), false);
     }
 
     private List<Button> buttons() {
@@ -270,7 +293,9 @@ public final class CallScreen extends BaseScreen {
         int key = event.key();
         if (typing && key != InputConstants.KEY_ESCAPE) {
             if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
-                Video.stop();
+                if (Video.on()) {
+                    playOrStop();
+                }
                 playOrStop();
             } else if (key == InputConstants.KEY_BACKSPACE && !address.isEmpty()) {
                 address = event.hasControlDown() ? "" : address.substring(0, address.offsetByCodePoints(address.length(), -1));

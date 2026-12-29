@@ -1,30 +1,32 @@
 """Sound and pictures through GStreamer: the player behind the screens in the game, and what a call needs.
 
-`launcher.py --play` is started by Pi Client. It reads an address from its input and writes the decoded pictures and
-sound to its output, in packets: one byte for the kind, four for the length, then the data.
+`launcher.py --play` is started by Pi Client. Its input is an address, then a line with the second to start at and maybe the
+word "shared", then lines like "seek 12.5". It writes the decoded pictures and sound to its output, in packets: one byte for
+the kind, four for the length, then the data.
 """
 
 from __future__ import annotations
 
+import collections
 import http.client
+import ipaddress
 import os
 import re
-import shutil
+import socket
 import struct
-import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, Deque, List, Optional, Tuple
 
-from . import USER_AGENT
-from .bundle import child_env
-from .system import NO_WINDOW
+from . import USER_AGENT, ytdlp
 
-PICTURE, SOUND, NOTE, END = 1, 2, 3, 4
+PICTURE, SOUND, NOTE, END, TIME = 1, 2, 3, 4, 5
+AHEAD = 0.6  # seconds that sound is ahead of the pictures. The game keeps that much in reserve, see Voice.java
 WIDTH, HEIGHT = 640, 360  # has to match Video.java
 CALL_WIDTH, CALL_HEIGHT = 320, 180
 SCHEMES = ("http", "https", "rtsp")
@@ -102,13 +104,32 @@ def check_address(text: str) -> str:
     return text
 
 
-def is_page(address: str) -> bool:
+def check_public(address: str) -> None:
+    """An address from another player must not reach into the network at home."""
+    if os.environ.get("PIMC_TEST_LOCAL"):
+        return
+    parts = urllib.parse.urlsplit(address)
+    try:
+        found = socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError, ValueError):
+        raise MediaError("There is no such web address") from None
+    if not all(ipaddress.ip_address(f[4][0].split("%")[0]).is_global for f in found):
+        raise MediaError("That address is inside a private network, so it is not opened for others")
+
+
+class _Careful(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        check_public(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def is_page(address: str, shared: bool = False) -> bool:
     """Whether this is a web page and not a video itself."""
     if not address.lower().startswith("http"):
         return False
+    opener = urllib.request.build_opener(*([_Careful] if shared else []))
     try:
-        request = urllib.request.Request(address, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(request, timeout=15) as answer:
+        with opener.open(urllib.request.Request(address, headers={"User-Agent": USER_AGENT}), timeout=15) as answer:
             return answer.headers.get_content_type() in ("text/html", "application/xhtml+xml")
     except urllib.error.HTTPError as exc:
         if exc.code in (404, 410):
@@ -118,56 +139,64 @@ def is_page(address: str) -> bool:
         return False  # old radio stations answer in their own way; the player finds out
 
 
-def video_in_page(address: str) -> str:
-    """Pages like YouTube don't say where their video is. yt-dlp knows, if the player installed it."""
-    program = shutil.which("yt-dlp")
-    if program is None:
-        raise MediaError("That is a web page, not a video. With yt-dlp installed, many video sites work")
-    wanted = "best[height<=480][acodec!=none][vcodec!=none]/best[acodec!=none][vcodec!=none]/best"
-    command = [program, "--ignore-config", "--no-playlist", "--no-warnings", "-f", wanted, "-g", "--", address]
-    try:
-        done = subprocess.run(
-            command, capture_output=True, text=True, timeout=60, env=child_env(), stdin=subprocess.DEVNULL, **NO_WINDOW
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        raise MediaError("yt-dlp did not answer") from None
-    lines = [line for line in done.stdout.splitlines() if line.startswith("http")]
-    if not lines:
-        reason = next((line for line in reversed(done.stderr.splitlines()) if "ERROR" in line), "")
-        raise MediaError(("No video found in that page. " + re.sub(r"^ERROR:\s*(\[[^]]*\]\s*)?", "", reason)).strip()[:200])
-    return lines[0]
-
-
 class Player:
-    """Plays one address and hands out pictures (RGBA) and sound (48 kHz stereo, 16 bit)."""
+    """Plays one address and hands out pictures (RGBA), sound (48 kHz stereo, 16 bit) and how far it is."""
 
-    def __init__(self, address: str, out: Callable[[int, bytes], None]) -> None:
+    def __init__(self, addresses: List[str], out: Callable[[int, bytes], None], start: Callable[[], float] = lambda: 0.0) -> None:
+        """addresses: one, or one for pictures and one for sound. start: asked for the second to begin at once that is possible."""
         self.gst = Gst = gst()
-        self.out = out
+        self.out, self.start = out, start
         self.pictures = 0
         self.over = threading.Event()
-        self.play = Gst.ElementFactory.make("playbin")
-        if self.play is None:
-            raise MediaError(f"GStreamer has no player. Install it with: {INSTALL}")
-        # Pictures wait as long as the game holds back sound to have some in reserve
-        video = Gst.parse_bin_from_description(
+        self.wishes: Deque[float] = collections.deque(maxlen=1)  # seconds to jump to
+        video = self._part(
             "videorate drop-only=true max-rate=30 ! videoconvert ! videoscale add-borders=true ! "
             f"video/x-raw,format=RGBA,width={WIDTH},height={HEIGHT},pixel-aspect-ratio=1/1 ! "
-            "appsink name=sink emit-signals=true max-buffers=2 drop=true ts-offset=100000000",
-            True,
+            f"appsink name=sink emit-signals=true max-buffers=2 drop=true ts-offset={int((AHEAD + 0.05) * Gst.SECOND)}",
+            PICTURE,
         )
-        audio = Gst.parse_bin_from_description(
+        audio = self._part(
             "audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved ! "
-            "appsink name=sink emit-signals=true max-buffers=50 drop=true",
-            True,
+            "appsink name=sink emit-signals=true max-buffers=50",
+            SOUND,
         )
-        for kind, part in ((PICTURE, video), (SOUND, audio)):
-            part.get_by_name("sink").connect("new-sample", self._sample, kind)
-        self.play.set_property("video-sink", video)
-        self.play.set_property("audio-sink", audio)
-        self.play.set_property("flags", 0x1 | 0x2 | 0x200)  # video, sound, and deinterlacing; no subtitles
-        self.play.set_property("uri", address)
-        self.play.connect("deep-element-added", self._added)
+        if len(addresses) == 1:
+            self.play = self._make("playbin")
+            self.play.set_property("video-sink", video)
+            self.play.set_property("audio-sink", audio)
+            self.play.set_property("flags", 0x1 | 0x2 | 0x200)  # video, sound, and deinterlacing; no subtitles
+            self.play.set_property("uri", addresses[0])
+            self.play.connect("deep-element-added", self._added)
+        else:
+            self.play = Gst.Pipeline.new(None)
+            self.play.connect("deep-element-added", self._added)
+            for address, part, kind in zip(addresses, (video, audio), ("video/", "audio/")):
+                source, wait = self._make("uridecodebin"), self._make("queue")
+                wait.set_property("max-size-time", 3 * Gst.SECOND)
+                wait.set_property("max-size-bytes", 64 << 20)
+                wait.set_property("max-size-buffers", 0)
+                source.set_property("uri", address)
+                for element in (source, wait, part):
+                    self.play.add(element)
+                wait.link(part)
+                source.connect("pad-added", self._linked, wait.get_static_pad("sink"), kind)
+
+    def _make(self, name: str) -> Any:
+        element = self.gst.ElementFactory.make(name)
+        if element is None:
+            raise MediaError(f"GStreamer has no {name}. Install it with: {INSTALL}")
+        return element
+
+    def _part(self, description: str, kind: int) -> Any:
+        part = self.gst.parse_bin_from_description(description, True)
+        part.get_by_name("sink").connect("new-sample", self._sample, kind)
+        return part
+
+    @staticmethod
+    def _linked(_source: Any, pad: Any, to: Any, kind: str) -> None:
+        caps = pad.get_current_caps() or pad.query_caps(None)
+        if not to.is_linked() and caps.to_string().startswith(kind):
+            pad.link(to)
 
     def _added(self, _play: Any, _part: Any, element: Any) -> None:
         if element.find_property("user-agent"):
@@ -184,21 +213,67 @@ class Player:
             self.out(kind, bytes_of(sample.get_buffer()))
         return self.gst.FlowReturn.OK
 
+    def seek(self, second: float) -> None:
+        self.wishes.append(second)
+
+    def _length(self) -> float:
+        """In seconds, or 0 for what has no beginning and end: live streams and radio."""
+        Gst = self.gst
+        question = Gst.Query.new_seeking(Gst.Format.TIME)
+        if not self.play.query(question) or not question.parse_seeking()[1]:
+            return 0
+        known, length = self.play.query_duration(Gst.Format.TIME)
+        return length / Gst.SECOND if known and length > 0 else 0
+
+    def _jump(self, second: float) -> None:
+        Gst = self.gst
+        length = self._length()
+        if length:
+            self.play.seek_simple(
+                Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE, int(max(0, min(second, length - 0.5)) * Gst.SECOND)
+            )
+
+    def _tell_time(self) -> None:
+        length = self._length()
+        known, at = self.play.query_position(self.gst.Format.TIME)
+        if known:
+            self.out(TIME, struct.pack(">qq", at // self.gst.MSECOND, int(length * 1000)))
+
     def run(self) -> None:
         """Until the end of the video, or stop()."""
         Gst = self.gst
         bus = self.play.get_bus()
-        kinds = Gst.MessageType.ERROR | Gst.MessageType.EOS | Gst.MessageType.ELEMENT | Gst.MessageType.BUFFERING
+        kinds = Gst.MessageType.ERROR | Gst.MessageType.EOS | Gst.MessageType.ELEMENT | Gst.MessageType.BUFFERING | Gst.MessageType.ASYNC_DONE
         missing = ""
-        live = self.play.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.NO_PREROLL
+        full = True  # enough is loaded
+        begun = live = self.play.set_state(Gst.State.PAUSED) == Gst.StateChangeReturn.NO_PREROLL
+        if live:
+            self.play.set_state(Gst.State.PLAYING)
+        told = 0.0
         try:
             while not self.over.is_set():
-                message = bus.timed_pop_filtered(200 * Gst.MSECOND, kinds)
+                message = bus.timed_pop_filtered(100 * Gst.MSECOND, kinds)
+                if begun and self.wishes:
+                    self._jump(self.wishes.pop())
+                if begun and full and time.monotonic() - told > 0.5:
+                    told = time.monotonic()
+                    self._tell_time()
                 if message is None:
                     continue
-                if message.type == Gst.MessageType.BUFFERING and not live:
+                if message.type == Gst.MessageType.ASYNC_DONE:
+                    if not begun:
+                        begun = True
+                        second = self.start()
+                        if second > 0.5:
+                            self._jump(second)
+                        if full:
+                            self.play.set_state(Gst.State.PLAYING)
+                elif message.type == Gst.MessageType.BUFFERING and not live:
                     ready = message.parse_buffering() >= 100
-                    self.play.set_state(Gst.State.PLAYING if ready else Gst.State.PAUSED)
+                    if ready != full:
+                        full = ready
+                        if begun:
+                            self.play.set_state(Gst.State.PLAYING if full else Gst.State.PAUSED)
                 elif message.type == Gst.MessageType.ELEMENT:
                     about = message.get_structure()
                     if about is not None and about.get_name() == "missing-plugin":
@@ -218,40 +293,110 @@ class Player:
         self.over.set()
 
 
+class Outbox:
+    """Writes to the game in a thread of its own. Sound goes first, and a picture that comes too late is left out."""
+
+    MOST = 400  # pieces of sound, if the game doesn't read at all
+
+    def __init__(self, pipe: Any, lost: Callable[[], None]) -> None:
+        self.pipe, self.lost = pipe, lost
+        self.first: Deque[Tuple[int, bytes]] = collections.deque(maxlen=self.MOST)
+        self.picture: Optional[bytes] = None
+        self.closing = False
+        self.news = threading.Condition()
+        self.thread = threading.Thread(target=self._write, daemon=True)
+        self.thread.start()
+
+    def put(self, kind: int, data: bytes) -> None:
+        with self.news:
+            if kind == PICTURE:
+                self.picture = data
+            else:
+                self.first.append((kind, data))
+            self.news.notify()
+
+    def _write(self) -> None:
+        try:
+            while True:
+                with self.news:
+                    while not self.first and self.picture is None:
+                        if self.closing:
+                            return
+                        self.news.wait()
+                    if self.first:
+                        kind, data = self.first.popleft()
+                    else:
+                        kind, data, self.picture = PICTURE, self.picture or b"", None
+                self.pipe.write(struct.pack(">BI", kind, len(data)))
+                self.pipe.write(data)
+                self.pipe.flush()
+        except (OSError, ValueError):
+            self.lost()
+
+    def close(self) -> None:
+        with self.news:
+            self.closing = True
+            self.news.notify()
+        self.thread.join(5)
+
+
 def play_for_game() -> int:
     """The other side is Video.java. It closes our input when nobody watches any more."""
     if sys.stdin is None or sys.stdout is None:
         return 1
-    pipe, lock = sys.stdout.buffer, threading.Lock()
     player: List[Player] = []
+    out = Outbox(sys.stdout.buffer, lambda: [p.stop() for p in player] and None)
 
-    def out(kind: int, data: bytes) -> None:
-        with lock:
-            try:
-                pipe.write(struct.pack(">BI", kind, len(data)) + data)
-                pipe.flush()
-            except (OSError, ValueError):
-                for p in player:
-                    p.stop()
+    def note(text: str) -> None:
+        out.put(NOTE, text.encode())
 
+    lines = _lines()
     try:
-        address = check_address(sys.stdin.buffer.readline(8192).decode(errors="replace"))
+        asked = time.monotonic()
+        address = check_address(next(lines, ""))
+        second, _, shared = next(lines, "0").partition(" ")
+        if shared:
+            check_public(address)
         gst()
-        if is_page(address):
-            address = video_in_page(address)
-        player.append(Player(address, out))
+        addresses = ytdlp.find(address, note) if is_page(address, bool(shared)) else [address]
+        begin = _number(second)
+        # Loading takes time, and the others watch on meanwhile
+        player.append(Player(addresses, out.put, lambda: begin + time.monotonic() - asked if begin >= 0 else 0.0))
 
-        def wait_for_game() -> None:
-            while os.read(0, 4096):  # not through sys.stdin, which Python can't close while this waits
-                pass
+        def listen() -> None:
+            for line in lines:
+                word, _, value = line.partition(" ")
+                if word == "seek":
+                    player[0].seek(max(0.0, _number(value)))
             player[0].stop()
 
-        threading.Thread(target=wait_for_game, daemon=True).start()
+        threading.Thread(target=listen, daemon=True).start()
         player[0].run()
-        out(END, b"")
-    except MediaError as exc:
-        out(END, str(exc).encode())
+        out.put(END, b"")
+    except (MediaError, ytdlp.NoVideo) as exc:
+        out.put(END, str(exc).encode())
+    out.close()
     return 0
+
+
+def _number(text: str) -> float:
+    """Below 0: from the beginning, whenever that is."""
+    try:
+        return min(float(text), 1e6)
+    except ValueError:
+        return -1
+
+
+def _lines() -> Any:
+    """What the game says, until it closes our input. Not through sys.stdin, which Python can't close while a thread waits."""
+    rest = b""
+    while True:
+        data = os.read(0, 4096)
+        if not data:
+            return
+        *whole, rest = (rest + data).split(b"\n")
+        for line in whole:
+            yield line.decode(errors="replace")
 
 
 def player_flags(command: List[str]) -> List[str]:

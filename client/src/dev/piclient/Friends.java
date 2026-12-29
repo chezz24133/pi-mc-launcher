@@ -1,6 +1,7 @@
 package dev.piclient;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.annotations.SerializedName;
@@ -167,6 +168,7 @@ public final class Friends {
                 state = new State();
                 told = "";
                 Emotes.forget();
+                Shared.forget();
                 Call.over();
                 Tunnel.refused();
             });
@@ -216,7 +218,12 @@ public final class Friends {
                     Tunnel.refused();
                     notice(text(message, "text"));
                 }
-                case "here" -> Emotes.here(message.getAsJsonArray("ids").asList().stream().map(id -> uuid(id.getAsString())).collect(Collectors.toSet()));
+                case "here" -> {
+                    Set<String> ids = message.getAsJsonArray("ids").asList().stream().map(JsonElement::getAsString).collect(Collectors.toSet());
+                    Emotes.here(ids.stream().map(Friends::uuid).collect(Collectors.toSet()));
+                    Shared.here(ids);
+                }
+                case "props" -> Shared.got(GSON.fromJson(message, Shared.Player.class));
                 case "emote" -> Emotes.shown(uuid(text(message, "from")), text(message, "id"), message.get("age").getAsLong());
                 case "ring" -> Call.ring(mc, text(message, "from"), text(message, "name"));
                 case "ringless" -> Call.ringless(text(message, "from"));

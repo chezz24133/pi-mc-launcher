@@ -321,6 +321,9 @@ public final class Call {
                             }
                         });
                     } else if (data[ID] == VIDEO_SOUND) {
+                        if (Video.owner().equals(from)) {
+                            continue; // you already hear it from the screen next to you
+                        }
                         line.voice.hear(from + " video", Arrays.copyOfRange(data, ID + 1, data.length), VIDEO_RATE);
                         if (TEST) {
                             later(line, () -> {
@@ -505,13 +508,24 @@ public final class Call {
         return last != null && System.nanoTime() - last < 300_000_000L;
     }
 
-    /** What the screen with this number shows: your video, then the others in turn, or your own picture if there is neither. */
-    static int slotForScreen(int number) {
-        List<Integer> others = new ArrayList<>(people.members.stream().filter(m -> !m.id.equals(Friends.me)).map(m -> slot(m.id)).filter(s -> s >= 0).toList());
-        if (Video.visible()) {
-            others.addFirst(Video.SLOT);
+    /**
+     * What your screen with this number shows: your video, then the others in turn, or your own picture if there is neither.
+     * That is "video", the id of a player, or empty.
+     */
+    static String contentForScreen(int number) {
+        List<String> others = new ArrayList<>(people.members.stream().map(m -> m.id).filter(id -> !id.equals(Friends.me) && slot(id) >= 0).toList());
+        if (Video.visible() && Video.owner().isEmpty()) {
+            others.addFirst("video");
         }
-        return others.isEmpty() ? slot(Friends.me) : others.get(number % others.size());
+        return !others.isEmpty() ? others.get(number % others.size()) : slot(Friends.me) >= 0 ? Friends.me : "";
+    }
+
+    /** The texture for a screen of yours (owner is empty) or of another player. Pictures of a call are only for those in it. */
+    static int slotFor(String content, String owner) {
+        if (content.equals("video")) {
+            return Video.visible() && Video.owner().equals(owner) ? Video.SLOT : -1;
+        }
+        return content.isEmpty() ? -1 : slot(content);
     }
 
     static void tick(Minecraft mc) {

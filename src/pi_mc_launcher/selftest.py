@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import ssl
+import subprocess
 import sys
 import tempfile
 import time
@@ -37,13 +38,22 @@ def run() -> int:
         unavailable_reason("fabric", mc) for mc in ("1.21.11", "26.4")
     ):
         failures.append("the Pi Client mod is missing from this package")
-    from . import media
+    from . import media, ytdlp
 
     try:
         silent = media.check()
     except media.MediaError as exc:
         silent = [str(exc)]
     print("Sound and video:", "; ".join(silent) or "fine")
+    if os.environ.get("PIMC_BUNDLE"):
+        try:
+            finder = ytdlp.command(print)
+            version = subprocess.run([*finder, "--version"], capture_output=True, text=True, timeout=120)
+            print("yt-dlp:", (version.stdout or version.stderr).strip()[-300:])
+            if version.returncode:
+                failures.append("yt-dlp doesn't run")
+        except (ytdlp.NoVideo, OSError, subprocess.TimeoutExpired) as exc:
+            failures.append(f"yt-dlp: {exc}")
     if os.environ.get("PIMC_BUNDLE"):  # elsewhere these are packages of the system, which the player may leave out
         failures += silent
     pages: list[str] = []

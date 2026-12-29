@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import re
 import secrets
 import signal
@@ -33,6 +34,8 @@ import websocket as ws  # noqa: E402  (next to this file when installed)
 SESSION_URL = "https://sessionserver.mojang.com/session/minecraft/hasJoined"
 NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
 PLAYER_ID = re.compile(r"[0-9a-f]{32}")
+DIMENSION = re.compile(r"[\w:./ \[\]-]{1,120}")
+WEB_ADDRESS = re.compile(r"(?:https?|rtsp)://[^\s\x00-\x1f]{1,2000}", re.I)
 EMOTE = re.compile(r"[a-z_]{1,24}")
 UNSEEN = re.compile(r"[\x00-\x1f\x7f-\x9f\u00a7\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 
@@ -51,6 +54,7 @@ KEEP_WAITING = 14 * 24 * 3600
 LONGEST_TEXT = 256
 MOST_PUBLIC = 50  # worlds in the list
 MOST_NEAR = 200  # players on the same Minecraft server
+MOST_SCREENS = 16  # of one player in a world
 MOST_VISITORS = 30  # tunnels into one world, a few for each player
 TICKET_SECONDS = 25
 TUNNEL_FRAME = 1 << 17
@@ -193,6 +197,8 @@ class Connection:
         self.orders = Bucket(30, 5)
         self.talk = Bucket(6, 1)
         self.dances = Bucket(6, 1)
+        self.moves = Bucket(10, 1)
+        self.props: Optional[tuple] = None  # screens, camera and video in the world, and since when
         self.near: Set[str] = set()  # who this game says is on the same Minecraft server
         self.here: Set[str] = set()  # those of them who say the same, as last told
         self.emote: Optional[tuple] = None  # which one, and since when
@@ -828,8 +834,11 @@ class FriendsServer:
                     continue
                 new, c.here = here - c.here, here
                 c.send("here", ids=sorted(here))
-                for other in (o for i in new for o in self._games(i) if o.emote):
-                    self._show_emote(other, c)
+                for other in (o for i in new for o in self._games(i)):
+                    if other.emote:
+                        self._show_emote(other, c)
+                    if other.props:
+                        self._show_props(other, c)
 
     def _show_emote(self, who: Connection, to: Connection) -> None:
         name, since = who.emote or ("", time.monotonic())
@@ -845,6 +854,51 @@ class FriendsServer:
         me.emote = (name, time.monotonic()) if name else None
         for c in (c for i in me.here for c in self._games(i) if me.player in c.here):
             self._show_emote(me, c)
+
+    def _show_props(self, who: Connection, to: Connection) -> None:
+        props, since = who.props or ({"screens": [], "camera": None, "video": None}, time.monotonic())
+        to.send("props", age=int((time.monotonic() - since) * 1000), **{"from": who.player}, **props)
+
+    def do_props(self, me: Connection, order: dict) -> None:
+        """The screens and the camera this player put into the world, and the video on the screens. For the others there."""
+        if me.kind != "game":
+            raise Refused("Only the game has screens.")
+        if not me.moves.take():
+            raise Refused("Wait a moment before you change your screens again.")
+        screens, camera, video = order.get("screens"), order.get("camera"), order.get("video")
+        if not isinstance(screens, list) or len(screens) > MOST_SCREENS:
+            raise Refused("Those are too many screens.")
+        props = {
+            "screens": [{**self._place(s), "shows": self._shown(s.get("shows"))} for s in screens],
+            "camera": {**self._place(camera), "live": camera.get("live") is True} if camera else None,
+            "video": self._video(video) if video else None,
+        }
+        me.props = (props, time.monotonic()) if screens or camera or video else None
+        for c in (c for i in me.here for c in self._games(i) if me.player in c.here):
+            self._show_props(me, c)
+
+    @staticmethod
+    def _place(thing: Any) -> dict:
+        if not isinstance(thing, dict) or not DIMENSION.fullmatch(str(thing.get("in"))):
+            raise Refused("That is no place in a world.")
+        numbers = {k: thing.get(k) for k in ("x", "y", "z", "yaw", "pitch")}
+        for value in numbers.values():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or abs(value) > 3.1e7:
+                raise Refused("That is no place in a world.")
+        return {"in": str(thing["in"]), **numbers}
+
+    @staticmethod
+    def _shown(what: Any) -> str:
+        return what if isinstance(what, str) and (what == "video" or PLAYER_ID.fullmatch(what)) else ""
+
+    @staticmethod
+    def _video(video: Any) -> dict:
+        if not isinstance(video, dict) or not WEB_ADDRESS.fullmatch(str(video.get("url"))):
+            raise Refused("That is no web address.")
+        number, at = video.get("number"), video.get("at")
+        if any(isinstance(n, bool) or not isinstance(n, int) or not -1 <= n < 1 << 53 for n in (number, at)):
+            raise Refused("That is no video.")
+        return {"url": video["url"], "number": number, "at": at}  # at: in milliseconds, or -1 for live
 
     # Worlds
 

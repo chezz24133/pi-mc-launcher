@@ -303,6 +303,37 @@ class FriendsServerTest(unittest.TestCase):
         b.ws.close()
         self.assertEqual(a.wait("here")["ids"], [])
 
+    def test_screens_are_shared(self) -> None:
+        a, b, c = (self.join(n, "game") for n in ("Ann", "Bob", "Cat"))
+        a.do("near", ids=[b.id])
+        b.do("near", ids=[a.id])
+        a.wait("here")
+        place = {"in": "minecraft:overworld", "x": 1.5, "y": 70, "z": -3.25, "yaw": 90, "pitch": 0}
+        video = {"url": "https://example.org/a.mp4", "number": 7, "at": 5000}
+        a.do("props", screens=[{**place, "shows": "video"}], camera={**place, "live": True}, video=video)
+        got = b.wait("props")
+        self.assertEqual((got["from"], got["screens"], got["video"]), (a.id, [{**place, "shows": "video"}], video))
+        self.assertEqual(got["camera"], {**place, "live": True})
+        for bad in (
+            {"screens": [place] * 17},
+            {"screens": [{**place, "x": "1"}]},
+            {"screens": [{**place, "x": float("nan")}]},
+            {"screens": [{**place, "in": "a\nb"}]},
+            {"screens": [], "video": {**video, "url": "file:///etc/passwd"}},
+            {"screens": [], "video": {**video, "at": 1.5}},
+            {"screens": None},
+        ):
+            a.do("props", **bad)
+            a.wait("error")
+        time.sleep(0.3)
+        c.do("near", ids=[a.id])
+        a.do("near", ids=[b.id, c.id])
+        late = c.wait("props")  # someone who comes later knows how far the video is
+        self.assertGreater(late["age"], 250)
+        self.assertEqual(late["video"], video)
+        a.do("props", screens=[], camera=None, video=None)
+        self.assertEqual((b.wait("props")["screens"], c.wait("props")["video"]), ([], None))
+
     def media(self, player: Player) -> WebSocketClient:
         """The connection for sound and pictures that a player gets for a call."""
         socket = WebSocketClient(f"ws://127.0.0.1:{self.port}/media", "test")

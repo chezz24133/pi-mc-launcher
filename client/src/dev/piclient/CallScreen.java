@@ -102,7 +102,7 @@ public final class CallScreen extends BaseScreen {
                 };
                 list.add(new Button(x + i++ * (four + GAP), y, four, ROW, s.title, Call.show == s, about, () -> choose(s)));
             }
-            list.add(new Button(x, y + 22, w, ROW, "Microphone", true, null, 0, Call.mic, "Off: it is closed, not only quiet. Use headphones against echo",
+            list.add(new Button(x, y + 22, w, ROW, "Microphone", true, null, 0, Call.mic, "Off closes it. Use headphones against echo",
                     () -> Call.mic(!Call.mic)));
         }
         if (minecraft.player != null) {

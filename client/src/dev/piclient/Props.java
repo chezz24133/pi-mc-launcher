@@ -112,7 +112,7 @@ public final class Props {
                 panel(stack, out, p, eye, slot, 0, 0, slot < 0 ? 0xFF303038 : 0xFFFFFFFF);
             }
         }
-        if (camera(mc) != null && !Film.filming()) {
+        if (camera(mc) != null && !Film.filming() && eye.distanceTo(camera.at) > 0.9) { // or it would block your view
             box(stack, out, camera, eye, 0.22, 0.16, -0.5, -0.08, 0xFF26262B);
             box(stack, out, camera, eye, 0.09, 0.09, -0.08, 0, 0xFF6FA8DC);
             if (Call.active() && Call.show == Call.Show.WORLD) {

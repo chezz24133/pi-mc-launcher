@@ -422,7 +422,7 @@ public final class Call {
                 y += h;
             }
             g.fill(x, y, x + w, y + 11, 0xFF202020);
-            g.text(mc.font, mc.font.plainSubstrByWidth(title, me && show != Show.NOTHING ? 50 : w - 4), x + 2, y + 2, 0xFFFFFFFF, false);
+            g.text(mc.font, mc.font.plainSubstrByWidth(title, me && show != Show.NOTHING ? w - 8 - mc.font.width("LIVE") : w - 4), x + 2, y + 2, 0xFFFFFFFF, false);
             if (me && show != Show.NOTHING) {
                 g.text(mc.font, "LIVE", x + w - 2 - mc.font.width("LIVE"), y + 2, 0xFFFF5555, false);
             }

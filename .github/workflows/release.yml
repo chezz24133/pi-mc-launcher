@@ -237,6 +237,36 @@ jobs:
           name: screenshots-${{ runner.os }}
           path: "*.png"
 
+  two-players:
+    name: two players on Minecraft ${{ matrix.mc }}
+    if: github.event_name == 'workflow_dispatch'
+    needs: client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ["26.4.1", "26.3", "1.21.11"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: actions/download-artifact@v8
+        with:
+          name: pi-client
+          path: src/pi_mc_launcher
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick libgl1-mesa-dri libglx-mesa0
+          python3 -u tests/two_players.py ${{ matrix.mc }} shots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: two-players-${{ matrix.mc }}
+          path: shots
+
   test:
     needs: build
     runs-on: ${{ matrix.arch == 'x86_64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}

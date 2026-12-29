@@ -1,0 +1,377 @@
+package dev.piclient;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.annotations.SerializedName;
+import com.mojang.authlib.exceptions.AuthenticationException;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.SharedConstants;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.HttpUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Friends, chat, parties and hosted worlds, through server/friends_server.py. Everything here belongs to the game's main
+ * thread, except the loop that keeps the connection.
+ */
+public final class Friends {
+    static final String SERVER = System.getProperty("piclient.friends", "wss://friends.chezz.net");
+    static final String PARTY = "party";
+    private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
+    private static final Gson GSON = new Gson();
+    private static final int LONGEST_CHAT = 200; // lines kept for each chat
+
+    static final class Person {
+        String id = "";
+        String name = "";
+        String status = "";
+
+        boolean online() {
+            return !status.equals("offline");
+        }
+    }
+
+    static final class World {
+        String host = "";
+        String name = "";
+        String title = "";
+        String version = "";
+        int players;
+        int most;
+        boolean friend;
+        @SerializedName("public")
+        boolean open;
+
+        boolean fits() {
+            return version.equals(version());
+        }
+    }
+
+    static final class State {
+        List<Person> friends = List.of();
+        List<Person> requests = List.of();
+        List<Person> sent = List.of();
+        List<Person> blocked = List.of();
+        List<Person> party = List.of();
+        List<Person> invites = List.of();
+        List<World> worlds = List.of();
+    }
+
+    record Line(String from, String text) {}
+
+    static State state = new State();
+    static String me = "";
+    static final Map<String, List<Line>> CHATS = new HashMap<>();
+    static final Set<String> UNREAD = new HashSet<>();
+    static volatile String status = "";
+    static String notice = "";
+    private static long noticeUntil;
+    static boolean hosting;
+    static boolean open; // the hosted world is public
+
+    private static volatile Wire wire; // only while signed in
+    private static Thread keeper;
+    private static String goTo = System.getProperty("piclient.join", "");
+    private static String told = "";
+
+    private Friends() {}
+
+    static String version() {
+        return SharedConstants.getCurrentVersion().name();
+    }
+
+    static boolean connected() {
+        return wire != null;
+    }
+
+    // The connection
+
+    private static void keepConnected() throws InterruptedException {
+        int pause = 5;
+        while (true) {
+            if (!Feature.FRIENDS.on()) {
+                status = "";
+                Thread.sleep(200);
+                continue;
+            }
+            long start = System.nanoTime();
+            try {
+                status = "Connecting…";
+                talk();
+            } catch (AuthenticationException e) {
+                status = "Friends needs a Microsoft account";
+                pause = 60;
+            } catch (IOException | RuntimeException e) {
+                status = e.getMessage() == null ? "Connection lost" : e.getMessage();
+                LOG.info("Friends: {}", status);
+            }
+            pause = System.nanoTime() - start > 60_000_000_000L ? 5 : pause;
+            for (int i = 0; i < pause * 5 && Feature.FRIENDS.on(); i++) {
+                Thread.sleep(200);
+            }
+            pause = Math.min(60, pause * 2);
+        }
+    }
+
+    private static void talk() throws IOException, InterruptedException, AuthenticationException {
+        Minecraft mc = Minecraft.getInstance();
+        try (Wire line = Wire.open(SERVER + "/ws")) {
+            line.send(order("hello", "name", mc.getUser().getName(), "kind", "game"));
+            String proof = JsonParser.parseString((String) line.receive()).getAsJsonObject().get("id").getAsString();
+            if (!proof.matches("pimc-[0-9a-f]{32}")) {
+                throw new IOException("The friends server asked for something strange"); // it could be the login of another server
+            }
+            Compat.proveLogin(mc, proof);
+            line.send(order("proved"));
+            while (Feature.FRIENDS.on()) {
+                if (line.receive() instanceof String text) {
+                    JsonObject message = JsonParser.parseString(text).getAsJsonObject();
+                    if (message.get("t").getAsString().equals("welcome")) {
+                        wire = line;
+                    }
+                    mc.execute(() -> handle(mc, message));
+                }
+            }
+        } finally {
+            wire = null;
+            mc.execute(() -> {
+                state = new State();
+                told = "";
+                Tunnel.refused();
+            });
+        }
+    }
+
+    private static String order(String kind, Object... more) {
+        JsonObject order = new JsonObject();
+        order.addProperty("t", kind);
+        for (int i = 0; i < more.length; i += 2) {
+            order.add((String) more[i], GSON.toJsonTree(more[i + 1]));
+        }
+        return order.toString();
+    }
+
+    static void send(String kind, Object... more) {
+        Wire now = wire;
+        if (now != null) {
+            now.send(order(kind, more));
+        }
+    }
+
+    static void visit(String host, String ref) {
+        send("visit", "id", host, "ref", ref);
+    }
+
+    static void turnOff() {
+        Feature.FRIENDS.set(false);
+        stopHosting(Minecraft.getInstance());
+        Wire now = wire;
+        if (now != null) {
+            now.close();
+        }
+    }
+
+    private static void handle(Minecraft mc, JsonObject message) {
+        try {
+            switch (message.get("t").getAsString()) {
+                case "welcome" -> me = text(message, "id");
+                case "state" -> {
+                    state = GSON.fromJson(message, State.class);
+                    status = "Online";
+                }
+                case "say" -> said(mc, message);
+                case "note" -> notice(text(message, "text"));
+                case "error" -> {
+                    Tunnel.refused();
+                    notice(text(message, "text"));
+                }
+                case "go" -> goTo = text(message, "id");
+                case "tunnel" -> {
+                    IntegratedServer server = mc.getSingleplayerServer();
+                    if (text(message, "side").equals("guest")) {
+                        Tunnel.guest(text(message, "ticket"), text(message, "id"));
+                    } else if (hosting && server != null && server.isPublished()) {
+                        Tunnel.host(text(message, "ticket"), server.getPort());
+                    }
+                }
+                default -> { }
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Friends: could not read a message", e);
+        }
+    }
+
+    private static String text(JsonObject message, String key) {
+        return message.get(key).getAsString();
+    }
+
+    private static void said(Minecraft mc, JsonObject message) {
+        String from = text(message, "from");
+        boolean mine = from.equals(me);
+        boolean party = text(message, "to").equals(PARTY);
+        String chat = party ? PARTY : mine ? text(message, "to") : from;
+        List<Line> lines = CHATS.computeIfAbsent(chat, c -> new ArrayList<>());
+        lines.add(new Line(mine ? "You" : text(message, "name"), text(message, "text")));
+        if (lines.size() > LONGEST_CHAT) {
+            lines.removeFirst();
+        }
+        if (mine || FriendsScreen.showsChat(mc, chat)) {
+            return;
+        }
+        UNREAD.add(chat);
+        String line = (party ? "[Party] " : "[Friends] ") + text(message, "name") + ": " + text(message, "text");
+        if (mc.player != null) {
+            Compat.showMessage(mc, Component.literal(line));
+        }
+    }
+
+    private static void notice(String text) {
+        notice = text;
+        noticeUntil = System.nanoTime() + 5_000_000_000L;
+        PiClient.flash(text, 4);
+    }
+
+    static String notice() {
+        return System.nanoTime() - noticeUntil < 0 ? notice : "";
+    }
+
+    /** How many things wait for an answer. */
+    public static int waiting() {
+        return state.requests.size() + state.invites.size() + UNREAD.size();
+    }
+
+    // Worlds
+
+    static void tick(Minecraft mc) {
+        if (Feature.FRIENDS.on() && keeper == null) {
+            keeper = new Thread(() -> {
+                try {
+                    keepConnected();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (LinkageError e) {
+                    status = "Your Java is missing a part that Friends needs";
+                    LOG.warn("Friends can't run with this Java", e);
+                }
+            }, "Pi Client friends");
+            keeper.setDaemon(true);
+            keeper.start();
+        }
+        IntegratedServer server = mc.getSingleplayerServer();
+        if (hosting && (server == null || !server.isPublished())) {
+            stopHosting(mc);
+        }
+        if (hosting && connected()) {
+            String title = server.getWorldData().getLevelName();
+            String now = order("host", "title", title, "version", version(), "players", server.getPlayerCount(),
+                    "most", server.getMaxPlayers(), "public", open);
+            if (!now.equals(told)) {
+                told = now;
+                wire.send(now);
+            }
+        }
+        if (!goTo.isEmpty() && canLeave(mc) && status.equals("Online")) {
+            String host = goTo;
+            goTo = "";
+            state.worlds.stream().filter(w -> w.host.equals(host)).findFirst()
+                    .ifPresentOrElse(w -> join(mc, w), () -> notice("That world is not open any more"));
+        }
+    }
+
+    /** Not while a world is loading, saving or being connected to. */
+    private static boolean canLeave(Minecraft mc) {
+        Screen screen = Compat.screen(mc);
+        return mc.player != null || !Compat.loading(mc) && (screen instanceof TitleScreen || screen instanceof FriendsScreen
+                || screen instanceof DisconnectedScreen || screen instanceof JoinMultiplayerScreen);
+    }
+
+    static void join(Minecraft mc, World world) {
+        if (world.host.equals(me)) {
+            return;
+        }
+        if (!world.fits()) {
+            notice("That world needs Minecraft " + world.version);
+            return;
+        }
+        try {
+            String address = "127.0.0.1:" + Tunnel.openDoor(world.host);
+            ServerData data = new ServerData(world.name + "'s world", address, ServerData.Type.OTHER);
+            ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(address), data, false, null);
+        } catch (IOException e) {
+            notice("Could not open a port on this computer");
+        }
+    }
+
+    static void host(Minecraft mc) {
+        IntegratedServer server = mc.getSingleplayerServer();
+        if (server == null || !server.isPublished() && !Compat.publish(server, HttpUtil.getAvailablePort())) {
+            notice("This world could not be opened");
+            return;
+        }
+        open = false;
+        hosting = true;
+        told = "";
+    }
+
+    static void stopHosting(Minecraft mc) {
+        if (!hosting) {
+            return;
+        }
+        hosting = false;
+        open = false;
+        send("unhost");
+        IntegratedServer server = mc.getSingleplayerServer();
+        if (server != null) {
+            guests(mc).forEach(guest -> kick(mc, guest));
+            Compat.unpublish(server);
+        }
+    }
+
+    static List<Person> guests(Minecraft mc) {
+        List<Person> guests = new ArrayList<>();
+        IntegratedServer server = mc.getSingleplayerServer();
+        if (server != null) {
+            for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
+                if (!player.getUUID().equals(mc.getUser().getProfileId())) {
+                    Person guest = new Person();
+                    guest.id = player.getUUID().toString().replace("-", "");
+                    guest.name = player.getGameProfile().name();
+                    guests.add(guest);
+                }
+            }
+        }
+        return guests;
+    }
+
+    static void kick(Minecraft mc, Person guest) {
+        IntegratedServer server = mc.getSingleplayerServer();
+        UUID id = UUID.fromString(guest.id.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5"));
+        if (server != null) {
+            server.execute(() -> {
+                ServerPlayer player = server.getPlayerList().getPlayer(id);
+                if (player != null) {
+                    player.connection.disconnect(Component.literal("The host asked you to leave"));
+                }
+            });
+        }
+    }
+}

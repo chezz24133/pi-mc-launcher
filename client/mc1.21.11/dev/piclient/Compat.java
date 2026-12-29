@@ -4,11 +4,13 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.authlib.exceptions.AuthenticationException;
 import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -75,5 +77,22 @@ public final class Compat {
 
     public static void setBloom(Minecraft mc, Identifier effect) {
         bloom = effect;
+    }
+
+    /** Tells Mojang that this player signs in to the friends server, the same as joining a Minecraft server. */
+    static void proveLogin(Minecraft mc, String proof) throws AuthenticationException {
+        mc.services().sessionService().joinServer(mc.getUser().getProfileId(), mc.getUser().getAccessToken(), proof);
+    }
+
+    /** The same as "Open to LAN", without commands for the guests. */
+    static boolean publish(IntegratedServer server, int port) {
+        return server.publishServer(server.getDefaultGameType(), false, port);
+    }
+
+    /** This version can't: the world stays open to your own network until you leave it. */
+    static void unpublish(IntegratedServer server) {}
+
+    static boolean loading(Minecraft mc) {
+        return mc.getOverlay() != null;
     }
 }

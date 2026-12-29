@@ -81,6 +81,13 @@ public final class Settings {
     private Settings() {}
 
     public static void load() {
+        read();
+        if (Boolean.getBoolean("piclient.friends.on")) { // switched on in the launcher
+            Feature.FRIENDS.set(true);
+        }
+    }
+
+    private static void read() {
         if (!Files.exists(FILE)) {
             return;
         }

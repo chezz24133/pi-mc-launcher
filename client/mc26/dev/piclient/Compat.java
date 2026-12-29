@@ -4,13 +4,16 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.authlib.exceptions.AuthenticationException;
 import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 
 /** What is named or placed differently between Minecraft versions. This one is for 26.3 and 26.4. */
 public final class Compat {
@@ -81,5 +84,23 @@ public final class Compat {
 
     public static void setBloom(Minecraft mc, Identifier effect) {
         bloom = effect;
+    }
+
+    /** Tells Mojang that this player signs in to the friends server, the same as joining a Minecraft server. */
+    static void proveLogin(Minecraft mc, String proof) throws AuthenticationException {
+        mc.services().sessionService().joinServer(mc.getUser().getProfileId(), mc.getUser().getAccessToken(), proof);
+    }
+
+    /** The same as "Open to LAN", without commands for the guests. */
+    static boolean publish(IntegratedServer server, int port) {
+        return server.publishServer(MinecraftServer.MultiplayerScope.LAN, false, port);
+    }
+
+    static void unpublish(IntegratedServer server) {
+        server.unpublishServer();
+    }
+
+    static boolean loading(Minecraft mc) {
+        return mc.gui.overlay() != null;
     }
 }

@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Two real games: one hosts a world, the other joins it through the friends server. Not part of the unit tests.
+
+Usage: two_players.py MINECRAFT_VERSION SCREENSHOT_FOLDER
+Needs Xvfb, xdotool, ImageMagick, Java 25 and about 6 GB of free memory. Mojang is played by fake_mojang.py.
+"""
+
+from __future__ import annotations
+
+import functools
+import os
+import queue
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent / "src"), str(HERE)]
+ROOT = Path(tempfile.mkdtemp(prefix="pimc-two-"))
+os.environ["PI_MC_DIR"] = str(ROOT)
+import fake_mojang  # noqa: E402
+from pi_mc_launcher import friends  # noqa: E402
+from pi_mc_launcher.accounts import Account, OfflineAccount, offline_uuid  # noqa: E402
+from pi_mc_launcher.config import LauncherConfig, LauncherPaths, Profile  # noqa: E402
+from pi_mc_launcher.loaders import install_loader_version  # noqa: E402
+from pi_mc_launcher.mojang import install_and_prepare  # noqa: E402
+from pi_mc_launcher.runner import start_game  # noqa: E402
+
+MOJANG, SERVER = 18791, 18790
+URL = f"ws://127.0.0.1:{SERVER}"
+OPTIONS = (
+    "onboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\ntutorialStep:none\nrenderDistance:2\nsimulationDistance:5\n"
+    "guiScale:2\npauseOnLostFocus:false\nsoundCategory_master:0.0\nmaxFps:20\nparticles:2\n"
+)
+friends.prove_login = functools.partial(friends.prove_login, url=f"http://127.0.0.1:{MOJANG}{fake_mojang.SESSION}join")
+processes: List[subprocess.Popen] = []
+
+
+def player_id(name: str) -> str:
+    return str(offline_uuid(name)).replace("-", "")
+
+
+def wait(what: str, check: Callable[[], Any], seconds: float) -> Any:
+    start = time.monotonic()
+    while time.monotonic() - start < seconds:
+        found = check()
+        if found:
+            print(f"ok   {what} ({time.monotonic() - start:.0f} s)", flush=True)
+            return found
+        time.sleep(0.5)
+    raise AssertionError(f"{what}: not within {seconds:.0f} s")
+
+
+class Launcher:
+    """The launcher's own connection of a player."""
+
+    def __init__(self, name: str) -> None:
+        self.state: Dict[str, Any] = {}
+        self.said: "queue.Queue[dict]" = queue.Queue()
+        self.client = friends.FriendsClient(URL, lambda: Account(name, player_id(name), "msa", access_token="x"), self.got, print)
+
+    def got(self, message: Dict[str, Any]) -> None:
+        if message.get("t") == "state":
+            self.state = message
+        else:
+            self.said.put(message)
+
+    def worlds(self) -> List[dict]:
+        return self.state.get("worlds", [])
+
+
+class Game:
+    def __init__(self, name: str, screen: int, mc: str, prepared: Any, join: str = "") -> None:
+        self.display = f":{screen}"
+        processes.append(subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1280x720x24"], stderr=subprocess.DEVNULL))
+        profile = Profile(id=name.lower(), name=name, mc_version=mc, loader="fabric", ram_mb=1600, width=1280, height=720, pi_client=True)
+        folder = PATHS.game_dir(profile)
+        folder.mkdir(parents=True)
+        (folder / "options.txt").write_text(OPTIONS)
+        profile.env_vars = f"DISPLAY={self.display} SDL_VIDEODRIVER=x11 LP_NUM_THREADS=2"
+        cfg = LauncherConfig(friends=True, friends_server=URL)
+        flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG)
+        self.log = folder / "output.log"
+        time.sleep(1)
+        game = start_game(PATHS, profile, OfflineAccount(name, offline_uuid(name)), prepared, extra_jvm=flags)
+        processes.append(game)
+        subprocess.Popen(["tee", str(self.log)], stdin=game.stdout, stdout=subprocess.DEVNULL)
+        self.name, self.process = name, game
+
+    def text(self) -> str:
+        if self.process.poll() is not None:
+            raise AssertionError(f"{self.name}'s game ended with {self.process.returncode}")
+        return self.log.read_text(encoding="utf-8", errors="replace") if self.log.is_file() else ""
+
+    def count(self, pattern: str) -> int:
+        return len(re.findall(pattern, self.text()))
+
+    def tool(self, *args: object) -> None:
+        subprocess.run(["xdotool", *map(str, args)], env={**os.environ, "DISPLAY": self.display}, check=False)
+
+    def click(self, x: int, y: int, pause: float = 1.5) -> None:
+        self.tool("mousemove", x - 3, y, "sleep", "0.3", "mousemove", x, y, "sleep", "0.5", "mousedown", 1, "sleep", "0.15", "mouseup", 1)
+        time.sleep(pause)
+
+    def key(self, name: str) -> None:
+        self.tool("key", "--delay", "150", name)
+        time.sleep(2)
+
+    def shot(self, name: str) -> None:
+        subprocess.run(["import", "-window", "root", str(SHOTS / f"{name}.png")], env={**os.environ, "DISPLAY": self.display}, check=False)
+
+
+def play(mc: str) -> None:
+    processes.append(subprocess.Popen([sys.executable, HERE / "fake_mojang.py", str(MOJANG)], stdout=subprocess.DEVNULL))
+    session = f"http://127.0.0.1:{MOJANG}{fake_mojang.SESSION}hasJoined"
+    server = [HERE.parent / "server/friends_server.py", "--port", SERVER, "--data", ROOT / "friends", "--session-url", session]
+    processes.append(subprocess.Popen([sys.executable, *map(str, server)]))
+    time.sleep(2)
+    ann, bob, cat = Launcher("Ann"), Launcher("Bob"), Launcher("Cat")
+    wait("three players online", lambda: ann.state and bob.state and cat.state, 20)
+    ann.client.do("add", name="Bob")
+    wait("friend request", lambda: bob.state["requests"], 10)
+    bob.client.do("accept", id=player_id("Ann"))
+    wait("friends", lambda: ann.state["friends"], 10)
+
+    version = install_loader_version(PATHS, "fabric", mc, "")
+    prepared = install_and_prepare(PATHS, version)
+    host = Game("Ann", 91, mc, prepared)
+    wait("host's game started", lambda: "Sound engine started" in host.text(), 180)
+    wait("Ann is shown as playing", lambda: bob.state["friends"][0]["status"] == "game", 30)
+    time.sleep(6)
+    host.shot("1-title")
+    host.click(640, 296, 8)
+    host.shot("2-create")
+    host.click(440, 692)
+    wait("world created", lambda: "Ann joined the game" in host.text(), 180)
+    time.sleep(12)
+    host.key("Escape")
+    host.shot("3-pause")
+    host.click(236, 692)
+    host.click(870, 212)
+    host.click(486, 264, 3)
+    host.shot("4-hosting")
+    world = wait("Bob sees the world", bob.worlds, 20)[0]
+    assert world["version"] == mc and not world["public"], world
+    assert not cat.worlds(), "a stranger sees a world that is not public"
+    host.click(794, 264)
+    wait("a stranger sees it once it is public", cat.worlds, 20)
+
+    guest = Game("Bob", 92, mc, prepared, join=player_id("Ann"))
+    joined = r"Bob joined the game"
+    wait("Bob joins by himself after starting", lambda: host.count(joined) == 1, 240)
+    print(re.findall(r".*Bob\[.*logged in.*", host.text()))
+    time.sleep(25)
+    host.shot("5-host-with-guest")
+    guest.shot("6-guest")
+    assert host.count("Bob left the game") == 0, "Bob was thrown out"
+    wait("the list shows two players", lambda: cat.worlds()[0]["players"] == 2, 5)
+
+    bob.client.do("say", to=player_id("Ann"), text="hello from the launcher")
+    host.click(826, 312, 3)  # Kick
+    wait("kicked", lambda: host.count("Bob left the game") == 1, 20)
+    time.sleep(3)
+    guest.shot("7-kicked")
+    bob.client.do("go", id=player_id("Ann"))
+    wait("Bob comes back with Join in the launcher", lambda: host.count(joined) == 2, 60)
+    time.sleep(5)
+    host.click(562, 212)
+    host.shot("8-chat")
+    host.click(870, 212)
+    host.click(486, 264, 3)
+    wait("hosting stopped, Bob is out", lambda: host.count("Bob left the game") == 2, 20)
+    wait("the world is gone from the list", lambda: not cat.worlds() and not bob.worlds(), 10)
+    host.shot("9-stopped")
+
+
+if __name__ == "__main__":
+    SHOTS = Path(sys.argv[2]).resolve()
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    PATHS = LauncherPaths(ROOT)
+    PATHS.ensure()
+    code = 1
+    try:
+        play(sys.argv[1])
+        code = 0
+        print("Everything worked")
+    except AssertionError as exc:
+        print("FAILED:", exc)
+        for log in ROOT.glob("instances/*/output.log"):
+            print(f"==== {log.parent.name}\n{log.read_text(encoding='utf-8', errors='replace')[-6000:]}")
+    finally:
+        for number, display in ((1, ":91"), (2, ":92")):
+            shot = ["import", "-display", display, "-window", "root", str(SHOTS / f"end-{number}.png")]
+            subprocess.run(shot, check=False, stderr=subprocess.DEVNULL)
+        for process in reversed(processes):
+            process.terminate()
+    raise SystemExit(code)

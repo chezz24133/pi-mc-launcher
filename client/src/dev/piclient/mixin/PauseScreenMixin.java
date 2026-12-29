@@ -1,6 +1,8 @@
 package dev.piclient.mixin;
 
 import dev.piclient.Compat;
+import dev.piclient.Friends;
+import dev.piclient.FriendsScreen;
 import dev.piclient.MenuScreen;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -31,6 +33,12 @@ abstract class PauseScreenMixin extends Screen {
             button.setWidth(70);
             button.setPosition(4, height - 24);
             addRenderableWidget(button);
+            int waiting = Friends.waiting();
+            String title = waiting > 0 ? "Pi Friends (" + waiting + ")" : "Pi Friends";
+            Button friends = Button.builder(Component.literal(title), b -> Compat.setScreen(minecraft, new FriendsScreen())).build();
+            friends.setWidth(80);
+            friends.setPosition(78, height - 24);
+            addRenderableWidget(friends);
         }
     }
 }

@@ -35,6 +35,7 @@ public final class PiClient {
         }
         sprinting = sprint;
         Places.tick(mc);
+        Friends.tick(mc);
         Hud.tick(mc);
         warnAboutTool(mc);
         Monitor.tick(mc);

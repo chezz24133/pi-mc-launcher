@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import queue
 import sys
 import tempfile
 import threading
@@ -11,10 +12,21 @@ import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "server")]
 import friends_server  # noqa: E402
+from pi_mc_launcher import friends  # noqa: E402
+from pi_mc_launcher.accounts import Account, make_offline_account  # noqa: E402
+from pi_mc_launcher.config import (  # noqa: E402
+    FRIENDS_SERVER,
+    LauncherConfig,
+    LauncherPaths,
+    Profile,
+    load_config,
+    save_config,
+)
 from pi_mc_launcher.websocket import BINARY, TEXT, Closed, WebSocketClient, apply_mask, encode  # noqa: E402
 
 
@@ -263,6 +275,61 @@ class FriendsServerTest(unittest.TestCase):
         game = self.join("Bob", "game")
         launcher.do("go", id=uuid("Ann"))
         self.assertEqual(game.wait("go")["id"], uuid("Ann"))
+
+    def test_the_launchers_client(self) -> None:
+        bob = self.join("Bob")
+        account = Account("Ann", uuid("Ann"), "msa", access_token="secret")
+        got: queue.Queue = queue.Queue()
+
+        def prove(who: Account, proof: str) -> None:
+            Mojang.joined.add((who.username, proof))
+
+        def wait(kind: str) -> dict:
+            while True:
+                message = got.get(timeout=5)
+                if message.get("t") == kind:
+                    return message
+
+        with mock.patch.object(friends, "prove_login", prove):
+            client = friends.FriendsClient(f"ws://127.0.0.1:{self.port}", lambda: account, got.put, lambda _s: None)
+            self.addCleanup(client.stop)
+            wait("welcome")
+            client.do("add", name="Bob")
+            bob.state(lambda s: s["requests"])
+            bob.do("accept", id=uuid("Ann"))
+            self.assertIn("now your friend", wait("note")["text"] + wait("note")["text"])
+            self.assertTrue(client.do("say", to=uuid("Bob"), text="h\u00e9llo"))
+            self.assertEqual(bob.wait("say")["text"], "h\u00e9llo")
+            client.stop()
+            bob.state(lambda s: s["friends"][0]["status"] == "offline")
+
+    def test_offline_players_are_told(self) -> None:
+        said: queue.Queue = queue.Queue()
+        friends.FriendsClient("ws://127.0.0.1:1", lambda: make_offline_account("Steve"), said.put, said.put)
+        self.assertEqual(said.get(timeout=5), "Connecting…")
+        self.assertIn("needs a Microsoft account", said.get(timeout=5))
+
+    def test_never_signs_in_to_another_server(self) -> None:
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("asked Mojang")):
+            for proof in ("", "-7c9d5b0044c130109a5d7b5fb5c317c02b4e28c1", "pimc-", "None"):
+                with self.assertRaises(friends.LoginRefused):
+                    friends.prove_login(Account("Ann", uuid("Ann"), "msa", access_token="secret"), proof)
+
+    def test_what_the_game_is_told(self) -> None:
+        cfg = LauncherConfig(profiles=[Profile("a", "A", "26.4.1"), Profile("b", "B", "26.4.1", pi_client=True)], active_profile_id="a")
+        self.assertEqual(friends.launch_flags(cfg, "0" * 32), [])
+        cfg.friends = True
+        self.assertEqual(friends.launch_flags(cfg)[1:], ["-Dpiclient.friends.on=true"])
+        self.assertEqual(friends.launch_flags(cfg, "0" * 32)[2:], ["-Dpiclient.join=" + "0" * 32])
+        self.assertEqual(len(friends.launch_flags(cfg, "x -Dbad")), 2)
+        with mock.patch.object(friends, "unavailable_reason", lambda _l, _v: ""):
+            self.assertEqual(friends.profile_for(cfg, "26.4.1").id, "b")
+            self.assertIsNone(friends.profile_for(cfg, "26.3"))
+        paths = LauncherPaths(Path(self.folder.name) / "launcher")
+        for server, kept in (("wss://my.example", "wss://my.example"), ("http://bad", FRIENDS_SERVER), ("wss://a b", FRIENDS_SERVER)):
+            cfg.friends_server = server
+            save_config(paths, cfg)
+            self.assertEqual((load_config(paths).friends, load_config(paths).friends_server), (True, kept))
 
     def test_nonsense_is_survived(self) -> None:
         for junk in (b"[]", b"{}", b"[" * 5000, b'{"t":"host","players":[1]}', b'{"t":"add","name":{}}', b'{"t":"_gone"}', b"\xff"):

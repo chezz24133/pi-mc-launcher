@@ -44,6 +44,7 @@ public enum Feature {
     LOW_TOOL(Tab.CLIENT, "Tool warning", "Tells you when the held tool is about to break", true),
     CHAT_TIME(Tab.CLIENT, "Time in chat", "The time in front of each new message", false),
     NO_OVERLAYS(Tab.CLIENT, "Hide pumpkin and frost", "Nothing over your view from pumpkins or powder snow", false),
+    FRIENDS(Tab.CLIENT, "Friends", "Friends, chat, parties and shared worlds. Open it from the pause menu", false),
     NO_PORTAL(Tab.CLIENT, "Hide portal swirl", "No purple over the screen inside a portal", false),
 
     PLACES(Tab.PLACES, "Show in the world", "Marks your places where they are, with the distance", true),

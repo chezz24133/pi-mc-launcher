@@ -19,18 +19,6 @@ public final class MenuScreen extends BaseScreen {
     private static Feature.Tab tab = Feature.Tab.HUD;
     private int scroll; // rows
 
-    /** toggle: draws a switch. feature: the one that a right click gives a key. color: a small square, or 0. */
-    private record Button(int x, int y, int w, int h, String label, boolean toggle, Feature feature, int color, boolean lit, String about,
-            Runnable click) {
-        Button(int x, int y, int w, int h, String label, boolean lit, String about, Runnable click) {
-            this(x, y, w, h, label, false, null, 0, lit, about, click);
-        }
-
-        boolean has(double mx, double my) {
-            return mx >= x && mx < x + w && my >= y && my < y + h;
-        }
-    }
-
     private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, FEATURE_KEY }
 
     private Wait waitingFor = Wait.NOTHING;
@@ -321,24 +309,9 @@ public final class MenuScreen extends BaseScreen {
         String about = "";
         for (Button b : buttons()) {
             boolean hover = b.has(mx, my);
-            boolean filled = b.lit && !b.toggle;
-            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, filled ? theme.selected() : hover ? theme.hover() : theme.button());
-            int textY = b.y + (b.h - 8) / 2;
-            if (!b.toggle) {
-                g.text(font, b.label, b.x + (b.w - font.width(b.label)) / 2, textY, theme.text(), false);
-            } else {
-                g.text(font, font.plainSubstrByWidth(b.label, b.w - 36), b.x + 6, textY, theme.text(), false);
-                int sx = b.x + b.w - 26;
-                int sy = b.y + (b.h - 10) / 2;
-                g.fill(sx, sy, sx + 20, sy + 10, b.lit ? theme.accent() : theme.switchOff());
-                int knob = b.lit ? sx + 11 : sx + 1;
-                g.fill(knob, sy + 1, knob + 8, sy + 9, 0xFFFFFFFF);
-            }
-            if (b.color != 0) {
-                g.fill(b.x + 5, b.y + 4, b.x + 15, b.y + 14, b.color);
-            }
+            b.draw(g, font, hover);
             if (hover) {
-                about = b.about;
+                about = b.about();
             }
         }
         if (waitingFor == Wait.FEATURE_KEY) {
@@ -385,13 +358,13 @@ public final class MenuScreen extends BaseScreen {
                 continue;
             }
             if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-                b.click.run();
+                b.click().run();
                 deleting = deleting == sure ? null : deleting; // any other click takes the question back
                 return true;
             }
-            if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && b.feature != null) {
+            if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && b.feature() != null) {
                 waitingFor = Wait.FEATURE_KEY;
-                keyFor = b.feature;
+                keyFor = b.feature();
                 return true;
             }
         }

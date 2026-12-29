@@ -319,6 +319,9 @@ def pick_best_java(required_major: int = 21) -> Optional[str]:
     return found[0][0]
 
 
+FRIENDS_SERVER = "wss://friends.chezz.net"  # runs server/friends_server.py
+
+
 @dataclass
 class Profile:
     """A lightweight Minecraft launch profile with isolated mods/saves folder."""
@@ -374,6 +377,8 @@ class LauncherConfig:
     enable_wavy_cape: bool = True
     keep_auto_snapshots: int = 0  # 0 = keep all automatic snapshots
     check_updates: bool = True
+    friends: bool = False  # connect to the friends server
+    friends_server: str = FRIENDS_SERVER
     skipped_update: str = ""  # a launcher version the user chose not to install
 
     def is_msa_account(self, username: str) -> bool:
@@ -577,6 +582,7 @@ def load_config(paths: LauncherPaths) -> LauncherConfig:
                     "profile_id": str(s.get("profile_id") or "").strip(),
                 }
             )
+    server = str(raw.get("friends_server") or "").rstrip("/")
     cfg = LauncherConfig(
         profiles=profiles,
         active_profile_id=str(raw.get("active_profile_id") or ""),
@@ -593,6 +599,8 @@ def load_config(paths: LauncherPaths) -> LauncherConfig:
         keep_auto_snapshots=max(0, _as_int(raw.get("keep_auto_snapshots"), 0)),
         check_updates=bool(raw.get("check_updates", True)),
         skipped_update=str(raw.get("skipped_update") or ""),
+        friends=bool(raw.get("friends", False)),
+        friends_server=server if re.fullmatch(r"wss?://[^/\s]+", server) else FRIENDS_SERVER,
     )
     cfg.active_profile_id = cfg.active_profile().id
     return cfg
@@ -616,6 +624,8 @@ def save_config(paths: LauncherPaths, cfg: LauncherConfig) -> None:
         "keep_auto_snapshots": cfg.keep_auto_snapshots,
         "check_updates": cfg.check_updates,
         "skipped_update": cfg.skipped_update,
+        "friends": cfg.friends,
+        "friends_server": cfg.friends_server,
         "profiles": [asdict(p) for p in cfg.profiles],
     }
     text = json.dumps(payload, indent=2)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -357,6 +358,9 @@ def login_with_token(
         ) from exc
 
 
+_REFRESH_LOCK = threading.Lock()
+
+
 def ensure_fresh_account(
     paths: Any,
     cfg: Any,
@@ -368,6 +372,13 @@ def ensure_fresh_account(
     Resolve an account and automatically refresh its Microsoft token if expired (or force=True).
     Persists rotated tokens safely to config.json.
     """
+    with _REFRESH_LOCK:  # the play button and Friends may ask at the same time, and a refresh token works once
+        return _ensure_fresh_account(paths, cfg, username, force, log)
+
+
+def _ensure_fresh_account(
+    paths: Any, cfg: Any, username: Optional[str], force: bool, log: Optional[Callable[[str], None]]
+) -> Account:
     from .config import save_config
 
     acc = cfg.resolve_account(username)

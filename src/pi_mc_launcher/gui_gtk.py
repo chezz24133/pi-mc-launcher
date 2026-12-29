@@ -85,6 +85,8 @@ from .extras import (
     search_modrinth_content_paged,
     toggle_pack_file,
 )
+from .friends import launch_flags
+from .friends_page import FriendsPage
 from .loaders import extract_loader_version, install_loader_version, is_loader_installed, list_loader_versions
 from .mods import (
     SUPPORTED_MOD_LOADERS,
@@ -278,6 +280,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         page_versions = self._build_versions_page()
         page_accounts = self._build_accounts_console_page()
         page_worlds = self._build_worlds_page()
+        self.friends_page = FriendsPage(self)
 
         self.stack.add_titled_with_icon(page_play, "play", "Play", "media-playback-start-symbolic")
         self.mods_stack_page = self.stack.add_titled_with_icon(
@@ -285,6 +288,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         )
         self.stack.add_titled_with_icon(page_worlds, "worlds", "Worlds", "applications-games-symbolic")
         self.stack.add_titled_with_icon(page_servers, "servers", "Servers", "network-server-symbolic")
+        self.friends_page.tab = self.stack.add_titled_with_icon(
+            self.friends_page, "friends", "Friends", "system-users-symbolic"
+        )
         self.stack.add_titled_with_icon(page_versions, "versions", "Versions", "system-software-install-symbolic")
         self.stack.add_titled_with_icon(page_accounts, "accounts", "Accounts", "avatar-default-symbolic")
 
@@ -940,6 +946,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
     def _toast(self, msg: str) -> None:
         self.toast_overlay.add_toast(Adw.Toast(title=msg, timeout=3))
 
+    show_toast = _toast
+
     def _log(self, msg: str) -> None:
         """Queue a console line from any thread. Lines are drawn in batches so mod spam can't freeze the UI."""
         self._log_queue.append(msg)
@@ -1070,12 +1078,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         _add("<Control>Return", self._on_play_clicked)
         _add("<Control>comma", self._open_settings_dialog)
         _add("F5", self._refresh_all)
-        for i, name in enumerate(("play", "mods", "worlds", "servers", "versions", "accounts"), start=1):
+        for i, name in enumerate(("play", "mods", "worlds", "servers", "friends", "versions", "accounts"), start=1):
             _add(f"<Control>{i}", lambda n=name: self.stack.set_visible_child_name(n))
         self.add_controller(ctrl)
 
     def _on_close_request(self, _w: Gtk.Window) -> bool:
         if self.game_process is None:
+            self.friends_page.close()
             return False
         dlg = Adw.AlertDialog(
             heading="Minecraft Is Still Running",
@@ -1090,6 +1099,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
     def _on_tab_changed(self, _s: Adw.ViewStack, _pspec) -> None:
         if self.stack.get_visible_child_name() == "worlds":
             self._refresh_worlds_page()
+        elif self.stack.get_visible_child_name() == "friends":
+            self.friends_page.shown()
 
     def _run_bg(self, fn, *args) -> None:
         threading.Thread(target=fn, args=args, daemon=True).start()
@@ -1268,6 +1279,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         finally:
             self._updating_ui = False
         self._refresh_skin_viewer_async()
+        self.friends_page.refresh()
 
     def _refresh_skin_viewer_async(self, force: bool = False) -> None:
         self._skin_generation += 1
@@ -2678,7 +2690,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         install_native_java(self.paths, required, on_progress=self._set_progress, log=self._log)
         GLib.idle_add(lambda: (self._reload_java_list(), False)[1])
 
-    def _on_play_clicked(self, quick_play_server: str = "", quick_play_world: str = "") -> None:
+    def _on_play_clicked(self, quick_play_server: str = "", quick_play_world: str = "", friend: str = "") -> None:
         if self.is_busy or self.game_process is not None:
             return
         self._save_current_profile(show_toast=False)
@@ -2693,6 +2705,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         if quick_play_world:
             qp_note = f" -> World: {quick_play_world}"
         self._log(f"--- Launching {prof.name} as {acc.username} [{acct_tag}] (UUID {acc.uuid_str}){qp_note} ---")
+
+        jvm_flags = launch_flags(self.cfg, friend)
 
         def _work() -> None:
             try:
@@ -2765,6 +2779,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                         detach=True,
                         quick_play_server=quick_play_server,
                         quick_play_world=quick_play_world,
+                        extra_jvm=jvm_flags,
                     )
 
                     def _quit_app() -> bool:
@@ -2779,7 +2794,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     return
 
                 self._session_start_ts = time.time()
-                proc = start_game(self.paths, prof, acc, prepared, quick_play_server, quick_play_world)
+                proc = start_game(self.paths, prof, acc, prepared, quick_play_server, quick_play_world, jvm_flags)
                 self._log(f"Java: {proc.args[0]} | Main: {prepared.resolved_json.get('mainClass')}")
 
                 def _started() -> bool:
@@ -3333,6 +3348,14 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self._refresh_profiles_ui()
             self._refresh_installed_mods()
         self._on_play_clicked(quick_play_server=addr)
+
+    def join_friend(self, profile: Profile, host: str) -> None:
+        """Start the game and let Pi Client join the world of this player."""
+        if self.is_busy or self.game_process is not None:
+            self._toast("Please wait for the current task to finish.")
+            return
+        self._switch_profile(profile.id)
+        self._on_play_clicked(friend=host)
 
     # ------------------------------------------------------------------
     # Dynamic RAM/JVM Tuner, Shared Assets, Snapshots, Mod Scanner, Crash Translator

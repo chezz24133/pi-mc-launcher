@@ -450,7 +450,7 @@ class FriendsServer:
         if not self.store.blocked(me.player, other):
             self.store.db.execute("INSERT OR IGNORE INTO requests VALUES(?, ?)", (me.player, other))
             self._tell(other, "note", text=f"{me.name} wants to be friends")
-        me.send("note", text=f"Asked {name}")
+        me.send("note", text=f"Asked {self.store.name(other)}")
         self._touch(me.player, other)
 
     def do_accept(self, me: Connection, order: dict) -> None:
@@ -609,10 +609,11 @@ class FriendsServer:
         if me.kind != "game":
             raise Refused("Open a world in the game first.")
         world = self.worlds.get(me.player)
+        if world and world.host is not me:  # the game reconnected before the old connection was missed
+            self._close_world(me.player)
+            world = None
         if world is None:
             world = self.worlds[me.player] = World(me)
-        elif world.host is not me:
-            raise Refused("You are already hosting from another game.")
         was_public = world.public
         world.title = clean(order.get("title"), 40) or "World"
         world.version = clean(order.get("version"), 24)

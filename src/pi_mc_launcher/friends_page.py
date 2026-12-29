@@ -1,0 +1,352 @@
+"""The Friends page of the GTK launcher."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
+
+from gi.repository import Adw, GLib, Gtk, Pango
+
+from . import friends
+from .accounts import ensure_fresh_account
+from .config import Profile, save_config, unique_profile_id
+from .pi_client import unavailable_reason
+
+if TYPE_CHECKING:
+    from .gui_gtk import PiMcLauncherWindow
+
+PARTY = "party"
+STATUS = {"hosting": "Hosting a world", "game": "In the game", "launcher": "In the launcher", "offline": "Offline"}
+LONGEST_CHAT = 500
+
+
+class FriendsPage(Gtk.Stack):
+    def __init__(self, win: "PiMcLauncherWindow") -> None:
+        super().__init__()
+        self.win = win
+        self.client: Optional[friends.FriendsClient] = None
+        self.account = ""  # the player the client signed in as
+        self.state: Dict[str, Any] = {}
+        self.me = ""
+        self.chats: Dict[str, List[str]] = {}
+        self.unread: set[str] = set()
+        self.chat_ids: List[str] = []
+        self.filling = False
+        self.tab: Optional[Adw.ViewStackPage] = None
+        self.add_named(self._build_intro(), "off")
+        self.add_named(self._build_main(), "on")
+        self.refresh()
+
+    # Building
+
+    def _build_intro(self) -> Gtk.Widget:
+        host = self.win.cfg.friends_server.split("//")[-1]
+        page = Adw.StatusPage(
+            icon_name="system-users-symbolic",
+            title="Play With Friends",
+            description=(
+                "See who is online, chat, make a party and join each other's single-player worlds.\n\n"
+                f"This connects you to {GLib.markup_escape_text(host)}. It checks your Minecraft name with Mojang and stores "
+                "your friends. It never gets your login. Friends can see when you play."
+            ),
+        )
+        button = Gtk.Button(label="Turn On Friends", halign=Gtk.Align.CENTER)
+        button.add_css_class("suggested-action")
+        button.add_css_class("pill")
+        button.connect("clicked", lambda _b: self._switch(True))
+        page.set_child(button)
+        return page
+
+    def _build_main(self) -> Gtk.Widget:
+        paned = Gtk.Paned(wide_handle=True, shrink_start_child=False, shrink_end_child=False, position=430)
+        left = self._column()
+        top = Gtk.Box(spacing=6)
+        self.status = Gtk.Label(xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+        self.status.add_css_class("heading")
+        top.append(self.status)
+        off = Gtk.Button(label="Turn Off")
+        off.add_css_class("flat")
+        off.connect("clicked", lambda _b: self._switch(False))
+        top.append(off)
+        left.append(top)
+        add = Gtk.Box(spacing=6)
+        self.name = Gtk.Entry(placeholder_text="Add a friend by Minecraft name", hexpand=True, max_length=16)
+        self.name.connect("activate", lambda _e: self._add())
+        add.append(self.name)
+        button = Gtk.Button(label="Add")
+        button.connect("clicked", lambda _b: self._add())
+        add.append(button)
+        left.append(add)
+        self.people = self._list(left)
+        paned.set_start_child(left)
+
+        right = self._column()
+        right.append(self._heading("Open Worlds"))
+        self.worlds = self._list(right)
+        bar = Gtk.Box(spacing=6)
+        bar.append(self._heading("Chat"))
+        self.chat_model = Gtk.StringList()
+        self.chat_pick = Gtk.DropDown(model=self.chat_model, tooltip_text="Who you write to")
+        self.chat_pick.connect("notify::selected", lambda *_a: None if self.filling else self._show_chat())
+        bar.append(self.chat_pick)
+        right.append(bar)
+        self.log = Gtk.TextView(
+            editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=8, right_margin=8, top_margin=6, bottom_margin=6
+        )
+        self.log_scroll = Gtk.ScrolledWindow(vexpand=True, child=self.log)
+        self.log_scroll.add_css_class("card")
+        right.append(self.log_scroll)
+        self.text = Gtk.Entry(placeholder_text="Write a message and press Enter", max_length=256)
+        self.text.connect("activate", lambda _e: self._say())
+        right.append(self.text)
+        paned.set_end_child(right)
+        return paned
+
+    @staticmethod
+    def _column() -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=14, margin_bottom=14, margin_start=14, margin_end=14)
+        box.set_size_request(320, -1)
+        return box
+
+    @staticmethod
+    def _heading(text: str) -> Gtk.Label:
+        label = Gtk.Label(label=text, xalign=0, hexpand=True)
+        label.add_css_class("heading")
+        return label
+
+    @staticmethod
+    def _list(parent: Gtk.Box) -> Gtk.ListBox:
+        box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
+        box.add_css_class("boxed-list")
+        parent.append(Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=box))
+        return box
+
+    # Connection
+
+    def _switch(self, on: bool) -> None:
+        self.win.cfg.friends = on
+        save_config(self.win.paths, self.win.cfg)
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Connects or disconnects to match the settings and the active player."""
+        cfg = self.win.cfg
+        self.set_visible_child_name("on" if cfg.friends else "off")
+        if self.client and (not cfg.friends or self.account != cfg.active_account):
+            self.client.stop()
+            self.client = None
+            self.chats.clear()
+            self.unread.clear()
+            self._set_state({})
+        if cfg.friends and self.client is None:
+            name = self.account = cfg.active_account
+
+            def _on_main(show: Callable[[Any], None]) -> Callable[[Any], None]:
+                # `client` is this connection: one that was replaced has nothing to say any more
+                return lambda value: GLib.idle_add(lambda: (show(value) if self.client is client else None, False)[1])
+
+            client = self.client = friends.FriendsClient(
+                cfg.friends_server,
+                lambda: ensure_fresh_account(self.win.paths, cfg, username=name),
+                _on_main(self._on_message),
+                _on_main(self._on_status),
+            )
+
+    def close(self) -> None:
+        if self.client:
+            self.client.stop()
+            self.client = None
+
+    def _on_status(self, text: str) -> None:
+        self.status.set_text(text)
+        self.status.set_tooltip_text(text)
+        if not text.startswith("Online"):
+            self._set_state({})
+
+    def _on_message(self, message: Dict[str, Any]) -> None:
+        kind = message.get("t")
+        if kind == "welcome":
+            self.me = message["id"]
+        elif kind == "state":
+            self._set_state(message)
+        elif kind == "say":
+            self._said(message)
+        elif kind in ("note", "error"):
+            self.win.show_toast(message["text"])
+
+    # Friends, party and worlds
+
+    def _do(self, kind: str, /, **data: Any) -> None:
+        if not (self.client and self.client.do(kind, **data)):
+            self.win.show_toast("Friends is not connected.")
+
+    def _add(self) -> None:
+        name = self.name.get_text().strip()
+        if name:
+            self._do("add", name=name)
+            self.name.set_text("")
+
+    def _set_state(self, state: Dict[str, Any]) -> None:
+        self.state = state
+        people, worlds = self.people, self.worlds
+        people.remove_all()
+        worlds.remove_all()
+        hosts = {w["host"]: w for w in state.get("worlds", [])}
+
+        def _order(label: str, kind: str, who: Dict[str, Any]) -> Tuple[str, Callable[[], None]]:
+            return label, lambda: self._do(kind, id=who["id"])
+
+        for p in state.get("requests", []):
+            self._row(people, p["name"], "Wants to be friends", _order("Accept", "accept", p), _order("No", "decline", p))
+        for p in state.get("invites", []):
+            self._row(people, p["name"], "Invites you to a party", _order("Join", "enter", p), _order("No", "refuse", p))
+        party = state.get("party", [])
+        for i, p in enumerate(party):
+            mine = p["id"] == self.me
+            leads = party[0]["id"] == self.me
+            actions = [_order("Leave", "leave", p)] if mine else [_order("Remove", "kick", p)] if leads else []
+            self._row(people, p["name"], "Party" + (" leader" if i == 0 else ""), *actions)
+        members = {p["id"] for p in party}
+        for p in state.get("friends", []):
+            actions = []
+            if p["id"] in hosts:
+                actions.append(("Join", lambda w=hosts[p["id"]]: self._join(w)))
+            elif p["status"] != "offline" and p["id"] not in members:
+                actions.append(_order("Party", "invite", p))
+            actions.append(("Chat", lambda who=p["id"]: self._open_chat(who)))
+            row = self._row(people, p["name"], STATUS.get(p["status"], ""), *actions)
+            row.add_suffix(self._more(p))
+        for p in state.get("sent", []):
+            self._row(people, p["name"], "Hasn't answered yet", _order("Take Back", "decline", p))
+        for p in state.get("blocked", []):
+            self._row(people, p["name"], "Blocked", _order("Unblock", "unblock", p))
+        if people.get_row_at_index(0) is None:
+            self._row(people, "No friends yet" if state else "Not connected", "Add someone by their Minecraft name" if state else "")
+
+        for w in state.get("worlds", []):
+            if w["host"] != self.me:
+                about = f"{w['name']} • {w['players']}/{w['most']} • {w['version']}" + ("" if w["friend"] else " • Public")
+                self._row(worlds, w["title"], about, ("Join", lambda w=w: self._join(w)))
+        if worlds.get_row_at_index(0) is None:
+            self._row(worlds, "No open worlds right now", "Host yours in the game: pause menu, Pi Friends, Worlds")
+        self._fill_chats()
+        self._mark()
+
+    def _row(self, box: Gtk.ListBox, title: str, about: str, *actions: Tuple[str, Callable[[], None]]) -> Adw.ActionRow:
+        row = Adw.ActionRow(title=title, subtitle=about, use_markup=False)
+        for label, click in actions:
+            button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+            if label in ("Join", "Accept"):
+                button.add_css_class("suggested-action")
+            button.connect("clicked", lambda _b, click=click: click())
+            row.add_suffix(button)
+        box.append(row)
+        return row
+
+    def _more(self, person: Dict[str, Any]) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        popover = Gtk.Popover(child=box)
+        for label, kind in (("Remove Friend", "remove"), ("Block", "block")):
+            button = Gtk.Button(label=label)
+            button.add_css_class("flat")
+            button.connect("clicked", lambda _b, kind=kind: (popover.popdown(), self._do(kind, id=person["id"])))
+            box.append(button)
+        more = Gtk.MenuButton(icon_name="view-more-symbolic", valign=Gtk.Align.CENTER, popover=popover, tooltip_text="Remove or block")
+        more.add_css_class("flat")
+        return more
+
+    def _mark(self) -> None:
+        """The number on the tab: requests, invitations and unread chats."""
+        if self.tab is not None:
+            self.tab.set_badge_number(len(self.state.get("requests", [])) + len(self.state.get("invites", [])) + len(self.unread))
+
+    # Joining
+
+    def _join(self, world: Dict[str, Any]) -> None:
+        win = self.win
+        if win.game_process is not None:
+            self._do("go", id=world["host"])
+            return
+        version = world["version"]
+        profile = friends.profile_for(win.cfg, version)
+        if profile is not None:
+            win.join_friend(profile, world["host"])
+            return
+        reason = unavailable_reason("fabric", version)
+        if reason:
+            win.show_toast(f"This launcher can't join Minecraft {version} worlds. {reason}")
+            return
+        dlg = Adw.AlertDialog(
+            heading="New Profile Needed",
+            body=f"{world['name']}'s world uses Minecraft {version}. Create a profile with Fabric and Pi Client for it, and join?",
+        )
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("create", "Create and Join")
+        dlg.set_response_appearance("create", Adw.ResponseAppearance.SUGGESTED)
+
+        def _on_response(_d: Adw.AlertDialog, response: str) -> None:
+            if response == "create":
+                name = f"Friends {version}"
+                new = Profile(id=unique_profile_id(win.paths, win.cfg, name), name=name, mc_version=version, loader="fabric", pi_client=True)
+                win.cfg.profiles.append(new)
+                win.join_friend(new, world["host"])
+
+        dlg.connect("response", _on_response)
+        dlg.present(win)
+
+    # Chat
+
+    def _fill_chats(self) -> None:
+        now = self._chat()
+        names = {p["id"]: p["name"] for p in self.state.get("friends", [])}
+        if self.state.get("party"):
+            names = {PARTY: "Party", **names}
+        self.chat_ids = list(names)
+        self.filling = True
+        self.chat_model.splice(0, self.chat_model.get_n_items(), [n + (" •" if i in self.unread else "") for i, n in names.items()])
+        if now in names:
+            self.chat_pick.set_selected(self.chat_ids.index(now))
+        self.filling = False
+        self.text.set_sensitive(bool(names))
+        self._show_chat()
+
+    def _chat(self) -> str:
+        index = self.chat_pick.get_selected()
+        return self.chat_ids[index] if index < len(self.chat_ids) else ""
+
+    def _open_chat(self, who: str) -> None:
+        self.chat_pick.set_selected(self.chat_ids.index(who))
+        self.text.grab_focus()
+
+    def _on_screen(self) -> bool:
+        return self.win.stack.get_visible_child() is self and self.win.is_active()
+
+    def shown(self) -> None:
+        self._show_chat()
+
+    def _show_chat(self) -> None:
+        chat = self._chat()
+        self.log.get_buffer().set_text("\n".join(self.chats.get(chat, [])))
+        GLib.idle_add(lambda: (self.log_scroll.get_vadjustment().set_value(1e9), False)[1])
+        if self._on_screen() and chat in self.unread:
+            self.unread.discard(chat)
+            self._fill_chats()
+            self._mark()
+
+    def _said(self, message: Dict[str, Any]) -> None:
+        mine = message["from"] == self.me
+        chat = PARTY if message["to"] == PARTY else message["to"] if mine else message["from"]
+        clock = GLib.DateTime.new_from_unix_local(message["at"]).format("%H:%M")
+        lines = self.chats.setdefault(chat, [])
+        lines.append(f"{clock}  {'You' if mine else message['name']}: {message['text']}")
+        del lines[:-LONGEST_CHAT]
+        if not mine and not (self._on_screen() and chat == self._chat()):
+            self.unread.add(chat)
+            self.win.show_toast(f"{message['name']}: {message['text']}")
+        self._fill_chats()
+        self._mark()
+
+    def _say(self) -> None:
+        text, chat = self.text.get_text().strip(), self._chat()
+        if text and chat:
+            self._do("say", to=chat, text=text)
+            self.text.set_text("")

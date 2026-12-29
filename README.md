@@ -208,4 +208,4 @@ Every push to `main` that changes more than documentation is tested on GitHub's 
 
 To build the packages yourself, run `packaging/build_client.py` once, then `packaging/build-deb.sh` or `packaging/build-appimage.sh`. The Windows app is built with `packaging/build_windows.py` in an MSYS2 UCRT64 shell, and `packaging/windows/setup.iss` makes the installer.
 
-Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. 

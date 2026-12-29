@@ -14,7 +14,7 @@ from .system import replace_file
 JAR_FOLDER = Path(__file__).parent
 # Minecraft versions, and the jar made for them by packaging/build_client.py
 JARS = {r"26\.[34](\.\d+)?": "pi-client-mc26.jar", r"1\.21\.11": "pi-client-mc1.21.11.jar"}
-MENU_HELP = "HUD, friends, saved places, themes, zoom, performance switches and FPS tuning. Open it with Right Shift or from the pause menu."
+MENU_HELP = "HUD, friends, emotes, saved places, themes, zoom, performance switches and FPS tuning. Open it with Right Shift or from the pause menu."
 _ADD_MODS = "-Dfabric.addMods="
 
 

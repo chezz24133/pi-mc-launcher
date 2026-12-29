@@ -47,7 +47,8 @@ class FriendsPage(Gtk.Stack):
             description=(
                 "See who is online, chat, make a party and join each other's single-player worlds.\n\n"
                 f"This connects you to {GLib.markup_escape_text(host)}. It checks your Minecraft name with Mojang and stores "
-                "your friends. It never gets your login. Friends can see when you play."
+                "your friends. It never gets your login. Friends can see when you play. While you play, it learns who is on the same "
+                "server, so that Pi Client players there see each other and their emotes."
             ),
         )
         button = Gtk.Button(label="Turn On Friends", halign=Gtk.Align.CENTER)

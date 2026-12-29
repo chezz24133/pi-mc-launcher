@@ -24,21 +24,28 @@ ADDRESS, PLAY, PUT_SCREEN = (586, 498), (894, 498), (638, 542)
 two.OPTIONS = two.OPTIONS.replace("maxFps:20", "maxFps:60")  # or the pictures could not be smooth
 
 
+def pactl(*args: str) -> str:
+    return subprocess.run(["pactl", *args], capture_output=True, text=True, check=True).stdout
+
+
+def streams_on(speakers: str) -> int:
+    """How many programs play there."""
+    number = next(line.split()[0] for line in pactl("list", "short", "sinks").splitlines() if line.split()[1] == speakers)
+    return sum(line.split()[1] == number for line in pactl("list", "short", "sink-inputs").splitlines())
+
+
 def move_the_sound(game: two.Game) -> None:
-    """Headphones connect, and are gone again. The sound of the video has to follow both times."""
-    begins = "Video: the sound begins"
-    subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=headphones"], check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["pactl", "set-default-sink", "headphones"], check=True)
-    two.wait("the sound moves to the headphones", lambda: game.count(begins) == 2, 15)
-    time.sleep(4)
-    modules = subprocess.run(["pactl", "list", "short", "modules"], capture_output=True, text=True, check=True).stdout
-    for number, sink in re.findall(r"^(\d+)\s.*sink_name=(headphones|speakers|voice)", modules, re.M):
-        if sink != "voice":  # that one plays the microphone
-            subprocess.run(["pactl", "unload-module", number], check=True)
-    time.sleep(2)
-    subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=speakers"], check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["pactl", "set-default-sink", "speakers"], check=True)
-    two.wait("the sound comes back after a time without speakers", lambda: game.count(begins) >= 3, 20)
+    """Headphones connect, and are gone again. The voices in both games and the video have to follow each time."""
+    five_seconds = "Video: 5 seconds of sound"
+    headphones = pactl("load-module", "module-null-sink", "sink_name=headphones").strip()
+    pactl("set-default-sink", "headphones")
+    two.wait("all sound is on the headphones", lambda: streams_on("headphones") >= 3 and streams_on("speakers") == 0, 15)
+    before = game.count(five_seconds)
+    two.wait("the video plays on there", lambda: game.count(five_seconds) > before + 1, 20)
+    pactl("unload-module", headphones)
+    two.wait("all sound is on the speakers again", lambda: streams_on("speakers") >= 3, 15)
+    before = game.count(five_seconds)
+    two.wait("the video plays on there too", lambda: game.count(five_seconds) > before + 1, 20)
 
 
 def enter_world(game: two.Game) -> None:

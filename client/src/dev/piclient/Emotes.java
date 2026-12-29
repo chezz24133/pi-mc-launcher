@@ -29,7 +29,7 @@ import org.slf4j.LoggerFactory;
 /** Who is doing an emote right now, and who else on this server uses Pi Client. All of it on the game's main thread. */
 public final class Emotes {
     private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
-    private static final boolean TEST = Boolean.getBoolean("piclient.test"); // for tests/two_players.py
+    private static final boolean TEST = Boolean.getBoolean("piclient.test"); // for the tests with real games
     private static final int MOST_NEAR = 200; // the friends server takes no more
     private static final int ASK_EVERY = 40;
     private static final int MOST_BANDS = 4; // emotes you hear at once
@@ -121,6 +121,9 @@ public final class Emotes {
             return;
         }
         PLAYING.put(me.getUUID(), new Playing(emote, ticks));
+        if (TEST) {
+            LOG.info("My emote: {}", emote.id());
+        }
         if (mc.options.getCameraType().isFirstPerson()) {
             cameraBefore = mc.options.getCameraType();
             mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);

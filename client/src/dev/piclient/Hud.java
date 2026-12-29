@@ -78,7 +78,7 @@ public final class Hud {
         if (hint.isEmpty() && !Settings.menuSeen) {
             hint = "Press " + MenuScreen.keyName(Settings.menuKey) + " for Pi Client";
         }
-        if (!hint.isEmpty() && Compat.screen(mc) == null) {
+        if (!hint.isEmpty() && Compat.screen(mc) == null && !mc.options.keyPlayerList.isDown()) { // the Tab list is there
             int w = mc.font.width(hint);
             int x = (g.width() - w) / 2;
             g.fill(x - 4, 26, x + w + 4, 40, Settings.theme.panel());

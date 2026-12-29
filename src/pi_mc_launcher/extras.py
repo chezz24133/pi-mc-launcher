@@ -650,6 +650,16 @@ def versions_in_use(paths: LauncherPaths, cfg: LauncherConfig) -> set[str]:
     return used
 
 
+def desktop_command(command: List[str]) -> str:
+    """For the Exec line of a desktop entry."""
+
+    def _quote(arg: str) -> str:
+        # Desktop Entry quoting: escape inside double quotes, then double % so it isn't a field code
+        return '"' + re.sub(r'([\\"`$])', r"\\\1", arg).replace("%", "%%") + '"'
+
+    return " ".join(arg if re.fullmatch(r"python3|--[a-z]+", arg) else _quote(arg) for arg in command)
+
+
 def create_desktop_shortcut(profile: Profile, launcher_py: Path, apps_dir: Optional[Path] = None) -> Path:
     """Add an app-menu entry that starts this profile directly."""
     if IS_WINDOWS:
@@ -661,13 +671,7 @@ def create_desktop_shortcut(profile: Profile, launcher_py: Path, apps_dir: Optio
         return dest
     base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
     apps = apps_dir or base / "applications"
-
-    def _quote(arg: str) -> str:
-        # Desktop Entry quoting: escape inside double quotes, then double % so it isn't a field code
-        return '"' + re.sub(r'([\\"`$])', r"\\\1", arg).replace("%", "%%") + '"'
-
-    program, *args = launch_command(launcher_py)
-    command = " ".join([program if program == "python3" else _quote(program), *map(_quote, args)])
+    command = desktop_command([*launch_command(launcher_py), "--launch", profile.id])
     name = " ".join(profile.name.split()).replace("\\", "")
     safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "_", profile.id)
     dest = apps / f"pimc-{safe_id}.desktop"
@@ -676,7 +680,7 @@ def create_desktop_shortcut(profile: Profile, launcher_py: Path, apps_dir: Optio
         "[Desktop Entry]\nType=Application\n"
         f"Name=Minecraft: {name}\n"
         f"Comment=Minecraft {profile.mc_version} ({profile.loader})\n"
-        f"Exec={command} --launch {_quote(profile.id)}\n"
+        f"Exec={command}\n"
         "Icon=applications-games\nTerminal=false\nCategories=Game;\n",
     )
     return dest

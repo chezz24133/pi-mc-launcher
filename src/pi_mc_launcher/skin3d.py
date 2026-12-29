@@ -751,6 +751,7 @@ class SkinViewer3D(Gtk.Box):
 
         self.set_textures(None, None, False, "Player")
         self.connect("destroy", lambda _w: self._stop_animation())
+        self.connect("map", lambda _w: self._start_animation())
 
     def _start_animation(self) -> None:
         if self._anim_source_id == 0 and self.has_cape and self.show_cape and self.wavy_cape_enabled:
@@ -773,7 +774,7 @@ class SkinViewer3D(Gtk.Box):
             self._anim_source_id = 0
 
     def _on_anim_tick(self) -> bool:
-        if not (self.has_cape and self.show_cape and self._cape_strips):
+        if not (self.has_cape and self.show_cape and self._cape_strips and self.get_mapped()):
             self._anim_source_id = 0
             return False
         now = time.monotonic()
@@ -781,8 +782,7 @@ class SkinViewer3D(Gtk.Box):
         self._last_anim_ts = now
         self._wave_phase = (self._wave_phase + dt * 2.2) % (math.tau * 100.0)
         self._wind_boost *= max(0.0, 1.0 - dt * 3.5)
-        if self.get_mapped():
-            self._render_frame()
+        self._render_frame()
         return True
 
     def set_textures(

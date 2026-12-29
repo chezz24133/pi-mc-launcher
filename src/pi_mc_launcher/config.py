@@ -378,6 +378,7 @@ class LauncherConfig:
     keep_auto_snapshots: int = 0  # 0 = keep all automatic snapshots
     check_updates: bool = True
     notify_off: List[str] = field(default_factory=list)  # kinds of notifications the player switched off
+    background: bool = False  # closing the window only hides it
     friends: bool = False  # connect to the friends server
     friends_server: str = FRIENDS_SERVER
     microsoft_app_id: str = ""  # your own app at Microsoft, for signing in through the browser
@@ -602,6 +603,7 @@ def load_config(paths: LauncherPaths) -> LauncherConfig:
         check_updates=bool(raw.get("check_updates", True)),
         skipped_update=str(raw.get("skipped_update") or ""),
         notify_off=[str(kind) for kind in off] if isinstance(off := raw.get("notify_off"), list) else [],
+        background=bool(raw.get("background", False)),
         friends=bool(raw.get("friends", False)),
         microsoft_app_id=str(raw.get("microsoft_app_id") or ""),
         friends_server=server if re.fullmatch(r"wss?://[^/\s]+", server) else FRIENDS_SERVER,
@@ -629,6 +631,7 @@ def save_config(paths: LauncherPaths, cfg: LauncherConfig) -> None:
         "check_updates": cfg.check_updates,
         "skipped_update": cfg.skipped_update,
         "notify_off": cfg.notify_off,
+        "background": cfg.background,
         "friends": cfg.friends,
         "friends_server": cfg.friends_server,
         "microsoft_app_id": cfg.microsoft_app_id,

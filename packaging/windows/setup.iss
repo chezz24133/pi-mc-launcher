@@ -40,10 +40,35 @@ Name: "{autodesktop}\PiMC Launcher"; Filename: "{app}\bin\PiMC-Launcher.exe"; Ap
 Filename: "{app}\bin\PiMC-Launcher.exe"; Description: "{cm:LaunchProgram,PiMC Launcher}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\bin\PiMC-Launcher.exe"; Flags: nowait; Check: IsUpdate
 
+[UninstallDelete]
+Type: files; Name: "{userstartup}\PiMC Launcher.lnk"
+
 [Code]
 function IsUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:update|no}') = 'yes';
+end;
+
+{ It may run in the background, without a window }
+procedure QuitLauncher;
+var
+  Code, Tries: Integer;
+begin
+  if not CheckForMutexes('PiMCLauncherRunning') then
+    Exit;
+  Exec(ExpandConstant('{app}\bin\PiMC-Launcher.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Tries := 0;
+  while CheckForMutexes('PiMCLauncherRunning') and (Tries < 50) do
+  begin
+    Sleep(200);
+    Tries := Tries + 1;
+  end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  QuitLauncher;
+  Result := True;
 end;
 
 { The launcher starts this installer to update itself, and then closes }
@@ -51,6 +76,8 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Tries: Integer;
 begin
+  if not IsUpdate then
+    QuitLauncher;
   Tries := 0;
   while CheckForMutexes('PiMCLauncherRunning') and (Tries < 150) do
   begin

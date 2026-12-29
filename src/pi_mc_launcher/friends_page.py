@@ -28,7 +28,7 @@ class FriendsPage(Gtk.Stack):
         self.client: Optional[friends.FriendsClient] = None
         self.account = ""  # the player the client signed in as
         self.state: Dict[str, Any] = {}
-        self.news = friends.News()
+        self.news = friends.News(tell_waiting=win.starts_hidden)
         self.me = ""
         self.chats: Dict[str, List[str]] = {}
         self.unread: set[str] = set()
@@ -383,7 +383,7 @@ class FriendsPage(Gtk.Stack):
         self.text.grab_focus()
 
     def _on_screen(self) -> bool:
-        return self.win.stack.get_visible_child() is self and self.win.is_active()
+        return self.win.stack.get_visible_child() is self and self.win.get_mapped() and self.win.is_active()
 
     def shown(self) -> None:
         self._show_chat()

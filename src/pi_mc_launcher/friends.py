@@ -65,11 +65,12 @@ class News:
 
     AWAY = 120  # seconds; who was gone for less only restarted something, or the connection was bad
 
-    def __init__(self) -> None:
+    def __init__(self, tell_waiting: bool = False) -> None:
+        """`tell_waiting`: also about requests from before the launcher started, when nobody sees the Friends page."""
         self._here: Set[str] = set()
         self._left: Dict[str, float] = {}  # when friends went offline
         self._friends: Set[str] = set()
-        self._asked: Optional[Set[Tuple[str, str]]] = None
+        self._asked: Optional[Set[Tuple[str, str]]] = set() if tell_waiting else None
         self._fresh = True
 
     def lost(self, now: float) -> None:
@@ -82,7 +83,7 @@ class News:
         """("requests" / "invites" / "online", who) for everything new."""
         news = []
         asked = {(kind, p["id"]): p for kind in ("requests", "invites") for p in state.get(kind, [])}
-        if self._asked is not None:  # the ones from before the launcher started are on the Friends page
+        if self._asked is not None:
             news += [(kind, p) for (kind, who), p in asked.items() if (kind, who) not in self._asked]
         self._asked = set(asked)
         friends = {p["id"]: p for p in state.get("friends", [])}

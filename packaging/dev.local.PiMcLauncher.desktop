@@ -8,3 +8,8 @@ Terminal=false
 Categories=Game;
 Keywords=minecraft;mods;fabric;forge;
 StartupWMClass=dev.local.PiMcLauncher
+Actions=quit;
+
+[Desktop Action quit]
+Name=Quit PiMC Launcher
+Exec=pimc-launcher --quit

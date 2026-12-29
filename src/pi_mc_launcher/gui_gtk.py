@@ -11,7 +11,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import gi
 
@@ -19,7 +19,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .accounts import (
     ensure_fresh_account,
@@ -89,6 +89,7 @@ from .extras import (
 from .friends import launch_flags
 from .friends_page import FriendsPage
 from .notifications import KINDS, Notifier
+from .running import Doorbell, start_at_login, starts_at_login
 from .loaders import extract_loader_version, install_loader_version, is_loader_installed, list_loader_versions
 from .mods import (
     SUPPORTED_MOD_LOADERS,
@@ -187,8 +188,10 @@ def _icon_file() -> str:
 class PiMcLauncherWindow(Adw.ApplicationWindow):
     """Main native Libadwaita launcher window."""
 
-    def __init__(self, app: Adw.Application, data_dir: Optional[Path] = None) -> None:
+    def __init__(self, app: Adw.Application, data_dir: Optional[Path] = None, hidden: bool = False) -> None:
         super().__init__(application=app, title="PiMC Launcher")
+        self.starts_hidden = hidden
+        self._told_hidden = hidden
         self.set_default_size(1100, 700)
         self.set_size_request(760, 480)
 
@@ -986,15 +989,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         """
         if kind in self.cfg.notify_off:
             return
-        if toast:
+        if toast and self.get_visible():
             text = f"{title}: {body}" if body else title
             self.friends_page.notice(text, "Show", (lambda: click("default")) if click else None)
 
         def _clicked(button: str, token: str) -> None:
             if button != "no":
-                if token:
-                    self.set_startup_id(token)  # without it the desktop only says that the window is ready
-                self.present()
+                self.come_back(token)
             if click:
                 click(button)
 
@@ -1138,23 +1139,70 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         _add("<Control>Return", self._on_play_clicked)
         _add("<Control>comma", self._open_settings_dialog)
         _add("F5", self._refresh_all)
+        _add("<Control>q", self.quit_launcher)
         for i, name in enumerate(("play", "mods", "worlds", "servers", "friends", "versions", "accounts"), start=1):
             _add(f"<Control>{i}", lambda n=name: self.stack.set_visible_child_name(n))
         self.add_controller(ctrl)
 
     def _on_close_request(self, _w: Gtk.Window) -> bool:
+        if self.cfg.background:
+            self._hide()
+            return True
         if self.game_process is None:
             self.friends_page.close()
             return False
+        self._ask_to_quit()
+        return True
+
+    def _hide(self) -> None:
+        """The launcher goes on without its window."""
+        if self.friends_page.call.line is not None:
+            self.friends_page.call.hang_up()  # no microphone or webcam without a window that shows it
+        self.set_visible(False)
+        if not self._told_hidden:
+            self._told_hidden = True
+
+            def _click(button: str, token: str) -> None:
+                self.quit_launcher() if button == "quit" else self.come_back(token)
+
+            text = "It tells you about friends and downloads. To end it, press Quit in its settings."
+            self.notifier.show("hidden", "PiMC Launcher keeps running", text, _click, (("quit", "Quit"),), brief=True)
+
+    def come_back(self, token: str = "") -> None:
+        if token:
+            self.set_startup_id(token)  # without it the desktop only says that the window is ready
+        self.present()
+
+    def quit_launcher(self) -> None:
+        if self.game_process is None:
+            self.friends_page.close()
+            self.get_application().quit()
+        else:
+            self.present()
+            self._ask_to_quit()
+
+    def on_order(self, order: Dict[str, object]) -> None:
+        """The launcher was started again while this one runs."""
+        what = order.get("do")
+        if what == "quit":
+            self.quit_launcher()
+        elif what in ("show", "launch"):
+            self.come_back(str(order.get("token") or ""))
+            if what == "launch":
+                if self.is_busy or self.game_process is not None:
+                    self._toast("Something is already running. Try again when it is done.")
+                else:
+                    self.launch_profile_by_id(str(order.get("profile")))
+
+    def _ask_to_quit(self) -> None:
         dlg = Adw.AlertDialog(
             heading="Minecraft Is Still Running",
             body="The game keeps running if you close the launcher, but this session's playtime and crash help are lost.",
         )
         dlg.add_response("cancel", "Keep Open")
         dlg.add_response("quit", "Close Launcher")
-        dlg.connect("response", lambda _d, resp: self.destroy() if resp == "quit" else None)
+        dlg.connect("response", lambda _d, resp: (self.friends_page.close(), self.destroy()) if resp == "quit" else None)
         dlg.present(self)
-        return True
 
     def _on_tab_changed(self, _s: Adw.ViewStack, _pspec) -> None:
         if self.stack.get_visible_child_name() == "worlds":
@@ -2917,6 +2965,12 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     )
 
                     def _quit_app() -> bool:
+                        if self.cfg.background:
+                            self._set_busy(False)
+                            self.progress_bar.set_fraction(0.0)
+                            self.status_lbl.set_text("Ready")
+                            self._hide()
+                            return False
                         app = self.get_application()
                         if app is not None:
                             app.quit()
@@ -3150,6 +3204,24 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             notes.add_row(note_rows[kind])
         grp.add(notes)
 
+        sw_bg = Adw.SwitchRow(
+            title="Keep Running in the Background",
+            subtitle="Closing the window only hides it, so you still get notifications. Open the launcher again to bring it back.",
+            active=self.cfg.background,
+        )
+        grp.add(sw_bg)
+        at_login = starts_at_login()
+        sw_login = Adw.SwitchRow(
+            title="Start at Login", subtitle="Starts hidden in the background", active=self.cfg.background and at_login
+        )
+        sw_bg.bind_property("active", sw_login, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+        grp.add(sw_login)
+        quit_row = Adw.ActionRow(title="Quit Launcher", subtitle="Ends it, also in the background (Ctrl+Q)")
+        quit_btn = Gtk.Button(label="Quit", valign=Gtk.Align.CENTER)
+        quit_btn.connect("clicked", lambda _b: (dlg.close(), self.quit_launcher()))
+        quit_row.add_suffix(quit_btn)
+        grp.add(quit_row)
+
         sw_sb = Adw.SwitchRow(
             title="Server Browser",
             subtitle="Show public Minecraft server browser alongside your bookmarked servers",
@@ -3226,6 +3298,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.cfg.auto_close = sw_ac.get_active()
             self.cfg.keep_auto_snapshots = int(spin.get_value())
             self.cfg.check_updates = sw_up.get_active()
+            self.cfg.background = sw_bg.get_active()
+            login = self.cfg.background and sw_login.get_active()
+            if login != at_login:
+                try:
+                    start_at_login(login, LAUNCHER_PY)
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    GLib.idle_add(lambda e=str(exc): (self._toast(f"Could not change Start at Login: {e}"), False)[1])
             self.cfg.notify_off = [kind for kind, row in note_rows.items() if not row.get_active()]
             self._updating_ui = True
             try:
@@ -3342,11 +3421,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
     def _restart_launcher(self, command: List[str]) -> None:
         if self._block_while_running():
             return
+        self.get_application().stop_listening()  # or the new one would only wake this one up
         try:
             subprocess.Popen(command, env=child_env(), start_new_session=True)
         except OSError as exc:
             self._toast(f"Could not restart: {exc}")
             return
+        self.friends_page.close()
         self.destroy()
 
     def _populate_servers_list(self) -> None:
@@ -4168,26 +4249,46 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 class PiMcLauncherApplication(Adw.Application):
     """Libadwaita application wrapper."""
 
-    def __init__(self, data_dir: Optional[Path] = None, launch_profile: str = "") -> None:
+    def __init__(self, data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False) -> None:
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         self._data_dir = data_dir
         self._launch_profile = launch_profile
+        self._background = background
+        self._doorbell: Optional[Doorbell] = None
         self._win: Optional[PiMcLauncherWindow] = None
 
     def do_activate(self) -> None:  # noqa: N802
         if self._win is None:
-            self._win = PiMcLauncherWindow(self, data_dir=self._data_dir)
+            self._win = PiMcLauncherWindow(self, data_dir=self._data_dir, hidden=self._background)
             if self._launch_profile:
                 GLib.idle_add(self._win.launch_profile_by_id, self._launch_profile)
+            if self._background:
+                return
         self._win.present()
 
+    def listen(self) -> None:
+        def _on_order(order: Dict[str, object]) -> None:
+            GLib.idle_add(lambda: (self._win.on_order(order) if self._win else None, False)[1])
+
+        try:
+            self._doorbell = Doorbell(LauncherPaths(self._data_dir).root, _on_order)
+        except OSError:
+            pass  # then a second start opens a second launcher
+
+    def stop_listening(self) -> None:
+        if self._doorbell is not None:
+            self._doorbell.close()
+            self._doorbell = None
+
     def do_shutdown(self) -> None:  # noqa: N802
+        self.stop_listening()
         if self._win is not None:
             self._win.notifier.close()
         Adw.Application.do_shutdown(self)
 
 
-def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "") -> int:
+def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False) -> int:
     """Start the native GTK4 + Libadwaita GUI."""
-    app = PiMcLauncherApplication(data_dir=data_dir, launch_profile=launch_profile)
+    app = PiMcLauncherApplication(data_dir=data_dir, launch_profile=launch_profile, background=background)
+    app.listen()
     return app.run(None)

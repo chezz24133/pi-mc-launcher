@@ -355,6 +355,54 @@ class TestPiClient(TempDataCase):
         self.assertTrue(config.load_config(self.paths).active_profile().pi_client)
 
 
+class TestRunning(TempDataCase):
+    def test_a_second_start_reaches_the_first(self) -> None:
+        import queue
+
+        from pi_mc_launcher.running import FILE, Doorbell, ask
+
+        folder, orders = self.tmp, queue.Queue()
+        self.assertFalse(ask(folder, {"do": "show"}))
+        first = Doorbell(folder, orders.put)
+        if os.name != "nt":
+            self.assertEqual((folder / FILE).stat().st_mode & 0o777, 0o600)
+        self.assertTrue(ask(folder, {"do": "launch", "profile": "ä"}))
+        self.assertEqual(orders.get(timeout=3), {"do": "launch", "profile": "ä"})
+        there = json.loads((folder / FILE).read_text())
+        (folder / FILE).write_text(json.dumps({**there, "word": "wrong"}))
+        self.assertFalse(ask(folder, {"do": "quit"}))
+        (folder / FILE).write_text(json.dumps(there))
+        first.close()
+        self.assertFalse((folder / FILE).exists())
+        (folder / FILE).write_text(json.dumps(there))  # it crashed
+        self.assertFalse(ask(folder, {"do": "show"}))
+        self.assertTrue(orders.empty())
+
+    @unittest.skipIf(os.name == "nt", "Linux only")
+    def test_start_at_login(self) -> None:
+        from pi_mc_launcher import running
+
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.tmp)}):
+            self.assertFalse(running.starts_at_login())
+            running.start_at_login(True, Path("/opt/my launcher/launcher.py"))
+            self.assertTrue(running.starts_at_login())
+            text = running.login_file().read_text()
+            self.assertIn('Exec=python3 "/opt/my launcher/launcher.py" --background\n', text)
+            running.start_at_login(False, Path("x"))
+            self.assertFalse(running.starts_at_login())
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_start_at_login_on_windows(self) -> None:
+        from pi_mc_launcher import running
+
+        with mock.patch.dict(os.environ, {"APPDATA": str(self.tmp)}):
+            running.start_at_login(True, Path("C:/launcher.py"))
+            self.assertTrue(running.starts_at_login())
+            self.assertIn("--background".encode("utf-16-le"), running.login_file().read_bytes())
+            running.start_at_login(False, Path("x"))
+            self.assertFalse(running.starts_at_login())
+
+
 class TestLauncherUpdates(TempDataCase):
     def release(self, tag: str, payload: bytes = b"new", digest: str = "") -> dict:
         digest = digest or "sha256:" + hashlib.sha256(payload).hexdigest()

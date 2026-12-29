@@ -23,7 +23,9 @@ public final class Film {
     private static final Identifier SHRINK = Identifier.fromNamespaceAndPath(Bloom.NAMESPACE, "shrink");
     private static RenderTarget small;
     private static long next;
-    private static boolean waiting; // a picture is still on its way from the graphics chip
+    private static final int MOST_WAITING = 3;
+    private static int waiting; // pictures still on their way from the graphics chip
+    private static int usual; // frames for the window since the last one of the camera
     private static boolean filming;
     private static CameraType before;
     private static Boolean smartBefore;
@@ -36,11 +38,16 @@ public final class Film {
     }
 
     private static boolean due(Call.Show what) {
-        return Call.active() && Call.show == what && !waiting && System.nanoTime() - next >= 0;
+        return Call.active() && Call.show == what && waiting < MOST_WAITING && System.nanoTime() - next >= 0;
     }
 
     /** Before a frame. Returns true if one for the camera has to be drawn first; {@link #end} has to follow it. */
     public static boolean begin(Minecraft mc) {
+        if (!filming) {
+            Call.frame();
+            Video.frame();
+            usual++;
+        }
         boolean live = Call.active() && Call.show == Call.Show.WORLD && mc.player != null && Props.camera(mc) != null;
         if (live != (smartBefore != null)) { // what one camera can't see would be missing for the other
             if (live) {
@@ -51,10 +58,11 @@ public final class Film {
                 smartBefore = null;
             }
         }
-        if (filming || !live || !due(Call.Show.WORLD)) {
+        if (filming || !live || usual < 2 || !due(Call.Show.WORLD)) { // at least every second frame is for you
             return false;
         }
         filming = true;
+        usual = 0;
         before = mc.options.getCameraType();
         mc.options.setCameraType(CameraType.THIRD_PERSON_BACK); // you are in the picture, and your hand isn't
         return true;
@@ -79,7 +87,8 @@ public final class Film {
         if (small == null) {
             small = Compat.newTarget(full, Jpeg.WIDTH, Jpeg.HEIGHT);
         }
-        next = System.nanoTime() + Call.show.pause;
+        long now = System.nanoTime();
+        next = Math.max(next + Call.pause(), now - Call.pause() / 2); // a late one must not delay all that follow
         FrameGraphBuilder frame = new FrameGraphBuilder();
         Map<Identifier, ResourceHandle<RenderTarget>> targets = new HashMap<>();
         targets.put(FULL, frame.importExternal("main", full));
@@ -96,9 +105,9 @@ public final class Film {
             }
         });
         frame.execute(pool);
-        waiting = true;
+        waiting++;
         Screenshot.takeScreenshot(small, image -> {
-            waiting = false;
+            waiting--;
             try (image) {
                 Call.filmed(image.getPixels());
             }

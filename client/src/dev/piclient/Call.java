@@ -4,6 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -33,22 +35,22 @@ public final class Call {
     private static final Identifier BELL = Identifier.withDefaultNamespace("block.note_block.bell");
     private static final int SOUND = 1;
     private static final int PICTURE = 2;
+    private static final int VIDEO_SOUND = 3;
+    private static final int VIDEO_RATE = 24_000;
     private static final int ID = 16; // bytes in front of what others send
     private static final int LATE = 25; // packets of sound that wait before all of them are too old
     static final int SLOTS = 8; // textures for pictures, as many as players fit in a call
 
     /** What you let the others see. The names are the ones the friends server knows. */
     enum Show {
-        NOTHING("", "Nothing", 0), WEBCAM("webcam", "Webcam", 10), GAME("game", "My game", 8), WORLD("world", "World camera", 5);
+        NOTHING("", "Nothing"), WEBCAM("webcam", "Webcam"), GAME("game", "My game"), WORLD("world", "Camera"), VIDEO("video", "Video");
 
         final String id;
         final String title;
-        final long pause;
 
-        Show(String id, String title, int perSecond) {
+        Show(String id, String title) {
             this.id = id;
             this.title = title;
-            this.pause = perSecond == 0 ? 0 : 1_000_000_000L / perSecond;
         }
 
         static String title(String id) {
@@ -76,13 +78,62 @@ public final class Call {
     /** One call, from picking up to hanging up. */
     private static final class Line {
         final BlockingQueue<byte[]> sound = new LinkedBlockingQueue<>();
+        final Map<String, Reel> reels = new HashMap<>(); // only for the main thread
         final AtomicReference<int[]> camera = new AtomicReference<>(); // to be packed
         final AtomicReference<byte[]> picture = new AtomicReference<>(); // to be sent
         final Voice voice = new Voice();
         boolean recording;
         int heard;
+        int videoHeard;
         boolean filming;
+        final Map<String, Integer> counts = new HashMap<>();
+        final Map<String, Long> since = new HashMap<>();
     }
+
+    /** Pictures of someone else. The network brings them in heaps; this shows them as evenly as they were taken. */
+    private static final class Reel {
+        final ArrayDeque<int[]> waiting = new ArrayDeque<>();
+        double pause = 60e6; // nanoseconds between two of them, on average
+        long came;
+        long shown;
+        boolean flowing;
+
+        void add(int[] colors) {
+            long now = System.nanoTime();
+            if (now - came < 1_000_000_000L) {
+                pause += (now - came - pause) * 0.08;
+            }
+            came = now;
+            waiting.add(colors);
+            if (waiting.size() > 5) {
+                waiting.remove();
+            }
+        }
+
+        /** The one to show now, or null. One waits in reserve, and nobody notices when the next is late. */
+        int[] next(long now) {
+            if (waiting.isEmpty()) {
+                flowing &= now - shown < pause * 2;
+                return null;
+            }
+            if (!flowing && waiting.size() < 2 && now - came < pause) {
+                return null;
+            }
+            double speed = waiting.size() > 2 ? 0.75 : waiting.size() == 2 ? 0.97 : 1.03;
+            if (flowing && now - shown < pause * speed) {
+                return null;
+            }
+            shown = flowing && now - shown < pause * 2 ? shown + (long) (pause * speed) : now;
+            flowing = true;
+            return waiting.remove();
+        }
+    }
+
+    private static final int MOST_PER_SECOND = 20;
+    private static final int LEAST_PER_SECOND = 6;
+    private static final int UPLOAD = 180_000; // bytes in a second that one player may use for pictures
+    private static final int TOGETHER = 1_600_000; // and all copies of all pictures, a bit less than the server passes on
+    private static final int GOOD_SIZE = 7_000;
 
     private static People people = new People();
     static final Map<String, String> CALLERS = new LinkedHashMap<>(); // who is calling you, and their names
@@ -165,6 +216,9 @@ public final class Call {
         for (Member m : people.members) { // the last picture of something else would be wrong now
             if (!m.id.equals(Friends.me) && before.members.stream().noneMatch(b -> b.id.equals(m.id) && b.shows.equals(m.shows))) {
                 SEEN.remove(m.id);
+                if (live != null) {
+                    live.reels.remove(m.id);
+                }
             }
         }
         if (TEST) {
@@ -177,6 +231,8 @@ public final class Call {
             return;
         }
         show = what;
+        live.camera.set(null); // or a last picture of something else would go out
+        live.picture.set(null);
         SEEN.remove(Friends.me);
         tell();
         startCamera();
@@ -209,6 +265,29 @@ public final class Call {
         record();
     }
 
+    private static int bytesPerSecond() {
+        List<Member> all = people.members;
+        long showing = all.stream().filter(m -> !m.shows.isEmpty()).count();
+        return (int) Math.min(UPLOAD, TOGETHER / Math.max(1, showing * (all.size() - 1)));
+    }
+
+    private static int perSecond() {
+        return Math.clamp(bytesPerSecond() / GOOD_SIZE, LEAST_PER_SECOND, MOST_PER_SECOND);
+    }
+
+    /** Nanoseconds between two pictures of yours. Fewer when many players show something at once. */
+    static long pause() {
+        return 1_000_000_000L / perSecond();
+    }
+
+    /** What the others hear of the video you show them. */
+    static void shareSound(byte[] packet) {
+        Line line = live;
+        if (line != null) {
+            line.sound.add(packet(VIDEO_SOUND, packet));
+        }
+    }
+
     private static void talk(Line line, String ticket) throws IOException, InterruptedException {
         try (Wire wire = Wire.open(Friends.SERVER + "/media", true)) {
             wire.send(ticket);
@@ -219,11 +298,11 @@ public final class Call {
                         line.sound.clear();
                     }
                     if (next != null) {
-                        send(wire, SOUND, next);
+                        wire.send(next, next.length);
                     }
                     byte[] picture = line.picture.getAndSet(null);
                     if (picture != null) {
-                        send(wire, PICTURE, picture);
+                        wire.send(picture, picture.length);
                     }
                 }
                 wire.close();
@@ -234,17 +313,26 @@ public final class Call {
                     String from = HexFormat.of().formatHex(data, 0, ID);
                     if (data[ID] == SOUND) {
                         byte[] sound = Arrays.copyOfRange(data, ID + 1, data.length);
-                        line.voice.hear(from, sound);
+                        line.voice.hear(from, sound, Voice.RATE);
                         later(line, () -> {
                             SPOKE.put(from, System.nanoTime());
                             if (TEST && ++line.heard % 100 == 0) {
                                 LOG.info("Sound of {}: {}", from, Math.round(Voice.loudness(Adpcm.decode(sound, 0))));
                             }
                         });
+                    } else if (data[ID] == VIDEO_SOUND) {
+                        line.voice.hear(from + " video", Arrays.copyOfRange(data, ID + 1, data.length), VIDEO_RATE);
+                        if (TEST) {
+                            later(line, () -> {
+                                if (++line.videoHeard % 100 == 0) {
+                                    LOG.info("Video sound of {}", from);
+                                }
+                            });
+                        }
                     } else if (data[ID] == PICTURE) {
                         try {
                             int[] colors = Jpeg.read(data, ID + 1);
-                            later(line, () -> picture(from, colors));
+                            later(line, () -> line.reels.computeIfAbsent(from, id -> new Reel()).add(colors));
                         } catch (IOException | RuntimeException e) {
                             LOG.debug("Call: a picture could not be read: {}", e.toString());
                         }
@@ -257,11 +345,11 @@ public final class Call {
         }
     }
 
-    private static void send(Wire wire, int kind, byte[] data) throws IOException, InterruptedException {
+    private static byte[] packet(int kind, byte[] data) {
         byte[] packet = new byte[data.length + 1];
         packet[0] = (byte) kind;
         System.arraycopy(data, 0, packet, 1, data.length);
-        wire.send(packet, packet.length);
+        return packet;
     }
 
     private static void later(Line line, Runnable work) {
@@ -287,7 +375,7 @@ public final class Call {
             boolean found = true;
             try {
                 found = Voice.record(() -> live == line && mic, packet -> {
-                    line.sound.add(packet);
+                    line.sound.add(packet(SOUND, packet));
                     later(line, () -> SPOKE.put(Friends.me, System.nanoTime()));
                 });
             } finally {
@@ -317,7 +405,7 @@ public final class Call {
             try {
                 while (live == line && show != Show.NOTHING) {
                     if (show == Show.WEBCAM) {
-                        Webcam.run(() -> live == line && show == Show.WEBCAM, Show.WEBCAM.pause, colors -> pack(line, jpeg, colors));
+                        Webcam.run(() -> live == line && show == Show.WEBCAM, Call::pause, colors -> pack(line, jpeg, colors));
                     }
                     int[] colors = line.camera.getAndSet(null);
                     if (colors == null) {
@@ -339,12 +427,38 @@ public final class Call {
     }
 
     private static void pack(Line line, Jpeg jpeg, int[] colors) throws IOException {
-        line.picture.set(jpeg.write(colors));
+        line.picture.set(packet(PICTURE, jpeg.write(colors, bytesPerSecond() / perSecond())));
         later(line, () -> {
             if (show != Show.NOTHING) {
                 picture(Friends.me, colors);
             }
         });
+    }
+
+    /** Before each frame of the game. */
+    static void frame() {
+        Line line = live;
+        if (line != null) {
+            long now = System.nanoTime();
+            line.reels.forEach((from, reel) -> {
+                int[] colors = reel.next(now);
+                if (colors != null) {
+                    picture(from, colors);
+                    count(line, from);
+                }
+            });
+        }
+    }
+
+    /** For the tests: how many pictures of someone really reach the screen. */
+    private static void count(Line line, String from) {
+        if (TEST && line.counts.merge(from, 1, Integer::sum) % 100 == 0) {
+            long now = System.nanoTime();
+            Long before = line.since.put(from, now);
+            if (before != null) {
+                LOG.info("Pictures of {}: {} a second", from, Math.round(100e9 / (now - before)));
+            }
+        }
     }
 
     /** A picture that the game drew. */
@@ -386,9 +500,12 @@ public final class Call {
         return last != null && System.nanoTime() - last < 300_000_000L;
     }
 
-    /** Whose picture the screen with this number shows: the others in turn, or your own while they show nothing. */
+    /** What the screen with this number shows: your video, then the others in turn, or your own picture if there is neither. */
     static int slotForScreen(int number) {
-        List<Integer> others = people.members.stream().filter(m -> !m.id.equals(Friends.me)).map(m -> slot(m.id)).filter(s -> s >= 0).toList();
+        List<Integer> others = new ArrayList<>(people.members.stream().filter(m -> !m.id.equals(Friends.me)).map(m -> slot(m.id)).filter(s -> s >= 0).toList());
+        if (Video.visible()) {
+            others.addFirst(Video.SLOT);
+        }
         return others.isEmpty() ? slot(Friends.me) : others.get(number % others.size());
     }
 

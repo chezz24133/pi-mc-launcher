@@ -1,0 +1,5 @@
+adaptivedemux2 app asf audioconvert audioparsers audioresample autodetect avi coreelements dash deinterlace directsound faad flac flv
+hls icydemux id3demux isomp4 jpeg matroska mediafoundation mpegtsdemux mpg123 multipart ogg openh264 opus opusparse playback png
+alsa pulseaudio rtp rtpmanager rtsp soup tcp theora typefindfunctions udp videoconvertscale videocrop videorate video4linux2
+videoparsersbad volume vorbis vpx wasapi wasapi2 wavparse
+audiotestsrc videotestsrc

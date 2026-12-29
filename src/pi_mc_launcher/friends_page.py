@@ -8,6 +8,7 @@ from gi.repository import Adw, GLib, Gtk, Pango
 
 from . import friends
 from .accounts import ensure_fresh_account
+from .call_panel import CallPanel
 from .config import Profile, save_config, unique_profile_id
 from .pi_client import unavailable_reason
 
@@ -70,6 +71,8 @@ class FriendsPage(Gtk.Stack):
         off.connect("clicked", lambda _b: self._switch(False))
         top.append(off)
         left.append(top)
+        self.call = CallPanel(self)
+        left.append(self.call)
         add = Gtk.Box(spacing=6)
         self.name = Gtk.Entry(placeholder_text="Add a friend by Minecraft name", hexpand=True, max_length=16)
         self.name.connect("activate", lambda _e: self._add())
@@ -138,6 +141,7 @@ class FriendsPage(Gtk.Stack):
             self.client = None
             self.chats.clear()
             self.unread.clear()
+            self.call.over()
             self._set_state({})
         if cfg.friends and self.client is None:
             name = self.account = cfg.active_account
@@ -154,6 +158,7 @@ class FriendsPage(Gtk.Stack):
             )
 
     def close(self) -> None:
+        self.call.over()
         if self.client:
             self.client.stop()
             self.client = None
@@ -162,6 +167,7 @@ class FriendsPage(Gtk.Stack):
         self.status.set_text(text)
         self.status.set_tooltip_text(text)
         if not text.startswith("Online"):
+            self.call.over()
             self._set_state({})
 
     def _on_message(self, message: Dict[str, Any]) -> None:
@@ -173,23 +179,29 @@ class FriendsPage(Gtk.Stack):
         elif kind == "say":
             self._said(message)
         elif kind in ("note", "error"):
-            self._notice(message["text"])
+            self.notice(message["text"])
+        else:
+            self.call.on_message(message)
 
-    def _notice(self, text: str) -> None:
+    def call_changed(self) -> None:
+        """Whom you can call depends on who is in the call."""
+        self._set_state(self.state)
+
+    def notice(self, text: str) -> None:
         if self.toast:
             self.toast.dismiss()  # they would wait for each other, and be old news
         self.toast = self.win.show_toast(text)
 
     # Friends, party and worlds
 
-    def _do(self, kind: str, /, **data: Any) -> None:
+    def do(self, kind: str, /, **data: Any) -> None:
         if not (self.client and self.client.do(kind, **data)):
-            self._notice("Friends is not connected.")
+            self.notice("Friends is not connected.")
 
     def _add(self) -> None:
         name = self.name.get_text().strip()
         if name:
-            self._do("add", name=name)
+            self.do("add", name=name)
             self.name.set_text("")
 
     def _set_state(self, state: Dict[str, Any]) -> None:
@@ -200,7 +212,7 @@ class FriendsPage(Gtk.Stack):
         hosts = {w["host"]: w for w in state.get("worlds", [])}
 
         def _order(label: str, kind: str, who: Dict[str, Any]) -> Tuple[str, Callable[[], None]]:
-            return label, lambda: self._do(kind, id=who["id"])
+            return label, lambda: self.do(kind, id=who["id"])
 
         for p in state.get("requests", []):
             self._row(people, p["name"], "Wants to be friends", _order("Accept", "accept", p), _order("No", "decline", p))
@@ -211,6 +223,8 @@ class FriendsPage(Gtk.Stack):
             mine = p["id"] == self.me
             leads = party[0]["id"] == self.me
             actions = [_order("Leave", "leave", p)] if mine else [_order("Remove", "kick", p)] if leads else []
+            if not mine and not self.call.busy(p["id"]) and all(f["id"] != p["id"] for f in state.get("friends", [])):
+                actions.insert(0, ("Call", lambda who=p["id"]: self.call.call(who)))
             self._row(people, p["name"], "Party" + (" leader" if i == 0 else ""), *actions)
         members = {p["id"] for p in party}
         for p in state.get("friends", []):
@@ -219,6 +233,8 @@ class FriendsPage(Gtk.Stack):
                 actions.append(("Join", lambda w=hosts[p["id"]]: self._join(w)))
             elif p["status"] != "offline" and p["id"] not in members:
                 actions.append(_order("Party", "invite", p))
+            if p["status"] != "offline" and not self.call.busy(p["id"]):
+                actions.append(("Call", lambda who=p["id"]: self.call.call(who)))
             actions.append(("Chat", lambda who=p["id"]: self._open_chat(who)))
             row = self._row(people, p["name"], STATUS.get(p["status"], ""), *actions)
             row.add_suffix(self._more(p))
@@ -255,7 +271,7 @@ class FriendsPage(Gtk.Stack):
         for label, kind in (("Remove Friend", "remove"), ("Block", "block")):
             button = Gtk.Button(label=label)
             button.add_css_class("flat")
-            button.connect("clicked", lambda _b, kind=kind: (popover.popdown(), self._do(kind, id=person["id"])))
+            button.connect("clicked", lambda _b, kind=kind: (popover.popdown(), self.do(kind, id=person["id"])))
             box.append(button)
         more = Gtk.MenuButton(icon_name="view-more-symbolic", valign=Gtk.Align.CENTER, popover=popover, tooltip_text="Remove or block")
         more.add_css_class("flat")
@@ -271,7 +287,7 @@ class FriendsPage(Gtk.Stack):
     def _join(self, world: Dict[str, Any]) -> None:
         win = self.win
         if win.game_process is not None:
-            self._do("go", id=world["host"])
+            self.do("go", id=world["host"])
             return
         version = world["version"]
         profile = friends.profile_for(win.cfg, version)
@@ -280,7 +296,7 @@ class FriendsPage(Gtk.Stack):
             return
         reason = unavailable_reason("fabric", version)
         if reason:
-            self._notice(f"This launcher can't join Minecraft {version} worlds. {reason}")
+            self.notice(f"This launcher can't join Minecraft {version} worlds. {reason}")
             return
         dlg = Adw.AlertDialog(
             heading="New Profile Needed",
@@ -348,12 +364,12 @@ class FriendsPage(Gtk.Stack):
         del lines[:-LONGEST_CHAT]
         if not mine and not (self._on_screen() and chat == self._chat()):
             self.unread.add(chat)
-            self._notice(f"{message['name']}: {message['text']}")
+            self.notice(f"{message['name']}: {message['text']}")
         self._fill_chats()
         self._mark()
 
     def _say(self) -> None:
         text, chat = self.text.get_text().strip(), self._chat()
         if text and chat:
-            self._do("say", to=chat, text=text)
+            self.do("say", to=chat, text=text)
             self.text.set_text("")

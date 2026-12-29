@@ -17,7 +17,7 @@ PYVER="$(/usr/bin/python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])'
 install_app "$APPDIR"
 U="$APPDIR/usr"
 B="$U/lib/bundle"
-mkdir -p "$B" "$U/bin" "$U/lib/girepository-1.0" "$U/lib/gio-modules" "$U/lib/pixbuf-loaders" \
+mkdir -p "$B" "$U/bin" "$U/lib/girepository-1.0" "$U/lib/gio-modules" "$U/lib/pixbuf-loaders" "$U/lib/gstreamer-1.0" \
     "$U/lib/python3/dist-packages" "$U/share/glib-2.0/schemas"
 
 echo "== Python $PYVER"
@@ -29,7 +29,7 @@ tar -C /usr/lib/python3/dist-packages --exclude=__pycache__ -hc gi cairo | tar -
 
 echo "== GTK data"
 for t in Gtk-4.0 Gdk-4.0 Gsk-4.0 Adw-1 GdkPixbuf-2.0 Gio-2.0 GioUnix-2.0 GLib-2.0 GLibUnix-2.0 GObject-2.0 \
-    GModule-2.0 Graphene-1.0 Pango-1.0 PangoCairo-1.0 HarfBuzz-0.0 cairo-1.0 freetype2-2.0; do
+    GModule-2.0 Gst-1.0 Graphene-1.0 Pango-1.0 PangoCairo-1.0 HarfBuzz-0.0 cairo-1.0 freetype2-2.0; do
     for d in $LIBDIR/girepository-1.0 /usr/lib/girepository-1.0; do
         if [ -f "$d/$t.typelib" ]; then cp -L "$d/$t.typelib" "$U/lib/girepository-1.0/"; fi
     done
@@ -46,6 +46,16 @@ cp -L $LIBDIR/gdk-pixbuf-2.0/2.10.0/loaders/*.so "$U/lib/pixbuf-loaders/"
 $LIBDIR/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders "$U"/lib/pixbuf-loaders/*.so |
     sed "s#$APPDIR#@BUNDLE@#g" > "$U/lib/pixbuf-loaders.cache.in"
 grep -q '"webp"' "$U/lib/pixbuf-loaders.cache.in" || { echo "WebP support is missing" >&2; exit 1; }
+
+echo "== Sound and video"
+for p in $(cat "$ROOT/packaging/gst-plugins.txt"); do
+    if [ -f "$LIBDIR/gstreamer-1.0/libgst$p.so" ]; then cp -L "$LIBDIR/gstreamer-1.0/libgst$p.so" "$U/lib/gstreamer-1.0/"; fi
+done
+for p in playback soup openh264 faad vpx isomp4 hls jpeg; do
+    [ -f "$U/lib/gstreamer-1.0/libgst$p.so" ] || { echo "The GStreamer plugin $p is missing" >&2; exit 1; }
+done
+cp -L $LIBDIR/gio/modules/libgiognutls.so "$U/lib/gio-modules/"
+cp -L $LIBDIR/libsoup-3.0.so.0 $LIBDIR/libgstreamer-1.0.so.0 "$B/" # loaded by name
 
 echo "== Libraries"
 # Everything the parts above link to, including libc, so it also runs on older systems

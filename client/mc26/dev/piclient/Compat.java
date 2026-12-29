@@ -110,8 +110,7 @@ public final class Compat {
     }
 
     /** 26.4 has other classes for textures than 26.3, so this looks for the methods by name. */
-    static void upload(int slot, int[] colors, int w, int h) {
-        ByteBuffer bytes = bytes(colors);
+    static void upload(int slot, ByteBuffer bytes, int w, int h) {
         try {
             Object texture = TextureManager.class.getMethod("getTexture", Identifier.class)
                     .invoke(Minecraft.getInstance().getTextureManager(), pictureTexture(slot));
@@ -121,12 +120,19 @@ public final class Compat {
             RenderSystem.getDevice().createCommandEncoder().writeToTexture(((GpuTextureView) view.invoke(texture)).texture(), bytes, 0, 0, 0, 0, w, h);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Textures work differently in this version", e);
+        }
+    }
+
+    static void upload(int slot, int[] colors, int w, int h) {
+        ByteBuffer bytes = bytes(colors);
+        try {
+            upload(slot, bytes, w, h);
         } finally {
             MemoryUtil.memFree(bytes);
         }
     }
 
-    /** A picture of a call: slot is from 0 to 7, or -1 for plain white. */
+    /** A picture of a call: slot is from 0 to 7, 8 for the video, or -1 for plain white. */
     static Identifier pictureTexture(int slot) {
         return Identifier.fromNamespaceAndPath(Bloom.NAMESPACE, "textures/call/" + (slot < 0 ? "plain" : slot) + ".png");
     }

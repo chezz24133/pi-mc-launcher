@@ -99,17 +99,21 @@ public final class Compat {
     /** This version can't: the world stays open to your own network until you leave it. */
     static void unpublish(IntegratedServer server) {}
 
+    static void upload(int slot, ByteBuffer bytes, int w, int h) {
+        RenderSystem.getDevice().createCommandEncoder().writeToTexture(
+                Minecraft.getInstance().getTextureManager().getTexture(pictureTexture(slot)).getTexture(), bytes, NativeImage.Format.RGBA, 0, 0, 0, 0, w, h);
+    }
+
     static void upload(int slot, int[] colors, int w, int h) {
         ByteBuffer bytes = bytes(colors);
         try {
-            RenderSystem.getDevice().createCommandEncoder().writeToTexture(
-                    Minecraft.getInstance().getTextureManager().getTexture(pictureTexture(slot)).getTexture(), bytes, NativeImage.Format.RGBA, 0, 0, 0, 0, w, h);
+            upload(slot, bytes, w, h);
         } finally {
             MemoryUtil.memFree(bytes);
         }
     }
 
-    /** A picture of a call: slot is from 0 to 7, or -1 for plain white. */
+    /** A picture of a call: slot is from 0 to 7, 8 for the video, or -1 for plain white. */
     static Identifier pictureTexture(int slot) {
         return Identifier.fromNamespaceAndPath(Bloom.NAMESPACE, "textures/call/" + (slot < 0 ? "plain" : slot) + ".png");
     }

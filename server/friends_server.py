@@ -57,10 +57,10 @@ TUNNEL_FRAME = 1 << 17
 MOST_IN_CALL = 8
 RING_SECONDS = 40
 MEDIA_FRAME = 1 << 16  # one picture, or a piece of sound
-MEDIA_RATE = (400_000, 200_000)  # bytes from one player: at once, then per second
+MEDIA_RATE = (500_000, 240_000)  # bytes from one player: at once, then per second
 ALL_MEDIA_RATE = (3_000_000, 2_000_000)  # bytes to everyone together, or the internet connection here is full
-SOUND, PICTURE = 1, 2  # the first byte of what a player sends in a call
-SHOWS = ("", "webcam", "game", "world")
+SOUND, PICTURE, VIDEO_SOUND = 1, 2, 3  # the first byte of what a player sends in a call
+SHOWS = ("", "webcam", "game", "world", "video")
 
 
 def clean(text: Any, longest: int) -> str:
@@ -187,8 +187,9 @@ class Socket:
 class Connection:
     """One signed-in launcher or game."""
 
-    def __init__(self, socket: Socket, player: str, name: str, kind: str) -> None:
+    def __init__(self, socket: Socket, player: str, name: str, kind: str, calls: bool) -> None:
         self.socket, self.player, self.name, self.kind = socket, player, name, kind
+        self.calls = calls or kind == "game"
         self.orders = Bucket(30, 5)
         self.talk = Bucket(6, 1)
         self.dances = Bucket(6, 1)
@@ -327,7 +328,7 @@ class FriendsServer:
             player = await asyncio.to_thread(self._ask_mojang, hello["name"], proof)
         if player is None:
             return socket.close("Mojang doesn't know this login. Sign in with your Microsoft account.")
-        me = Connection(socket, player["id"], player["name"], "game" if hello.get("kind") == "game" else "launcher")
+        me = Connection(socket, player["id"], player["name"], "game" if hello.get("kind") == "game" else "launcher", hello.get("calls") is True)
         self.store.seen(me.player, me.name)
         if self.store.banned(me.player):
             return socket.close("You are banned from this server.")
@@ -377,7 +378,7 @@ class FriendsServer:
         call = self.calls.get(me.player)
         if call and call.members[me.player].connection is me:
             self._hang_up(me.player)
-        if not self._games(me.player):
+        if not self._phones(me.player):
             self._stop_ringing(me.player)
         if not mine:
             del self.online[me.player]
@@ -673,18 +674,18 @@ class FriendsServer:
     def do_call(self, me: Connection, order: dict) -> None:
         """Rings a friend or someone from your party, and brings them into the call you are in."""
         other = self._who(order)
-        if me.kind != "game":
-            raise Refused("Start a call in the game.")
+        if not me.calls:
+            raise Refused("Update the launcher to call someone.")
         party = self.parties.get(me.player)
         close = other in self.store.friends(me.player) or party and other in party.members
         if other == me.player or not close or self.store.blocked(me.player, other):
             raise Refused("You can only call friends and your party.")
         name = self.store.name(other)
-        if not self._games(other):
-            raise Refused(f"{name} is not in the game right now.")
+        if not self._phones(other):
+            raise Refused(f"{name} can't be called right now.")
         call = self.calls.get(me.player)
         if call and call.members[me.player].connection is not me:
-            raise Refused("You are in a call in another game.")
+            raise Refused("You are in a call somewhere else.")
         if call and (other in call.members or other in call.ringing):
             raise Refused(f"{name} is already in this call.")
         if call and len(call.members) + len(call.ringing) >= MOST_IN_CALL:
@@ -696,14 +697,14 @@ class FriendsServer:
             self._pick_up(call, me)
         timer = asyncio.get_running_loop().call_later(RING_SECONDS, self._stop_ringing, other, call)
         call.ringing[other] = (timer, me.player)
-        for c in self._games(other):
+        for c in self._phones(other):
             c.send("ring", name=me.name, **{"from": me.player})
         self._show_call(call)
 
     def do_answer(self, me: Connection, order: dict) -> None:
         """The id is the caller's."""
         call = self.calls.get(self._who(order))
-        if me.kind != "game" or call is None or me.player not in call.ringing:
+        if not me.calls or call is None or me.player not in call.ringing:
             raise Refused("This call is over.")
         if any(self.store.blocked(me.player, member) for member in call.members):
             self._stop_ringing(me.player, call)
@@ -739,9 +740,9 @@ class FriendsServer:
         if call is None:
             return
         caller = call.members.pop(player)
+        caller.connection.send("call", members=[], ringing=[])  # first, or it would look like a lost connection
         if caller.media:
             caller.media.close()
-        caller.connection.send("call", members=[], ringing=[])
         for other in [i for i, (_, by) in call.ringing.items() if by == player]:
             self._quiet(call, other)
         self._end_or_show(call)
@@ -755,7 +756,7 @@ class FriendsServer:
     def _quiet(self, call: Call, player: str) -> None:
         timer, caller = call.ringing.pop(player)
         timer.cancel()
-        for c in self._games(player):
+        for c in self._phones(player):
             c.send("ringless", **{"from": caller})
 
     def _end_or_show(self, call: Call) -> None:
@@ -788,17 +789,21 @@ class FriendsServer:
         try:
             while call.members.get(player) is me:
                 kind, data = await socket.receive()
-                if kind != ws.BINARY or len(data) < 2 or data[0] not in (SOUND, PICTURE) or not me.rate.take(len(data)):
+                if kind != ws.BINARY or len(data) < 2 or data[0] not in (SOUND, PICTURE, VIDEO_SOUND) or not me.rate.take(len(data)):
                     continue
                 packet = bytes.fromhex(player) + data
                 for other in list(call.members.values()):
                     if other is me or other.media is None:
                         continue
                     waiting = other.media.writer.transport.get_write_buffer_size()
-                    if waiting < (1 << 18 if data[0] == SOUND else 1 << 16) and self.media_rate.take(len(packet)):
+                    if waiting < (1 << 16 if data[0] == PICTURE else 1 << 18) and self.media_rate.take(len(packet)):
                         other.media.send(ws.BINARY, packet)
         finally:
             me.media = None
+
+    def _phones(self, player: str) -> List[Connection]:
+        """Where this player can answer a call: games, and launchers that know calls."""
+        return [c for c in self.online.get(player, ()) if c.calls]
 
     # Playing on the same Minecraft server
 

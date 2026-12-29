@@ -22,9 +22,9 @@ APP_ID = "dev.local.PiMcLauncher"
 PYTHON = f"python{sys.version_info[0]}.{sys.version_info[1]}"
 TYPELIBS = (
     "Gtk-4.0 Gdk-4.0 GdkWin32-4.0 Gsk-4.0 Adw-1 GdkPixbuf-2.0 Gio-2.0 GioWin32-2.0 GLib-2.0 GLibWin32-2.0 GObject-2.0 "
-    "GModule-2.0 Graphene-1.0 Pango-1.0 PangoCairo-1.0 HarfBuzz-0.0 cairo-1.0 freetype2-2.0"
+    "GModule-2.0 Gst-1.0 Graphene-1.0 Pango-1.0 PangoCairo-1.0 HarfBuzz-0.0 cairo-1.0 freetype2-2.0"
 ).split()
-NEEDED_TYPELIBS = {"Gtk-4.0", "Adw-1", "GdkPixbuf-2.0", "Pango-1.0"}
+NEEDED_TYPELIBS = {"Gtk-4.0", "Gst-1.0", "Adw-1", "GdkPixbuf-2.0", "Pango-1.0"}
 
 
 def run(*cmd: object, cwd: Path | None = None) -> str:
@@ -68,6 +68,7 @@ def copy_dlls(app: Path, prefix: Path) -> None:
     todo = [p for p in app.rglob("*") if p.suffix.lower() in (".exe", ".dll", ".pyd")]
     # Loaded by name through the typelibs
     names = ["libgtk-4-1.dll", "libadwaita-1-0.dll", "libcairo-gobject-2.dll", "libharfbuzz-gobject-0.dll"]
+    names += ["libgstreamer-1.0-0.dll", "libsoup-3.0-0.dll"]
     available = {p.name.lower(): p for p in (prefix / "bin").glob("*.dll")}
     available.pop("opengl32.dll", None)  # Mesa's, which would be used instead of the graphics driver
     done: set[str] = set()
@@ -170,6 +171,18 @@ def main() -> None:
     if '"webp"' not in cache or re.search(r'^"[A-Za-z]:|^"/\w', cache, re.M):
         raise SystemExit(f"The image format list can't be used:\n{cache}")
     shutil.copy(prefix / "etc/ssl/cert.pem", app / "share/ca-certificates.crt")
+
+    print("== Sound and video")
+    (app / "lib/gstreamer-1.0").mkdir()
+    for name in (ROOT / "packaging/gst-plugins.txt").read_text(encoding="utf-8").split():
+        plugin = prefix / f"lib/gstreamer-1.0/libgst{name}.dll"
+        if plugin.is_file():
+            shutil.copy(plugin, app / "lib/gstreamer-1.0")
+        elif name in ("playback", "soup", "openh264", "faad", "vpx", "isomp4", "hls", "jpeg", "mediafoundation"):
+            raise SystemExit(f"The GStreamer plugin {name} is missing")
+    (app / "lib/gio/modules").mkdir(parents=True)
+    for module in (prefix / "lib/gio/modules").glob("*giognutls.dll"):
+        shutil.copy(module, app / "lib/gio/modules")
 
     print("== DLLs")
     copy_dlls(app, prefix)

@@ -19,7 +19,7 @@ import org.lwjgl.openal.EXTThreadLocalContext;
 
 /** The microphone, and the voices of the others. It has its own way to the speakers, next to the one of the game. */
 final class Voice {
-    private static final int RATE = 16_000;
+    static final int RATE = 16_000;
     private static final int PACKET = 640; // samples, 40 ms
     private static final int LOUD = 260; // quieter than this is only noise
     private static final int HOLD = 12; // packets that still go out after the last loud one, so that words keep their end
@@ -27,7 +27,7 @@ final class Voice {
     private static final int MOST = 10; // later ones are dropped, or the voice would lag behind
     private static final int LONGEST = Adpcm.HEAD + PACKET;
 
-    private record Heard(String from, byte[] data) {}
+    private record Heard(String from, short[] samples, int format, int rate) {}
 
     private static final class Speaker {
         final int source = AL10.alGenSources();
@@ -75,10 +75,15 @@ final class Voice {
         return Math.sqrt(sum / samples.length);
     }
 
-    void hear(String from, byte[] data) {
+    void hear(String from, byte[] data, int rate) {
         if (data.length > Adpcm.HEAD && data.length <= LONGEST) {
-            inbox.offer(new Heard(from, data));
+            inbox.offer(new Heard(from, Adpcm.decode(data, 0), AL10.AL_FORMAT_MONO16, rate));
         }
+    }
+
+    /** Both sides of a video, at 48 kHz. */
+    void hear(short[] samples) {
+        inbox.offer(new Heard("", samples, AL10.AL_FORMAT_STEREO16, 48_000));
     }
 
     /** Plays the voices until told to stop. Returns false if there are no speakers. */
@@ -99,7 +104,7 @@ final class Voice {
             while (on.getAsBoolean()) {
                 Heard heard = inbox.poll(100, TimeUnit.MILLISECONDS);
                 if (heard != null) {
-                    say(speakers.computeIfAbsent(heard.from, id -> new Speaker()), Adpcm.decode(heard.data, 0));
+                    say(speakers.computeIfAbsent(heard.from, id -> new Speaker()), heard);
                 }
             }
         } finally {
@@ -111,7 +116,7 @@ final class Voice {
         return true;
     }
 
-    private void say(Speaker s, short[] samples) {
+    private void say(Speaker s, Heard heard) {
         for (int done = AL10.alGetSourcei(s.source, AL10.AL_BUFFERS_PROCESSED); done > 0; done--) {
             s.free.add(AL10.alSourceUnqueueBuffers(s.source));
         }
@@ -123,7 +128,7 @@ final class Voice {
             s.free.add(AL10.alGenBuffers());
         }
         int buffer = s.free.poll();
-        AL10.alBufferData(buffer, AL10.AL_FORMAT_MONO16, samples, RATE);
+        AL10.alBufferData(buffer, heard.format, heard.samples, heard.rate);
         AL10.alSourceQueueBuffers(s.source, buffer);
         AL10.alSourcef(s.source, AL10.AL_GAIN, volume);
         if (AL10.alGetSourcei(s.source, AL10.AL_SOURCE_STATE) != AL10.AL_PLAYING

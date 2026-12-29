@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import hashlib
 import os
 import tempfile
 from pathlib import Path
@@ -43,6 +44,10 @@ def setup() -> None:
     _set("GSETTINGS_SCHEMA_DIR", str(share / "glib-2.0/schemas"))
     # The system's GIO modules and OpenGL drivers may not match the bundled libraries
     _set("GIO_MODULE_DIR", str(root / "usr/lib/gio-modules"))
+    _set("GST_PLUGIN_SYSTEM_PATH_1_0", str(root / "usr/lib/gstreamer-1.0"))
+    _set("GST_PLUGIN_PATH_1_0", "")
+    _set("GST_REGISTRY_FORK", "no")
+    _set("GST_REGISTRY_1_0", _registry(root))
     if not os.environ.get("GSK_RENDERER"):
         _set("GSK_RENDERER", "cairo")
     if not os.environ.get("SSL_CERT_FILE"):
@@ -58,6 +63,16 @@ def setup() -> None:
             fh.write(template.read_text(encoding="utf-8").replace("@BUNDLE@", str(root)))
         atexit.register(lambda: Path(cache).unlink(missing_ok=True))
         _set("GDK_PIXBUF_MODULE_FILE", cache)
+
+
+def _registry(root: Path) -> str:
+    """Where GStreamer notes what its plugins can do. Not in the file of the system's own GStreamer."""
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "pi-mc-launcher"
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        cache = Path(tempfile.gettempdir())
+    return str(cache / f"gstreamer-{hashlib.sha256(str(root).encode()).hexdigest()[:8]}.bin")
 
 
 def child_env() -> Dict[str, str]:

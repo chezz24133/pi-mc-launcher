@@ -22,8 +22,13 @@ def main() -> int:
     parser.add_argument("--launch", metavar="PROFILE", default="", help="start this profile (id or name) right away")
     parser.add_argument("--version", action="version", version=f"PiMC Launcher {__version__}")
     parser.add_argument("--self-test", action="store_true", help="check that the window opens, then exit")
+    parser.add_argument("--play", action="store_true", help=argparse.SUPPRESS)  # for the screens in Pi Client
     args = parser.parse_args()
     setup()
+    if args.play:
+        from pi_mc_launcher.media import play_for_game
+
+        return play_for_game()
     if args.self_test:
         from pi_mc_launcher.selftest import run
 

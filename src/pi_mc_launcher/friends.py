@@ -112,7 +112,7 @@ class FriendsClient:
             raise LoginRefused("Friends needs a Microsoft account. Add one on the Accounts page")
         socket = WebSocketClient(self._url + "/ws", USER_AGENT)
         try:
-            socket.send(TEXT, json.dumps({"t": "hello", "name": account.username, "kind": "launcher"}).encode())
+            socket.send(TEXT, json.dumps({"t": "hello", "name": account.username, "kind": "launcher", "calls": True}).encode())
             prove_login(account, str(json.loads(socket.receive(20)[1]).get("id")))
             socket.send(TEXT, b'{"t": "proved"}')
             while not self._stop.is_set():

@@ -8,6 +8,7 @@ Needs the same things as two_players.py, and a microphone that is not silent.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -17,8 +18,21 @@ sys.argv[2] = str(Path(sys.argv[2]).resolve())
 import two_players as two  # noqa: E402
 from emotes_with_mods import add_mods  # noqa: E402
 
-CALL_BUTTON, ANSWER, HANG_UP, MICROPHONE = (912, 196), (844, 196), (884, 156), (640, 476)
-WEBCAM, GAME, WORLD, PUT_SCREEN = (562, 432), (716, 432), (870, 432), (638, 520)
+CALL_BUTTON, ANSWER, HANG_UP, MICROPHONE = (912, 174), (844, 174), (884, 134), (640, 454)
+WEBCAM, GAME, WORLD, VIDEO = (514, 410), (636, 410), (758, 410), (880, 410)
+ADDRESS, PLAY, PUT_SCREEN = (586, 498), (894, 498), (638, 542)
+WEB = 18792
+two.OPTIONS = two.OPTIONS.replace("maxFps:20", "maxFps:60")  # or the pictures could not be smooth
+
+
+def make_video(folder: Path) -> None:
+    """Red, with a tone. It is longer than the test needs."""
+    subprocess.run(
+        "gst-launch-1.0 -q webmmux name=mux ! filesink location=red.webm "
+        "videotestsrc pattern=red num-buffers=1800 ! video/x-raw,width=640,height=360,framerate=30/1 ! vp8enc deadline=1 ! mux. "
+        "audiotestsrc num-buffers=2800 ! audio/x-raw,rate=48000 ! audioconvert ! vorbisenc ! mux.".split(),
+        cwd=folder, check=True,
+    )  # fmt: skip
 
 
 def enter_world(game: two.Game) -> None:
@@ -35,6 +49,10 @@ def play(mc: str, mods: list) -> None:
     session = f"http://127.0.0.1:{two.MOJANG}{two.fake_mojang.SESSION}hasJoined"
     server = [two.HERE.parent / "server/friends_server.py", "--port", two.SERVER, "--data", two.ROOT / "friends", "--session-url", session]
     processes.append(subprocess.Popen([sys.executable, *map(str, server)]))
+    web = two.ROOT / "web"
+    web.mkdir()
+    make_video(web)
+    processes.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "--bind", "127.0.0.1", "-d", str(web)], stderr=subprocess.DEVNULL))
     time.sleep(2)
     launchers = [two.Launcher("Ann"), two.Launcher("Bob")]
     two.wait("two players online", lambda: all(x.state for x in launchers), 20)
@@ -83,8 +101,25 @@ def play(mc: str, mods: list) -> None:
     bob.shot("8-screen")
 
     ann.key("n")
+    ann.click(*ADDRESS)
+    ann.tool("type", "--delay", "60", f"http://127.0.0.1:{WEB}/red.webm")
+    ann.shot("8-video-address")
+    ann.key("Return")
+    two.wait("Ann's screen plays the video", lambda: ann.count("First picture of the video: [ef][0-9a-f]0"), 30)
+    assert not bob.count("Video sound"), "Bob hears a video that Ann doesn't share"
+    ann.click(*VIDEO)
+    two.wait("Bob sees Ann's video", lambda: bob.count(f"First picture of {ann_id}: [ef][0-9a-f]0") == 1, 30)
+    two.wait("Bob hears Ann's video", lambda: bob.count(f"Video sound of {ann_id}") > 1, 30)
+    bob.shot("8-sees-video")
+    ann.key("Escape")
+    ann.shot("8-video-screen")
+    ann.key("n")
+    ann.click(*PLAY)
+    two.wait("the video stopped", lambda: bob.count(r"Call: \[.*Ann//"), 10)
+    ann.shot("8-video-stopped")
+
     ann.click(*WORLD)
-    two.wait("Bob sees through Ann's camera", lambda: bob.count(f"First picture of {ann_id}") == 2, 30)
+    two.wait("Bob sees through Ann's camera", lambda: bob.count(f"First picture of {ann_id}") == 3, 30)
     ann.key("Escape")
     ann.tool("keydown", "s", "sleep", "0.8", "keyup", "s")
     time.sleep(1)
@@ -124,6 +159,8 @@ if __name__ == "__main__":
         play(sys.argv[1], sys.argv[3:])
         code = 0
         print("Everything worked")
+        for log in two.ROOT.glob("instances/*/output.log"):
+            print(log.parent.name, "gets", re.findall(r"Pictures of .*", log.read_text(encoding="utf-8", errors="replace")))
     except AssertionError as exc:
         print("FAILED:", exc)
         for log in two.ROOT.glob("instances/*/output.log"):

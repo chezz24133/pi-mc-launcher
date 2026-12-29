@@ -3,14 +3,18 @@ package dev.piclient;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 
-/** Who you talk to, what you let them see, and the camera and screens in the world. */
+/** Who you talk to, what you let them see, the video on the screens, and the camera and screens in the world. */
 public final class CallScreen extends BaseScreen {
     private static final int ROW = 18;
     private static final int GAP = 4;
+    private static final int LONGEST = 2000;
+    private static String address = ""; // only kept until the game closes, it could hold a secret
     private int scroll;
+    private boolean typing;
 
     private record Person(String text, boolean quiet, List<Button> buttons) {}
 
@@ -23,7 +27,7 @@ public final class CallScreen extends BaseScreen {
     }
 
     private int panelH() {
-        return Math.min(height - 8, 226);
+        return Math.min(height - 8, 248);
     }
 
     private int left() {
@@ -39,7 +43,7 @@ public final class CallScreen extends BaseScreen {
     }
 
     private int visibleRows() {
-        return Math.max(1, (panelH() - 22 - 88) / (ROW + 2));
+        return Math.max(1, (panelH() - 22 - 110) / (ROW + 2));
     }
 
     private Button action(int right, int y, String label, boolean lit, String about, Runnable click) {
@@ -68,9 +72,9 @@ public final class CallScreen extends BaseScreen {
         for (Friends.Person p : known) {
             boolean busy = Call.CALLERS.containsKey(p.id) || Call.members().stream().anyMatch(m -> m.id.equals(p.id))
                     || Call.ringing().stream().anyMatch(m -> m.id.equals(p.id));
-            if (!busy && (p.status.equals("game") || p.status.equals("hosting"))) {
+            if (!busy && !p.status.equals("offline")) {
                 list.add(new Person(p.name, true, List.of(action(right, rowY(list.size()), Call.active() ? "Add" : "Call", false,
-                        "Rings in their game. Voice first, pictures only if you want", () -> Friends.send("call", "id", p.id)))));
+                        "Rings in their game or launcher. Voice first, pictures only if you want", () -> Friends.send("call", "id", p.id)))));
             }
         }
         return list;
@@ -88,8 +92,8 @@ public final class CallScreen extends BaseScreen {
         List<Button> list = new ArrayList<>();
         int x = left();
         int w = inner();
-        int y = top() + panelH() - 86;
-        int four = (w - 3 * GAP) / 4;
+        int y = top() + panelH() - 108;
+        int fifth = (w - 4 * GAP) / 5;
         if (Call.active()) {
             list.add(new Button(x + w - 60, top() + 4, 60, 14, "Hang up", false, "", Call::hangUp));
             int i = 0;
@@ -99,24 +103,28 @@ public final class CallScreen extends BaseScreen {
                     case WEBCAM -> Webcam.POSSIBLE ? "The others see you through your webcam" : "Webcams need Minecraft 26.3 or newer";
                     case GAME -> "The others see your game, without your chat and menus";
                     case WORLD -> "The others see what the camera below films";
+                    case VIDEO -> Video.on() ? "The others see and hear the video below" : "Play a video below first";
                 };
-                list.add(new Button(x + i++ * (four + GAP), y, four, ROW, s.title, Call.show == s, about, () -> choose(s)));
+                list.add(new Button(x + i++ * (fifth + GAP), y, fifth, ROW, s.title, Call.show == s, about, () -> choose(s)));
             }
             list.add(new Button(x, y + 22, w, ROW, "Microphone", true, null, 0, Call.mic, "Off closes it. Use headphones against echo",
                     () -> Call.mic(!Call.mic)));
         }
         if (minecraft.player != null) {
+            list.add(new Button(x + w - 50, y + 44, 50, ROW, Video.on() ? "Stop" : "Play", Video.on(),
+                    "A video, live stream or radio from the web, on your screens", this::playOrStop));
             int third = (w - 2 * GAP) / 3;
             list.add(new Button(x, y + 44, third, ROW, Props.camera(minecraft) == null ? "Put camera" : "Move camera", false,
                     "Here, and it films what you see right now", () -> {
                 Props.putCamera(minecraft);
                 onClose();
             }));
-            list.add(new Button(x + third + GAP, y + 44, third, ROW, "Put screen", false, "Where you look. Shows the others in the call", () -> {
+            list.add(new Button(x + third + GAP, y + 44, third, ROW, "Put screen", false, "Where you look. Shows your video, or the others in the call", () -> {
                 Props.putScreen(minecraft);
                 onClose();
             }));
             list.add(new Button(x + 2 * (third + GAP), y + 44, third, ROW, "Remove both", false, "Takes away the camera and all " + Props.screens() + " screens", () -> {
+                Video.stop();
                 if (Call.show == Call.Show.WORLD) {
                     Call.show(Call.Show.NOTHING);
                 }
@@ -133,14 +141,60 @@ public final class CallScreen extends BaseScreen {
         if (s == Call.Show.WORLD && minecraft.player != null && Props.camera(minecraft) == null) {
             Props.putCamera(minecraft);
         }
+        if (s == Call.Show.VIDEO && !Video.on()) {
+            return;
+        }
         Call.show(s);
+    }
+
+    private void playOrStop() {
+        if (Video.on()) {
+            Video.stop();
+        } else if (!Video.possible()) {
+            PiClient.flash("Start the game with PiMC Launcher 1.13 or newer to play videos", 5);
+            Video.status = "Needs PiMC Launcher 1.13 or newer";
+        } else if (!address.isBlank()) {
+            Video.start(address);
+            setTyping(false);
+            if (Props.screens() == 0) {
+                Props.putScreen(minecraft);
+            }
+        }
+    }
+
+    private void setTyping(boolean on) {
+        if (typing != on) {
+            typing = on;
+            Compat.setTyping(minecraft, this, on);
+        }
+    }
+
+    private int boxY() {
+        return top() + panelH() - 108 + 44;
+    }
+
+    private int boxW() {
+        return inner() - 50 - GAP;
+    }
+
+    private void drawBox(Canvas g, Theme theme) {
+        int x = left();
+        g.fill(x, boxY(), x + boxW(), boxY() + ROW, theme.button());
+        g.outline(x, boxY(), boxW(), ROW, typing ? theme.accent() : theme.border());
+        boolean blank = address.isEmpty() && !typing;
+        String shown = address + (typing && System.currentTimeMillis() / 500 % 2 == 0 ? "_" : "");
+        while (font.width(shown) > boxW() - 10) {
+            shown = shown.substring(shown.offsetByCodePoints(0, 1)); // the end is what you are typing
+        }
+        g.text(font, blank ? "Paste a video or stream address" : shown, x + 5, boxY() + 5, blank ? theme.quietText() : theme.text(), false);
     }
 
     private List<Button> buttons() {
         List<Button> all = new ArrayList<>();
         if (!Feature.FRIENDS.on()) {
-            all.add(new Button(left() + inner() / 2 - 60, top() + panelH() - 44, 120, ROW, "Open Friends", true, "Calls need Friends",
+            all.add(new Button(left() + inner() / 2 - 60, top() + 44, 120, ROW, "Open Friends", true, "Calls need Friends",
                     () -> Compat.setScreen(minecraft, new FriendsScreen())));
+            all.addAll(controls());
             return all;
         }
         List<Person> people = people();
@@ -172,6 +226,9 @@ public final class CallScreen extends BaseScreen {
             b.draw(g, font, hover);
             about = hover ? b.about() : about;
         }
+        if (minecraft.player != null) {
+            drawBox(g, theme);
+        }
         if (people.isEmpty()) {
             String none = !Feature.FRIENDS.on() ? "Turn on Friends to call someone" : !Friends.connected() ? Friends.status : "No friends are in the game right now";
             g.text(font, none, x, top() + 28, theme.quietText(), false);
@@ -183,6 +240,7 @@ public final class CallScreen extends BaseScreen {
                 g.text(font, font.plainSubstrByWidth(p.text, inner() - used), x, rowY(i) + 5, p.quiet ? theme.quietText() : theme.text(), false);
             }
         }
+        about = about.isEmpty() ? Video.status : about;
         String notice = Friends.notice();
         g.text(font, font.plainSubstrByWidth(notice.isEmpty() ? about : notice, inner()), x, bottom - 13, notice.isEmpty() ? theme.quietText() : theme.accent(), false);
     }
@@ -202,16 +260,53 @@ public final class CallScreen extends BaseScreen {
                     return true;
                 }
             }
+            setTyping(minecraft.player != null && event.x() >= left() && event.x() < left() + boxW() && event.y() >= boxY() && event.y() < boxY() + ROW);
         }
         return super.mouseClicked(event, doubleClick);
     }
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        int key = event.key();
+        if (typing && key != InputConstants.KEY_ESCAPE) {
+            if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+                Video.stop();
+                playOrStop();
+            } else if (key == InputConstants.KEY_BACKSPACE && !address.isEmpty()) {
+                address = event.hasControlDown() ? "" : address.substring(0, address.offsetByCodePoints(address.length(), -1));
+            } else if (event.isPaste()) {
+                address = ""; // a pasted address is a whole one
+                minecraft.keyboardHandler.getClipboard().strip().codePoints().filter(c -> c > ' ' && c != 127).forEach(c -> type(Character.toString(c)));
+            }
+            return true;
+        }
         if (event.key() == Settings.callKey) {
             onClose();
             return true;
         }
         return super.keyPressed(event);
+    }
+
+    private void type(String letter) {
+        if (address.length() + letter.length() <= LONGEST) {
+            address += letter;
+        }
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (!typing) {
+            return super.charTyped(event);
+        }
+        if (event.isAllowedChatCharacter()) {
+            type(event.codepointAsString());
+        }
+        return true;
+    }
+
+    @Override
+    public void removed() {
+        setTyping(false);
+        super.removed();
     }
 }

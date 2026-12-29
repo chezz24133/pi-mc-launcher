@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.sdl.SDLCamera;
 import org.lwjgl.sdl.SDLError;
@@ -28,7 +29,7 @@ final class Webcam {
 
     private Webcam() {}
 
-    static void run(BooleanSupplier on, long pause, Taker taker) throws IOException, InterruptedException {
+    static void run(BooleanSupplier on, LongSupplier pause, Taker taker) throws IOException, InterruptedException {
         boolean ready = Minecraft.getInstance().submit(() -> SDLInit.SDL_InitSubSystem(SDLInit.SDL_INIT_CAMERA)).join();
         if (!ready) {
             throw new IOException("Webcam: " + SDLError.SDL_GetError());
@@ -61,7 +62,7 @@ final class Webcam {
         }
     }
 
-    private static void read(long camera, BooleanSupplier on, long pause, Taker taker) throws IOException, InterruptedException {
+    private static void read(long camera, BooleanSupplier on, LongSupplier pause, Taker taker) throws IOException, InterruptedException {
         long last = System.nanoTime();
         long next = last;
         while (on.getAsBoolean()) {
@@ -75,7 +76,7 @@ final class Webcam {
                 if (frame != null) {
                     last = System.nanoTime();
                     if (last - next >= 0) {
-                        next = last + pause;
+                        next = Math.max(next + pause.getAsLong(), last - pause.getAsLong()); // the camera has its own rhythm
                         colors = shrink(frame);
                     }
                     SDLCamera.SDL_ReleaseCameraFrame(camera, frame);
@@ -115,14 +116,14 @@ final class Webcam {
     }
 
     /** For tests on computers without a webcam: orange with a moving line. */
-    private static void pattern(BooleanSupplier on, long pause, Taker taker) throws IOException, InterruptedException {
+    private static void pattern(BooleanSupplier on, LongSupplier pause, Taker taker) throws IOException, InterruptedException {
         for (int turn = 0; on.getAsBoolean(); turn += 8) {
             int[] colors = new int[Jpeg.WIDTH * Jpeg.HEIGHT];
             for (int i = 0; i < colors.length; i++) {
                 colors[i] = Math.abs(i % Jpeg.WIDTH - turn % 120) < 6 ? 0x2040FF : 0xFF8020;
             }
             taker.take(colors);
-            Thread.sleep(pause / 1_000_000);
+            Thread.sleep(pause.getAsLong() / 1_000_000);
         }
     }
 }

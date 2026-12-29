@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import ssl
 import sys
 import tempfile
@@ -36,6 +37,15 @@ def run() -> int:
         unavailable_reason("fabric", mc) for mc in ("1.21.11", "26.4")
     ):
         failures.append("the Pi Client mod is missing from this package")
+    from . import media
+
+    try:
+        silent = media.check()
+    except media.MediaError as exc:
+        silent = [str(exc)]
+    print("Sound and video:", "; ".join(silent) or "fine")
+    if os.environ.get("PIMC_BUNDLE"):  # elsewhere these are packages of the system, which the player may leave out
+        failures += silent
     pages: list[str] = []
     opened = False
     sys.excepthook = lambda _t, exc, _tb: failures.append(repr(exc))

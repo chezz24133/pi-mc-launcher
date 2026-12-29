@@ -65,7 +65,8 @@ class Player:
             raise
 
     def sign_in(self, name: str, kind: str, honest: bool) -> None:
-        self.do("hello", name=name, kind=kind, v=1)
+        # "phone" is a launcher that knows calls. Those before 1.13 don't.
+        self.do("hello", name=name, kind="launcher" if kind == "phone" else kind, calls=kind == "phone", v=1)
         proof = json.loads(self.ws.receive(5)[1])["id"]
         assert proof.startswith("pimc-")
         if honest:
@@ -349,6 +350,31 @@ class FriendsServerTest(unittest.TestCase):
         with self.assertRaises(Exception):
             while True:
                 media_a.receive(5)
+
+    def test_calls_from_the_launcher(self) -> None:
+        a, b, old = self.join("Ann", "phone"), self.join("Bob", "game"), self.join("Cat")
+        b2 = Player(self.port, "Bob", "phone")
+        self.players.append(b2)
+        self.befriend(a, b)
+        self.befriend(a, old)
+        a.do("call", id=old.id)
+        self.assertIn("can't be called", a.wait("error")["text"])
+        old.do("call", id=a.id)
+        self.assertIn("Update", old.wait("error")["text"])
+        a.do("call", id=b.id)
+        self.assertEqual((b.wait("ring")["from"], b2.wait("ring")["from"]), (a.id, a.id))  # it rings everywhere
+        b2.do("answer", id=a.id)
+        b.wait("ringless")
+        media_a, media_b = self.media(a), self.media(b2)
+        a.wait("call", lambda m: len(m["members"]) == 2)
+        a.do("show", what="video", mic=True)
+        b2.wait("call", lambda m: any(p["shows"] == "video" for p in m["members"]))
+        media_a.send(BINARY, b"\x03music")
+        self.assertEqual(media_b.receive(5), (BINARY, bytes.fromhex(a.id) + b"\x03music"))
+        b.ws.close()  # the game closes, the call is in the launcher
+        time.sleep(0.2)
+        media_a.send(BINARY, b"\x01still here")
+        self.assertEqual(media_b.receive(5)[1][16:], b"\x01still here")
 
     def test_calls_end_when_someone_disappears(self) -> None:
         a, b = self.join("Ann", "game"), self.join("Bob", "game")

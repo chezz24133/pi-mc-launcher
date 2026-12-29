@@ -8,7 +8,9 @@ import tempfile
 from pathlib import Path
 from typing import List
 
+from .bundle import launch_command
 from .config import LauncherPaths, Profile
+from .media import LAUNCHER, player_flags
 from .system import replace_file
 
 JAR_FOLDER = Path(__file__).parent
@@ -37,6 +39,7 @@ def add_to_command(paths: LauncherPaths, profile: Profile, jvm_args: List[str]) 
     if not profile.pi_client or unavailable_reason(profile.loader, profile.mc_version):
         return
     jar = _install(paths, _jar_name(profile.mc_version))
+    jvm_args += player_flags(launch_command(LAUNCHER))
     for idx, arg in enumerate(jvm_args):
         if arg.startswith(_ADD_MODS):  # the player already adds mods this way
             jvm_args[idx] = f"{arg}{os.pathsep}{jar}"

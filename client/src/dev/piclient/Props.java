@@ -42,6 +42,19 @@ public final class Props {
         }
     }
 
+    /** From your eyes to the closest one that shows the video, in blocks. */
+    static double distanceToScreen(Minecraft mc) {
+        double closest = Double.MAX_VALUE;
+        Vec3 eye = Compat.camera(mc).position();
+        for (int i = 0; i < SCREENS.size(); i++) {
+            Prop p = SCREENS.get(i);
+            if (p.dimension.equals(dimension(mc)) && (Call.slotForScreen(i) == Video.SLOT || !Video.visible())) {
+                closest = Math.min(closest, eye.distanceTo(p.at));
+            }
+        }
+        return closest;
+    }
+
     static void clear() {
         SCREENS.clear();
         camera = null;

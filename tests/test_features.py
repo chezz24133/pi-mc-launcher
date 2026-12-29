@@ -320,7 +320,9 @@ class TestPiClient(TempDataCase):
         values = {"loader": "fabric", "mc_version": "26.4", "pi_client": True, **profile}
         jvm = list(before)
         pi_client.add_to_command(self.paths, config.Profile(id="p", name="P", **values), jvm)
-        return jvm
+        player = [arg for arg in jvm if arg.startswith("-Dpiclient.player")]
+        self.assertEqual(len(player), len(jvm) and int(player[0].split("=")[1]) + 1)
+        return [arg for arg in jvm if arg not in player]
 
     def test_added_only_when_it_can_work(self) -> None:
         dest = self.paths.root / "pi-client" / "pi-client-mc26.jar"

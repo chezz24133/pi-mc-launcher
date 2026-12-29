@@ -40,6 +40,7 @@ public final class PiClient {
         Emotes.tick(mc);
         Props.tick(mc);
         Call.tick(mc);
+        Video.tick(mc);
         Hud.tick(mc);
         warnAboutTool(mc);
         Monitor.tick(mc);

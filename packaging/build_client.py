@@ -165,6 +165,7 @@ def shader_files(java: int) -> dict:
     files["shaderpack/assets/piclient/post_effect/shrink.json"] = json.dumps({"targets": {}, "passes": [shrink]}).encode()
     for name, shade in [("plain", 255), *((str(slot), 40) for slot in range(8))]:  # Call.java writes the pictures of a call into these
         files[f"shaderpack/assets/piclient/textures/call/{name}.png"] = blank_picture(320, 180, shade)
+    files["shaderpack/assets/piclient/textures/call/8.png"] = blank_picture(640, 360, 40)  # and Video.java into this one
     files["shaderpack/assets/piclient/post_effect/stretch.json"] = json.dumps({"targets": {}, "passes": [copy("piclient:small")]}).encode()
     return files
 

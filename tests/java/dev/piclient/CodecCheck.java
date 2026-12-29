@@ -29,7 +29,7 @@ public final class CodecCheck {
         Jpeg jpeg = new Jpeg();
         int[] colors = new int[Jpeg.WIDTH * Jpeg.HEIGHT];
         java.util.Arrays.fill(colors, 0xFF8020);
-        int[] back = Jpeg.read(jpeg.write(colors), 0);
+        int[] back = Jpeg.read(jpeg.write(colors, 9000), 0);
         for (int shift : new int[] {0, 8, 16}) {
             check(Math.abs((back[9000] >> shift & 255) - (colors[0] >> shift & 255)) < 8, "color: " + Integer.toHexString(back[9000]));
         }
@@ -37,7 +37,7 @@ public final class CodecCheck {
         java.util.Arrays.setAll(colors, i -> random.nextInt(0x1000000));
         byte[] last = null;
         for (int i = 0; i < 12; i++) {
-            last = jpeg.write(colors);
+            last = jpeg.write(colors, 9000);
         }
         check(last.length < 60_000, "the worst picture is too big for the server: " + last.length);
 

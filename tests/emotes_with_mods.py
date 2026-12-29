@@ -8,6 +8,7 @@ A mod is a Modrinth slug, a jar file, or pack:ID for a version of a resource pac
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sys
@@ -19,6 +20,7 @@ from pathlib import Path
 sys.argv[2] = str(Path(sys.argv[2]).resolve())
 import two_players as two  # noqa: E402
 
+NAME = os.environ.get("PLAYER", "Ann")  # decides about the skin: Ann has slim arms, others wide ones
 EMOTES = ["pixel_bounce", "windmill", "midnight_sway", "stretch", "star_jump", "clap", "wave", "victory", "disco_miner"]
 
 
@@ -53,20 +55,20 @@ def add_mods(names: list, mc: str, folder: Path, seen: set) -> None:
 
 
 def play(mc: str, mods: list) -> None:
-    game_dir = two.PATHS.game_dir(two.Profile(id="ann", name="Ann", mc_version=mc))
+    game_dir = two.PATHS.game_dir(two.Profile(id=NAME.lower(), name=NAME, mc_version=mc))
     for part in ("mods", "config"):
         (game_dir / part).mkdir(parents=True, exist_ok=True)
     add_mods(mods, mc, game_dir / "mods", set())
     (game_dir / "config/pi-client.json").write_text(json.dumps({"emotes": EMOTES, "menuSeen": True}))
     prepared = two.install_and_prepare(two.PATHS, two.install_loader_version(two.PATHS, "fabric", mc, ""))
-    game = two.Game("Ann", 91, mc, prepared)
+    game = two.Game(NAME, 91, mc, prepared)
     two.wait("game started", lambda: game.count(two.LOADED), 240)
     time.sleep(12)
     game.shot("1-title")
     game.click(640, 296, 8)
     game.shot("2-create")
     game.click(440, 692)
-    two.wait("world created", lambda: "Ann joined the game" in game.text(), 240)
+    two.wait("world created", lambda: f"{NAME} joined the game" in game.text(), 240)
     time.sleep(12)
     game.key("F5")
     game.shot("3-behind")

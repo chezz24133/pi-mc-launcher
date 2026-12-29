@@ -80,6 +80,7 @@ public final class Call {
         final AtomicReference<byte[]> picture = new AtomicReference<>(); // to be sent
         final Voice voice = new Voice();
         boolean recording;
+        int heard;
         boolean filming;
     }
 
@@ -235,8 +236,9 @@ public final class Call {
                         byte[] sound = Arrays.copyOfRange(data, ID + 1, data.length);
                         line.voice.hear(from, sound);
                         later(line, () -> {
-                            if (SPOKE.put(from, System.nanoTime()) == null && TEST) {
-                                LOG.info("First sound of {}: {}", from, Math.round(Voice.loudness(Adpcm.decode(sound, 0))));
+                            SPOKE.put(from, System.nanoTime());
+                            if (TEST && ++line.heard % 100 == 0) {
+                                LOG.info("Sound of {}: {}", from, Math.round(Voice.loudness(Adpcm.decode(sound, 0))));
                             }
                         });
                     } else if (data[ID] == PICTURE) {

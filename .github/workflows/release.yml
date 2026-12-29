@@ -265,12 +265,14 @@ jobs:
           path: src/pi_mc_launcher
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 pulseaudio pulseaudio-utils
+          sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 pulseaudio pulseaudio-utils sox
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=speakers
-          pactl load-module module-sine-source source_name=microphone frequency=440
+          pactl load-module module-null-sink sink_name=voice
+          sox -n -r 48000 -c 2 -b 16 tone.wav synth 1200 sine 440 gain -6
+          paplay --device=voice tone.wav &
           pactl set-default-sink speakers
-          pactl set-default-source microphone
+          pactl set-default-source voice.monitor
           python3 -u tests/${{ matrix.what }}.py ${{ matrix.mc }} shots
       - uses: actions/upload-artifact@v7
         if: always()

@@ -66,8 +66,8 @@ def play(mc: str, mods: list) -> None:
     bob.shot("4-answer")
     bob.click(*ANSWER)
     two.wait("both are in the call", lambda: ann.count(r"Call: \[\S+, \S+\]") and bob.count(r"Call: \[\S+, \S+\]"), 10)
-    two.wait("Bob hears Ann", lambda: bob.count(f"First sound of {ann_id}: [1-9]\\d\\d"), 15)
-    two.wait("Ann hears Bob", lambda: ann.count(f"First sound of {bob_id}: [1-9]\\d\\d"), 15)
+    two.wait("Bob hears Ann", lambda: bob.count(f"Sound of {ann_id}: [1-9]\\d\\d") > 1, 20)
+    two.wait("Ann hears Bob", lambda: ann.count(f"Sound of {bob_id}: [1-9]\\d\\d") > 1, 20)
     assert not ann.count("First picture") and not bob.count("First picture"), "someone was shown without choosing it"
 
     if mc.startswith("26"):
@@ -100,6 +100,8 @@ def play(mc: str, mods: list) -> None:
     ann.key("F5")
     ann.shot("c-usual-view")
 
+    said = bob.count(f"Sound of {ann_id}"), ann.count(f"Sound of {bob_id}")
+    two.wait("both still hear each other", lambda: bob.count(f"Sound of {ann_id}") > said[0] + 1 and ann.count(f"Sound of {bob_id}") > said[1] + 1, 20)
     ann.key("n")
     ann.click(*MICROPHONE)
     two.wait("Bob is told that Ann is muted", lambda: bob.count(r"Call: \[.*Ann/world/false"), 10)

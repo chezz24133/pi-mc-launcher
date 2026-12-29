@@ -277,6 +277,31 @@ class FriendsServerTest(unittest.TestCase):
         launcher.do("go", id=uuid("Ann"))
         self.assertEqual(game.wait("go")["id"], uuid("Ann"))
 
+    def test_who_is_here_and_emotes(self) -> None:
+        a, b, c = (self.join(n, "game") for n in ("Ann", "Bob", "Cat"))
+        a.do("near", ids=[b.id, c.id])
+        b.do("near", ids=[a.id])
+        self.assertEqual(a.wait("here")["ids"], [b.id])  # Cat doesn't say she is there, so nobody learns she is online
+        self.assertEqual(b.wait("here")["ids"], [a.id])
+        a.do("emote", id="wave")
+        got = b.wait("emote")
+        self.assertEqual((got["from"], got["id"]), (a.id, "wave"))
+        self.assertLess(got["age"], 1000)
+        a.do("emote", id="../x")
+        a.wait("error")
+        # Someone who comes later sees what is still going on
+        c.do("near", ids=[a.id, b.id])
+        self.assertEqual(c.wait("here")["ids"], [a.id])
+        self.assertEqual(c.wait("emote")["id"], "wave")
+        a.do("emote", id="")
+        self.assertEqual((b.wait("emote")["id"], c.wait("emote")["id"]), ("", ""))
+        self.assertEqual(sorted(a.wait("here")["ids"]), sorted([b.id, c.id]))
+        a.do("block", id=c.id)
+        self.assertEqual(c.wait("here")["ids"], [])
+        self.assertEqual(a.wait("here")["ids"], [b.id])
+        b.ws.close()
+        self.assertEqual(a.wait("here")["ids"], [])
+
     def test_one_address_cannot_flood_mojang(self) -> None:
         def closed_with() -> str:
             with socket.create_connection(("127.0.0.1", self.port), 5) as raw:

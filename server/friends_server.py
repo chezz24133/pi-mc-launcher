@@ -32,6 +32,8 @@ import websocket as ws  # noqa: E402  (next to this file when installed)
 
 SESSION_URL = "https://sessionserver.mojang.com/session/minecraft/hasJoined"
 NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
+PLAYER_ID = re.compile(r"[0-9a-f]{32}")
+EMOTE = re.compile(r"[a-z_]{1,24}")
 UNSEEN = re.compile(r"[\x00-\x1f\x7f-\x9f\u00a7\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 
 LOGIN_SECONDS = 20
@@ -48,6 +50,7 @@ MOST_WAITING = 100  # messages kept for a friend who is offline
 KEEP_WAITING = 14 * 24 * 3600
 LONGEST_TEXT = 256
 MOST_PUBLIC = 50  # worlds in the list
+MOST_NEAR = 200  # players on the same Minecraft server
 MOST_VISITORS = 30  # tunnels into one world, a few for each player
 TICKET_SECONDS = 25
 TUNNEL_FRAME = 1 << 17
@@ -181,6 +184,10 @@ class Connection:
         self.socket, self.player, self.name, self.kind = socket, player, name, kind
         self.orders = Bucket(30, 5)
         self.talk = Bucket(6, 1)
+        self.dances = Bucket(6, 1)
+        self.near: Set[str] = set()  # who this game says is on the same Minecraft server
+        self.here: Set[str] = set()  # those of them who say the same, as last told
+        self.emote: Optional[tuple] = None  # which one, and since when
 
     def send(self, kind: str, /, **data: Any) -> None:
         transport = self.socket.writer.transport
@@ -324,13 +331,14 @@ class FriendsServer:
                 player = json.load(answer) if answer.status == 200 else {}
         except (OSError, ValueError):
             return None
-        good = re.fullmatch(r"[0-9a-f]{32}", str(player.get("id"))) and NAME.fullmatch(str(player.get("name")))
+        good = PLAYER_ID.fullmatch(str(player.get("id"))) and NAME.fullmatch(str(player.get("name")))
         return player if good else None
 
     def _gone(self, me: Connection) -> None:
         self._touch_circle(me.player)
         mine = self.online[me.player]
         mine.remove(me)
+        self._look_around(me.near)
         world = self.worlds.get(me.player)
         if world and world.host is me:
             self._close_world(me.player)
@@ -433,7 +441,7 @@ class FriendsServer:
 
     def _who(self, order: dict) -> str:
         who = order.get("id")
-        if not isinstance(who, str) or not re.fullmatch(r"[0-9a-f]{32}", who):
+        if not isinstance(who, str) or not PLAYER_ID.fullmatch(who):
             raise Refused("Who?")
         return who
 
@@ -502,11 +510,13 @@ class FriendsServer:
             self._end_if_alone(party)
         elif party and other in party.members:
             self._leave(me.player)
+        self._look_around({me.player, other})
 
     def do_unblock(self, me: Connection, order: dict) -> None:
         other = self._who(order)
         self.store.db.execute("DELETE FROM blocks WHERE a=? AND b=?", (me.player, other))
         self._touch(me.player, other)
+        self._look_around({me.player, other})
 
     # Chat
 
@@ -607,6 +617,47 @@ class FriendsServer:
         for member in party.members:
             self._tell(member, "note", text=text)
         self._touch(*party.members, *party.invited)
+
+    # Playing on the same Minecraft server
+
+    def _games(self, player: str) -> List[Connection]:
+        return [c for c in self.online.get(player, ()) if c.kind == "game"]
+
+    def do_near(self, me: Connection, order: dict) -> None:
+        """Who else is on the Minecraft server this game is on."""
+        ids = order.get("ids")
+        if me.kind != "game" or not isinstance(ids, list) or len(ids) > MOST_NEAR:
+            raise Refused("That is not a list of players.")
+        before, me.near = me.near, {i for i in ids if isinstance(i, str) and PLAYER_ID.fullmatch(i)} - {me.player}
+        self._look_around(before | me.near | {me.player})
+
+    def _look_around(self, players: Set[str]) -> None:
+        """Tells these players who uses Pi Client on their server. Both have to name each other, so that nobody can ask
+        whether someone who isn't there is online."""
+        for player in players:
+            for c in self._games(player):
+                here = {i for i in c.near if any(player in o.near for o in self._games(i)) and not self.store.blocked(i, player)}
+                if here == c.here:
+                    continue
+                new, c.here = here - c.here, here
+                c.send("here", ids=sorted(here))
+                for other in (o for i in new for o in self._games(i) if o.emote):
+                    self._show_emote(other, c)
+
+    def _show_emote(self, who: Connection, to: Connection) -> None:
+        name, since = who.emote or ("", time.monotonic())
+        to.send("emote", id=name, age=int((time.monotonic() - since) * 1000), **{"from": who.player})
+
+    def do_emote(self, me: Connection, order: dict) -> None:
+        """Starts an emote, or stops it with an empty id."""
+        name = order.get("id")
+        if me.kind != "game" or not isinstance(name, str) or name and not EMOTE.fullmatch(name):
+            raise Refused("There is no such emote.")
+        if name and not me.dances.take():
+            return
+        me.emote = (name, time.monotonic()) if name else None
+        for c in (c for i in me.here for c in self._games(i) if me.player in c.here):
+            self._show_emote(me, c)
 
     # Worlds
 

@@ -19,7 +19,7 @@ public final class MenuScreen extends BaseScreen {
     private static Feature.Tab tab = Feature.Tab.HUD;
     private int scroll; // rows
 
-    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, FEATURE_KEY }
+    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, EMOTE_KEY, FEATURE_KEY }
 
     private Wait waitingFor = Wait.NOTHING;
     private Feature keyFor;
@@ -126,11 +126,14 @@ public final class MenuScreen extends BaseScreen {
                         () -> Settings.bloomStart = (Settings.bloomStart + 1) % Bloom.STARTS.length));
             }
             case CLIENT -> {
-                list.add(new Button(x, y, half, ROW, waitingFor == Wait.MENU_KEY ? "Press a key…" : "Menu key: " + keyName(Settings.menuKey),
-                        waitingFor == Wait.MENU_KEY, "Click, then press the new key", () -> waitingFor = Wait.MENU_KEY));
-                list.add(new Button(x + half + GAP, y, half, ROW,
-                        waitingFor == Wait.ZOOM_KEY ? "Press a key…" : "Zoom key: " + keyName(Settings.zoomKey),
-                        waitingFor == Wait.ZOOM_KEY, "Click, then press the new key", () -> waitingFor = Wait.ZOOM_KEY));
+                list.add(new Button(x, y, third, ROW, waitingFor == Wait.MENU_KEY ? "Press a key…" : "Menu: " + keyName(Settings.menuKey),
+                        waitingFor == Wait.MENU_KEY, "The key for this menu. Click, then press the new one", () -> waitingFor = Wait.MENU_KEY));
+                list.add(new Button(x + third + GAP, y, third, ROW,
+                        waitingFor == Wait.ZOOM_KEY ? "Press a key…" : "Zoom: " + keyName(Settings.zoomKey),
+                        waitingFor == Wait.ZOOM_KEY, "The key to zoom. Click, then press the new one", () -> waitingFor = Wait.ZOOM_KEY));
+                list.add(new Button(x + 2 * (third + GAP), y, third, ROW,
+                        waitingFor == Wait.EMOTE_KEY ? "Press a key…" : "Emotes: " + keyName(Settings.emoteKey),
+                        waitingFor == Wait.EMOTE_KEY, "The key to pick an emote. Click, then press the new one", () -> waitingFor = Wait.EMOTE_KEY));
             }
             case PLACES -> {
                 list.add(new Button(x, y, half, ROW, "Save this place", false, "Only you can see it. It stays on this computer", () -> {
@@ -404,6 +407,7 @@ public final class MenuScreen extends BaseScreen {
         switch (waitingFor) {
             case MENU_KEY -> Settings.menuKey = key;
             case ZOOM_KEY -> Settings.zoomKey = key;
+            case EMOTE_KEY -> Settings.emoteKey = key;
             case PLACE_KEY -> Settings.placeKey = none ? 0 : key;
             default -> {
                 if (none) {

@@ -1,0 +1,257 @@
+package dev.piclient;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Who is doing an emote right now, and who else on this server uses Pi Client. All of it on the game's main thread. */
+public final class Emotes {
+    private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
+    private static final boolean TEST = Boolean.getBoolean("piclient.test"); // for tests/two_players.py
+    private static final int MOST_NEAR = 200; // the friends server takes no more
+    private static final int ASK_EVERY = 40;
+    private static final int MOST_BANDS = 4; // emotes you hear at once
+    private static final float FADE = 4; // ticks from standing into an emote and back
+    private static final double HEARD = 24;
+
+    private record Playing(Emote emote, long since) {
+        double age(float part) {
+            return ticks - since + part;
+        }
+
+        boolean over() {
+            return !emote.endless() && age(0) >= emote.ticks();
+        }
+    }
+
+    /** What a player looks like in this frame. weight: how much of the emote shows, from 0 to 1. */
+    public record Look(Pose pose, float weight) {}
+
+    /** Every state that a player is drawn from carries one of these, see AvatarRenderStateMixin. */
+    public interface Holder {
+        Look piclient$look();
+
+        void piclient$look(Look look);
+    }
+
+    private static final Map<UUID, Playing> PLAYING = new HashMap<>();
+    private static Set<UUID> here = Set.of();
+    private static Set<UUID> told = Set.of();
+    private static long ticks;
+    private static CameraType cameraBefore;
+
+    private Emotes() {}
+
+    // Who uses Pi Client
+
+    static void here(Set<UUID> players) {
+        here = players;
+        PLAYING.keySet().removeIf(id -> !players.contains(id) && !isMe(id));
+    }
+
+    private static boolean isMe(UUID id) {
+        LocalPlayer me = Minecraft.getInstance().player;
+        return me != null && me.getUUID().equals(id);
+    }
+
+    /** After connecting or losing the connection. */
+    static void forget() {
+        told = Set.of();
+        here(Set.of());
+    }
+
+    private static void tellWhoIsNear(Minecraft mc) {
+        Set<UUID> near = new HashSet<>();
+        if (Feature.PEERS.on() && mc.player != null && mc.getConnection() != null) {
+            mc.level.players().stream().limit(MOST_NEAR).forEach(p -> near.add(p.getUUID())); // the closest ones first
+            for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
+                if (near.size() >= MOST_NEAR) {
+                    break;
+                }
+                near.add(info.getProfile().id());
+            }
+            near.remove(mc.player.getUUID());
+        }
+        if (Friends.connected() && !near.equals(told)) {
+            told = near;
+            Friends.send("near", "ids", near.stream().map(id -> id.toString().replace("-", "")).toList());
+        }
+    }
+
+    /** Marks the players in the Tab list who use Pi Client too. */
+    public static Component marked(PlayerInfo info, Component name) {
+        UUID id = info.getProfile().id();
+        if (!Feature.PEERS.on() || !Friends.connected() || !here.contains(id) && !isMe(id)) {
+            return name;
+        }
+        return Component.empty().append(Component.literal("\u03c0 ").withColor(Settings.theme.accent() & 0xFFFFFF)).append(name);
+    }
+
+    // Emotes
+
+    static void start(Minecraft mc, Emote emote) {
+        LocalPlayer me = mc.player;
+        if (me == null) {
+            return;
+        }
+        if (me.isPassenger() || me.isFallFlying() || me.isSwimming() || me.isSleeping() || me.isDeadOrDying() || me.isSpectator()) {
+            PiClient.flash("You can't do that right now", 2);
+            return;
+        }
+        PLAYING.put(me.getUUID(), new Playing(emote, ticks));
+        if (mc.options.getCameraType().isFirstPerson()) {
+            cameraBefore = mc.options.getCameraType();
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+        }
+        Friends.send("emote", "id", emote.id());
+        if (!Friends.connected() || !Feature.PEERS.on()) {
+            PiClient.flash(Friends.connected() ? "Only you see this. Turn on \"Pi Client players\" to share it"
+                    : "Only you see this. Turn on Friends to share it", 3);
+        }
+    }
+
+    static void stop(Minecraft mc) {
+        if (mc.player != null && PLAYING.remove(mc.player.getUUID()) != null) {
+            Friends.send("emote", "id", "");
+        }
+        if (cameraBefore != null) {
+            if (mc.options.getCameraType() == CameraType.THIRD_PERSON_FRONT) { // or they chose another one meanwhile
+                mc.options.setCameraType(cameraBefore);
+            }
+            cameraBefore = null;
+        }
+    }
+
+    /** Someone else started or stopped one. */
+    static void shown(UUID who, String id, long milliseconds) {
+        Emote emote = Emote.ALL.get(id);
+        if (isMe(who)) {
+            return;
+        }
+        if (TEST) {
+            LOG.info("Emote of {}: {}", who, id.isEmpty() ? "stop" : id);
+        }
+        if (emote == null || !here.contains(who)) { // also one from a newer version
+            PLAYING.remove(who);
+        } else {
+            PLAYING.put(who, new Playing(emote, ticks - Math.clamp(milliseconds / 50, 0, 1_000_000)));
+        }
+    }
+
+    private static boolean moved(Minecraft mc, LocalPlayer me) {
+        for (KeyMapping key : new KeyMapping[] {mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight, mc.options.keyJump,
+                mc.options.keyShift, mc.options.keyAttack, mc.options.keyUse}) {
+            if (key.isDown()) {
+                return true;
+            }
+        }
+        return me.hurtTime > 0 || me.isPassenger() || me.isFallFlying() || me.isSwimming() || me.isSleeping() || me.isDeadOrDying();
+    }
+
+    static void tick(Minecraft mc) {
+        if (mc.level == null) {
+            PLAYING.clear();
+            cameraBefore = null;
+        }
+        if (mc.isPaused()) {
+            return;
+        }
+        ticks++;
+        if (ticks % ASK_EVERY == 0) {
+            tellWhoIsNear(mc);
+        }
+        if (mc.player == null) {
+            return;
+        }
+        Playing mine = PLAYING.get(mc.player.getUUID());
+        if (mine != null && (mine.over() || moved(mc, mc.player))) {
+            stop(mc);
+        }
+        PLAYING.values().removeIf(Playing::over);
+        if (Feature.EMOTE_SOUND.on()) {
+            playMusic(mc);
+        }
+    }
+
+    /** The closest ones. Two players with the same emote don't play it twice. */
+    private static void playMusic(Minecraft mc) {
+        List<Player> bands = new ArrayList<>();
+        for (Player player : mc.level.players()) {
+            if (PLAYING.containsKey(player.getUUID()) && player.distanceTo(mc.player) < HEARD) {
+                bands.add(player);
+            }
+        }
+        bands.sort(Comparator.comparingDouble(p -> p.distanceTo(mc.player)));
+        Set<Emote> heard = new HashSet<>();
+        for (Player player : bands) {
+            Playing playing = PLAYING.get(player.getUUID());
+            if (heard.size() < MOST_BANDS && heard.add(playing.emote)) {
+                playing.emote.tune().play((int) playing.age(0), playing.emote.endless(), (voice, note) -> note(mc, player, voice, note));
+            }
+        }
+    }
+
+    private static void note(Minecraft mc, Player at, String voice, int note) {
+        float pitch = (float) Math.pow(2, (note - 12) / 12.0);
+        Identifier sound = Identifier.withDefaultNamespace("block.note_block." + voice);
+        if (mc.getSoundManager().getSoundEvent(sound) == null) { // 1.21.11 has no trumpet yet
+            sound = Identifier.withDefaultNamespace("block.note_block.bit");
+        }
+        mc.getSoundManager().play(new SimpleSoundInstance(sound, SoundSource.RECORDS, voice.equals("hat") ? 0.3f : 0.6f, pitch,
+                SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.LINEAR, at.getX(), at.getY() + 1, at.getZ(), false));
+    }
+
+    // Drawing
+
+    public static Look look(Entity player, float part) {
+        Playing playing = PLAYING.isEmpty() ? null : PLAYING.get(player.getUUID());
+        if (playing == null || playing.over()) {
+            return null;
+        }
+        double age = Math.max(0, playing.age(part));
+        double left = playing.emote.endless() ? FADE : playing.emote.ticks() - age;
+        return new Look(playing.emote.pose(age), (float) Math.clamp(Math.min(age, left) / FADE, 0, 1));
+    }
+
+    /** Also for armor: it has a model of its own that is posed the same way. */
+    public static void apply(Look look, HumanoidModel<?> model) {
+        ModelPart[] parts = {model.root(), model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg};
+        for (int i = 0; i < parts.length; i++) {
+            ModelPart part = parts[i];
+            float[] to = look.pose.parts[i];
+            part.x = Mth.lerp(look.weight, part.x, to[0]);
+            part.y = Mth.lerp(look.weight, part.y, to[1]);
+            part.z = Mth.lerp(look.weight, part.z, to[2]);
+            part.xRot = turned(look.weight, part.xRot, to[3]);
+            part.yRot = turned(look.weight, part.yRot, to[4]);
+            part.zRot = turned(look.weight, part.zRot, to[5]);
+        }
+    }
+
+    /** The short way around. */
+    private static float turned(float weight, float from, float to) {
+        return from + weight * (float) Math.IEEEremainder(to - from, 2 * Math.PI);
+    }
+}

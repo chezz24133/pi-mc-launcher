@@ -85,7 +85,7 @@ class Game:
         (folder / "options.txt").write_text(OPTIONS)
         profile.env_vars = f"DISPLAY={self.display} SDL_VIDEODRIVER=x11 SDL_VIDEO_FORCE_EGL=1 LP_NUM_THREADS=2"
         cfg = LauncherConfig(friends=True, friends_server=URL)
-        flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG)
+        flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true"]
         self.log = folder / "output.log"
         time.sleep(1)
         game = start_game(PATHS, profile, OfflineAccount(name, offline_uuid(name)), prepared, extra_jvm=flags)
@@ -111,6 +111,9 @@ class Game:
     def click(self, x: int, y: int, pause: float = 1.5) -> None:
         self.tool("mousemove", x - 3, y, "sleep", "0.3", "mousemove", x, y, "sleep", "0.5", "mousedown", 1, "sleep", "0.15", "mouseup", 1)
         time.sleep(pause)
+
+    def double_click(self, x: int, y: int) -> None:
+        self.tool("mousemove", x, y, "sleep", "0.5", "click", "--repeat", 2, "--delay", 120, 1)
 
     def key(self, name: str) -> None:
         self.tool("key", "--delay", "150", name)
@@ -168,19 +171,50 @@ def play(mc: str) -> None:
     assert host.count(left) == 0, "Bob was thrown out"
     wait("the list shows two players", lambda: cat.worlds()[0]["players"] == 2, 5)
 
+    host.key("Escape")
+    host.key("b")
+    host.shot("a-emotes")
+    host.key("2")
+    ann_dances = f"Emote of {offline_uuid('Ann')}: "
+    wait("Bob's game shows Ann's emote", lambda: guest.count(ann_dances + "pixel_bounce"), 10)
+    for number in range(3):
+        host.shot(f"b-dance-{number}")
+        guest.shot(f"b-seen-{number}")
+    guest.key("b")
+    guest.key("5")
+    wait("Ann's game shows Bob's emote", lambda: host.count(f"Emote of {offline_uuid('Bob')}: clap"), 10)
+    host.shot("c-both")
+    host.tool("keydown", "Tab")
+    time.sleep(1.5)
+    host.shot("d-tab")
+    host.tool("keyup", "Tab")
+    host.tool("keydown", "w", "sleep", "0.4", "keyup", "w")
+    wait("walking stops the emote", lambda: guest.count(ann_dances + "stop"), 10)
+    host.key("Escape")
+    host.click(236, 692)
+
     bob.client.do("say", to=player_id("Ann"), text="hello from the launcher")
     host.click(826, 312, 3)  # Kick
     wait("kicked", lambda: host.count(left) == 1, 20)
     time.sleep(3)
     guest.shot("7-kicked")
+    guest.click(640, 416, 4)  # Back
+    guest.click(640, 344, 5)  # Multiplayer
+    guest.shot("e-multiplayer")
+    guest.double_click(640, 110)
+    wait("Bob comes back through the Multiplayer screen", lambda: host.count(joined) == 2, 60)
+    time.sleep(5)
+    host.click(826, 312, 3)
+    wait("kicked again", lambda: host.count(left) == 2, 20)
+    time.sleep(3)
     bob.client.do("go", id=player_id("Ann"))
-    wait("Bob comes back with Join in the launcher", lambda: host.count(joined) == 2, 60)
+    wait("Bob comes back with Join in the launcher", lambda: host.count(joined) == 3, 60)
     time.sleep(5)
     host.click(562, 212)
     host.shot("8-chat")
     host.click(870, 212)
     host.click(486, 264, 3)
-    wait("hosting stopped, Bob is out", lambda: host.count(left) == 2, 20)
+    wait("hosting stopped, Bob is out", lambda: host.count(left) == 3, 20)
     wait("the world is gone from the list", lambda: not cat.worlds() and not bob.worlds(), 10)
     host.shot("9-stopped")
     host.click(894, 172)  # Turn off

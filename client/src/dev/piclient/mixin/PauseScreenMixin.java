@@ -1,6 +1,7 @@
 package dev.piclient.mixin;
 
 import dev.piclient.Compat;
+import dev.piclient.EmoteScreen;
 import dev.piclient.Friends;
 import dev.piclient.FriendsScreen;
 import dev.piclient.MenuScreen;
@@ -39,6 +40,10 @@ abstract class PauseScreenMixin extends Screen {
             friends.setWidth(80);
             friends.setPosition(78, height - 24);
             addRenderableWidget(friends);
+            Button emotes = Button.builder(Component.literal("Emotes"), b -> Compat.setScreen(minecraft, new EmoteScreen())).build();
+            emotes.setWidth(60);
+            emotes.setPosition(162, height - 24);
+            addRenderableWidget(emotes);
         }
     }
 }

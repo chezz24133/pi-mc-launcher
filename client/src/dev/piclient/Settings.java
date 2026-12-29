@@ -7,9 +7,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +31,10 @@ public final class Settings {
     public static int zoomKey = InputConstants.KEY_C;
     /** Saves the place you are at. 0: no key. */
     public static int placeKey;
+    public static int emoteKey = InputConstants.KEY_B;
+    /** Favorite emotes, in the order of the number keys. */
+    public static final List<String> EMOTES = new ArrayList<>(List.of(
+            "wave", "pixel_bounce", "backflip", "disco_miner", "clap", "jelly_legs", "bow", "slime_hop", "victory"));
     /** Switches a feature on or off without the menu. */
     public static final Map<Feature, Integer> KEYS = new EnumMap<>(Feature.class);
     public static int crosshairShape;
@@ -59,6 +66,8 @@ public final class Settings {
         String menuKeyName;
         String zoomKeyName;
         String placeKeyName;
+        String emoteKeyName;
+        List<String> emotes;
         Map<String, String> keys = new LinkedHashMap<>();
         int crosshairShape;
         int crosshairSize = Crosshair.SIZES[1];
@@ -134,6 +143,11 @@ public final class Settings {
             menuKey = key(data.menuKeyName, data.menuKey, menuKey);
             zoomKey = key(data.zoomKeyName, data.zoomKey, zoomKey);
             placeKey = key(data.placeKeyName, null, 0);
+            emoteKey = key(data.emoteKeyName, null, emoteKey);
+            if (data.emotes != null) {
+                EMOTES.clear();
+                data.emotes.stream().filter(Objects::nonNull).distinct().forEach(EMOTES::add);
+            }
         } catch (IOException | RuntimeException e) {
             LOG.warn("Could not read {}, using the defaults", FILE, e);
         }
@@ -159,6 +173,8 @@ public final class Settings {
         data.menuKeyName = keyName(menuKey);
         data.zoomKeyName = keyName(zoomKey);
         data.placeKeyName = placeKey == 0 ? null : keyName(placeKey);
+        data.emoteKeyName = keyName(emoteKey);
+        data.emotes = EMOTES;
         KEYS.forEach((f, key) -> data.keys.put(f.name(), keyName(key)));
         data.crosshairShape = crosshairShape;
         data.crosshairSize = crosshairSize;

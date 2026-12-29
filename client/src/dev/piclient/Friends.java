@@ -7,12 +7,14 @@ import com.google.gson.annotations.SerializedName;
 import com.mojang.authlib.exceptions.AuthenticationException;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -50,8 +52,8 @@ public final class Friends {
         }
     }
 
-    static final class World {
-        String host = "";
+    public static final class World {
+        public String host = "";
         String name = "";
         String title = "";
         String version = "";
@@ -60,6 +62,14 @@ public final class Friends {
         boolean friend;
         @SerializedName("public")
         boolean open;
+
+        public String about() {
+            return name + ", " + players + "/" + most + " players" + (open ? friend ? ", public" : ", public world" : "");
+        }
+
+        public String title() {
+            return title;
+        }
 
         boolean fits() {
             return version.equals(version());
@@ -156,6 +166,7 @@ public final class Friends {
             mc.execute(() -> {
                 state = new State();
                 told = "";
+                Emotes.forget();
                 Tunnel.refused();
             });
         }
@@ -204,6 +215,8 @@ public final class Friends {
                     Tunnel.refused();
                     notice(text(message, "text"));
                 }
+                case "here" -> Emotes.here(message.getAsJsonArray("ids").asList().stream().map(id -> uuid(id.getAsString())).collect(Collectors.toSet()));
+                case "emote" -> Emotes.shown(uuid(text(message, "from")), text(message, "id"), message.get("age").getAsLong());
                 case "go" -> goTo = text(message, "id");
                 case "tunnel" -> {
                     IntegratedServer server = mc.getSingleplayerServer();
@@ -218,6 +231,10 @@ public final class Friends {
         } catch (RuntimeException e) {
             LOG.warn("Friends: could not read a message", e);
         }
+    }
+
+    private static UUID uuid(String id) {
+        return UUID.fromString(id.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5"));
     }
 
     private static String text(JsonObject message, String key) {
@@ -308,7 +325,12 @@ public final class Friends {
                 || screen instanceof DisconnectedScreen || screen instanceof JoinMultiplayerScreen);
     }
 
-    static void join(Minecraft mc, World world) {
+    /** Worlds you can join with this version of the game, those of friends first. */
+    public static List<World> joinable() {
+        return state.worlds.stream().filter(w -> !w.host.equals(me) && w.fits()).sorted(Comparator.comparing(w -> !w.friend)).toList();
+    }
+
+    public static void join(Minecraft mc, World world) {
         if (world.host.equals(me)) {
             return;
         }
@@ -368,7 +390,7 @@ public final class Friends {
 
     static void kick(Minecraft mc, Person guest) {
         IntegratedServer server = mc.getSingleplayerServer();
-        UUID id = UUID.fromString(guest.id.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5"));
+        UUID id = uuid(guest.id);
         if (server != null) {
             server.execute(() -> {
                 ServerPlayer player = server.getPlayerList().getPlayer(id);

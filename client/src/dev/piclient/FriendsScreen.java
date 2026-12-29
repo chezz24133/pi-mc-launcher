@@ -21,6 +21,9 @@ public final class FriendsScreen extends BaseScreen {
         "Turning this on connects you to " + Friends.SERVER.replaceFirst("^wss?://", "").replaceFirst("[:/].*", "") + ". It checks",
         "your Minecraft name with Mojang and stores your friends.",
         "It never gets your login. Friends see when you play.",
+        "",
+        "It also learns who is on the same server as you, so that",
+        "Pi Client players there see each other and their emotes.",
     };
 
     private enum Tab { FRIENDS, CHAT, PARTY, WORLDS }

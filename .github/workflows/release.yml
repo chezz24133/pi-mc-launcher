@@ -41,6 +41,11 @@ jobs:
           distribution: temurin
           java-version: 25
       - run: packaging/build_client.py "${{ needs.version.outputs.version }}"
+      - name: Try every emote
+        run: |
+          javac --release 21 -proc:none -cp "$(ls build/client-cache/joml-1*.jar | head -1)" -d build/emotes \
+            client/src/dev/piclient/{Pose,Tune,Emote}.java tests/EmoteCheck.java
+          java -Djava.awt.headless=true -cp "$(ls build/client-cache/joml-1*.jar | head -1):build/emotes" dev.piclient.EmoteCheck
       - uses: actions/upload-artifact@v7
         with:
           name: pi-client

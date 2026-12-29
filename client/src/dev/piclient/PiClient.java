@@ -36,6 +36,7 @@ public final class PiClient {
         sprinting = sprint;
         Places.tick(mc);
         Friends.tick(mc);
+        Emotes.tick(mc);
         Hud.tick(mc);
         warnAboutTool(mc);
         Monitor.tick(mc);
@@ -84,6 +85,10 @@ public final class PiClient {
     /** Runs what the player put on this key. The game still gets the key as well. */
     public static void keyPressed(Minecraft mc, int key) {
         if (mc.player == null || Compat.screen(mc) != null) {
+            return;
+        }
+        if (key == Settings.emoteKey) {
+            Compat.setScreen(mc, new EmoteScreen());
             return;
         }
         if (key == Settings.placeKey) {

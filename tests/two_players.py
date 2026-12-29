@@ -183,6 +183,8 @@ def play(mc: str) -> None:
     wait("hosting stopped, Bob is out", lambda: host.count(left) == 2, 20)
     wait("the world is gone from the list", lambda: not cat.worlds() and not bob.worlds(), 10)
     host.shot("9-stopped")
+    host.click(894, 172)  # Turn off
+    wait("Ann's game is offline, only her launcher is left", lambda: bob.state["friends"][0]["status"] == "launcher", 5)
 
 
 if __name__ == "__main__":

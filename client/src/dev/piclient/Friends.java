@@ -276,17 +276,21 @@ public final class Friends {
             keeper.setDaemon(true);
             keeper.start();
         }
+        if (!Feature.FRIENDS.on() && connected()) { // switched off in the menu or with a key
+            turnOff();
+        }
         IntegratedServer server = mc.getSingleplayerServer();
         if (hosting && (server == null || !server.isPublished())) {
             stopHosting(mc);
         }
-        if (hosting && connected()) {
+        Wire now = wire;
+        if (hosting && now != null) {
             String title = server.getWorldData().getLevelName();
-            String now = order("host", "title", title, "version", version(), "players", server.getPlayerCount(),
+            String order = order("host", "title", title, "version", version(), "players", server.getPlayerCount(),
                     "most", server.getMaxPlayers(), "public", open);
-            if (!now.equals(told)) {
-                told = now;
-                wire.send(now);
+            if (!order.equals(told)) {
+                told = order;
+                now.send(order);
             }
         }
         if (!goTo.isEmpty() && canLeave(mc) && status.equals("Online")) {

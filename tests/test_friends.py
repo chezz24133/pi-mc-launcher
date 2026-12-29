@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import queue
+import socket
 import sys
 import tempfile
 import threading
@@ -275,6 +276,18 @@ class FriendsServerTest(unittest.TestCase):
         game = self.join("Bob", "game")
         launcher.do("go", id=uuid("Ann"))
         self.assertEqual(game.wait("go")["id"], uuid("Ann"))
+
+    def test_one_address_cannot_flood_mojang(self) -> None:
+        def closed_with() -> str:
+            with socket.create_connection(("127.0.0.1", self.port), 5) as raw:
+                raw.sendall(b"GET /ws HTTP/1.1\r\nCF-Connecting-IP: 192.0.2.7\r\nSec-WebSocket-Key: x\r\n\r\n")
+                raw.sendall(encode(TEXT, b"[]", masked=True))
+                return b"".join(iter(lambda: raw.recv(4096), b"")).decode(errors="replace")
+
+        answers = [closed_with() for _ in range(friends_server.SIGN_INS[0] + 1)]
+        self.assertIn("Hello is missing", answers[-2])
+        self.assertIn("Too many sign-ins", answers[-1])
+        self.join("Bob")  # others still get in
 
     def test_the_launchers_client(self) -> None:
         bob = self.join("Bob")

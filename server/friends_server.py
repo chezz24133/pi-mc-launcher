@@ -40,6 +40,7 @@ GROUP_SECONDS = 0.3  # one update for many changes
 MOST_CONNECTIONS = 400
 MOST_PER_ADDRESS = 40
 MOST_PER_PLAYER = 5
+SIGN_INS = (12, 1 / 10)  # for one address: at once, then per second. Each one asks Mojang
 MOST_FRIENDS = 200
 MOST_REQUESTS = 50
 MOST_IN_PARTY = 8
@@ -223,6 +224,7 @@ class FriendsServer:
         self.parties: Dict[str, Party] = {}
         self.tickets: Dict[str, tuple] = {}  # secret -> (ticket, side)
         self.addresses: Counter = Counter()
+        self.sign_ins: Dict[str, Bucket] = {}
         self.total = 0
         self.changed: Set[str] = set()
         self.wake = asyncio.Event()
@@ -258,7 +260,10 @@ class FriendsServer:
                 f"Sec-WebSocket-Accept: {ws.accept_key(key)}\r\n\r\n".encode()
             )
             if path == "/ws":
-                await self._player(Socket(reader, writer, 1 << 13))
+                socket = Socket(reader, writer, 1 << 13)
+                if address != "local" and not self.sign_ins.setdefault(address, Bucket(*SIGN_INS)).take():
+                    return socket.close("Too many sign-ins. Wait a minute.")
+                await self._player(socket)
             else:
                 await self._tunnel(Socket(reader, writer, TUNNEL_FRAME))
         except (OSError, EOFError, ValueError, TypeError, RecursionError, asyncio.LimitOverrunError, asyncio.TimeoutError):
@@ -344,6 +349,7 @@ class FriendsServer:
             for ticket, side in list(self.tickets.values()):
                 for socket in ticket.sides.values():
                     socket.send(ws.PING, b"")
+            self.sign_ins = {a: b for a, b in self.sign_ins.items() if time.monotonic() - b.at < b.burst / b.rate}
             self.store.db.execute("DELETE FROM waiting WHERE at<?", (int(time.time()) - KEEP_WAITING,))
 
     # What everyone sees

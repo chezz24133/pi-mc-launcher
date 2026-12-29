@@ -27,6 +27,9 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 - Server bookmarks and a server list with live status, including addresses that use SRV records.
 - Offline accounts, Microsoft tokens, and import from Prism Launcher. Skin and cape preview and upload.
 
+**Friends**
+- See who is online, chat, make a party and join each other's worlds with one click. See [Friends](#friends).
+
 **Everything else**
 - Console with search, and explanations for common crashes.
 - Built-in updates: the launcher checks GitHub Releases at startup and can install a new version for you. Turn it off in Settings.
@@ -73,6 +76,34 @@ What we measured on a Raspberry Pi 5 at 1280x720 with a render distance of 6 (yo
 The graphics chip was the limit in all of these places, so fewer pixels helped most. Somewhere with many mobs or chests the other switches may still be worth it, which is why the tuner tests them where you stand.
 
 Pi Client leaves chunk building, culling, lighting, memory and network to Sodium, Lithium, EntityCulling, FerriteCore, ScalableLux and Krypton. They do that well, and doing it twice would only cause trouble.
+
+## Friends
+
+Friends is off until you turn it on, on the launcher's **Friends** page or with **Pi Friends** on the game's title screen and in the pause menu. You need a Microsoft account, and so does everyone you play with.
+
+- **Friends and chat:** add someone by Minecraft name. Messages to a friend who is offline are kept for two weeks.
+- **Party:** up to 8 players with their own chat. They can join each other's worlds without being friends.
+- **Host a world:** open a single-player world, then pause menu > **Pi Friends** > **Worlds** > **Host this world**. Friends and your party can join, up to 8 players in all. Guests can't use commands.
+- **Public:** while this switch is on, everyone who uses Friends sees your world and can join it. It is off each time you start hosting. You can kick or block guests.
+- **Join from the launcher:** **Join** starts the right profile and takes you into the world, or sends a game that is already running there. Everyone needs the same Minecraft version, and the same mods if they add blocks or items.
+
+What others can see: friends see whether you are online, in the game or hosting. Nobody sees your internet address, because all traffic goes through the server. The server checks your name with Mojang, the way Minecraft servers do, and never gets your login. It stores names, friends, blocks and unread messages. Messages are not end-to-end encrypted, so whoever runs the server could read them.
+
+Hosting also opens the world to your home network, like Minecraft's own "Open to LAN". On 1.21.11 that part ends only when you leave the world.
+
+### Running your own server
+
+The launcher uses `wss://friends.chezz.net`. To run your own on Linux with Python 3.11 or newer:
+
+```bash
+server/install.sh
+```
+
+It listens on `127.0.0.1:8790` and has to be reached through a [Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/): add a public hostname with the service `http://127.0.0.1:8790`. Then set `friends_server` in the launcher's `config.json` to `wss://your.hostname`. Players on different servers don't see each other. Ban someone with:
+
+```bash
+python3 ~/.local/share/pimc-friends/friends_server.py ban NAME
+```
 
 ## Download
 
@@ -124,7 +155,7 @@ packaging/build_client.py
 | Keys | Action |
 | --- | --- |
 | Ctrl+Enter | Play |
-| Ctrl+1 to Ctrl+6 | Switch tab |
+| Ctrl+1 to Ctrl+7 | Switch tab |
 | Ctrl+, | Settings |
 | F5 | Refresh |
 
@@ -142,7 +173,7 @@ python3 -m unittest discover -s tests
 
 ## Releases
 
-Every push to `main` that changes more than documentation is tested on GitHub's arm64, x86_64 and Windows machines, then published as a new release with all packages. Starting the workflow by hand also opens Minecraft on Windows and x86_64 Linux. To pick the version number, change `__version__` in `src/pi_mc_launcher/__init__.py`. If that version is already released, the build number is added (for example `1.2.0-15`).
+Every push to `main` that changes more than documentation is tested on GitHub's arm64, x86_64 and Windows machines, then published as a new release with all packages. Starting the workflow by hand also opens Minecraft on Windows and x86_64 Linux, and lets two games join each other through the friends server. To pick the version number, change `__version__` in `src/pi_mc_launcher/__init__.py`. If that version is already released, the build number is added (for example `1.2.0-15`).
 
 To build the packages yourself, run `packaging/build_client.py` once, then `packaging/build-deb.sh` or `packaging/build-appimage.sh`. The Windows app is built with `packaging/build_windows.py` in an MSYS2 UCRT64 shell, and `packaging/windows/setup.iss` makes the installer.
 

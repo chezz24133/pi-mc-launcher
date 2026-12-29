@@ -1,0 +1,282 @@
+"""The friends server, talked to over real connections. Only Mojang is played by a stand-in."""
+
+import asyncio
+import hashlib
+import json
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "server")]
+import friends_server  # noqa: E402
+from pi_mc_launcher.websocket import BINARY, TEXT, Closed, WebSocketClient, apply_mask, encode  # noqa: E402
+
+
+def uuid(name: str) -> str:
+    return hashlib.md5(name.lower().encode()).hexdigest()
+
+
+friends_server.GROUP_SECONDS = 0.02
+
+
+class Mojang(BaseHTTPRequestHandler):
+    joined: set = set()
+
+    def do_GET(self) -> None:  # noqa: N802
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+        known = (query["username"], query["serverId"]) in self.joined
+        self.send_response(200 if known else 204)
+        self.end_headers()
+        if known:
+            self.wfile.write(json.dumps({"id": uuid(query["username"]), "name": query["username"]}).encode())
+
+    def log_message(self, *_args: object) -> None:
+        pass
+
+
+class Player:
+    def __init__(self, port: int, name: str, kind: str = "launcher", honest: bool = True) -> None:
+        self.name, self.id, self.port = name, uuid(name), port
+        self.ws = WebSocketClient(f"ws://127.0.0.1:{port}/ws", "test")
+        self.seen: list = []
+        try:
+            self.sign_in(name, kind, honest)
+        except BaseException:
+            self.ws.close()
+            raise
+
+    def sign_in(self, name: str, kind: str, honest: bool) -> None:
+        self.do("hello", name=name, kind=kind, v=1)
+        proof = json.loads(self.ws.receive(5)[1])["id"]
+        assert proof.startswith("pimc-")
+        if honest:
+            Mojang.joined.add((name, proof))
+        self.do("proved")
+        self.wait("welcome")
+
+    def do(self, kind: str, /, **data: object) -> None:
+        self.ws.send(TEXT, json.dumps({"t": kind, **data}).encode())
+
+    def wait(self, kind: str, check=lambda m: True, seconds: float = 5) -> dict:
+        end = time.monotonic() + seconds
+        while True:
+            for message in list(self.seen):
+                self.seen.remove(message)
+                if message["t"] == kind and check(message):
+                    return message
+            self.seen.append(json.loads(self.ws.receive(max(0.05, end - time.monotonic()))[1]))
+
+    def state(self, check) -> dict:
+        return self.wait("state", check)
+
+
+class FriendsServerTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.mojang = ThreadingHTTPServer(("127.0.0.1", 0), Mojang)
+        threading.Thread(target=self.mojang.serve_forever, args=(0.02,), daemon=True).start()
+        self.folder = tempfile.TemporaryDirectory()
+        self.loop = asyncio.new_event_loop()
+        self.looping = threading.Thread(target=self.loop.run_forever, daemon=True)
+        self.looping.start()
+        self.players: list = []
+        self.start()
+
+    def start(self) -> None:
+        async def go() -> int:
+            url = f"http://127.0.0.1:{self.mojang.server_port}/hasJoined"
+            self.server = friends_server.FriendsServer(Path(self.folder.name), url)
+            self.listening = await self.server.serve(0)
+            return self.listening.sockets[0].getsockname()[1]
+
+        self.port = asyncio.run_coroutine_threadsafe(go(), self.loop).result(5)
+
+    def stop(self) -> None:
+        for player in self.players:
+            player.ws.close()
+        time.sleep(0.2)
+
+        async def go() -> None:
+            self.listening.close()
+            tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self.server.store.db.close()
+
+        asyncio.run_coroutine_threadsafe(go(), self.loop).result(5)
+
+    def tearDown(self) -> None:
+        self.stop()
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.looping.join(5)
+        self.loop.close()
+        self.mojang.shutdown()
+        self.mojang.server_close()
+        self.folder.cleanup()
+
+    def count(self, sql: str) -> int:
+        async def go() -> int:  # the database belongs to the server's thread
+            return self.server.store.count(sql)
+
+        return asyncio.run_coroutine_threadsafe(go(), self.loop).result(5)
+
+    def join(self, name: str, kind: str = "launcher") -> Player:
+        player = Player(self.port, name, kind)
+        self.players.append(player)
+        return player
+
+    def befriend(self, a: Player, b: Player) -> None:
+        a.do("add", name=b.name)
+        b.state(lambda s: any(r["id"] == a.id for r in s["requests"]))
+        b.do("accept", id=a.id)
+        for one, other in ((a, b), (b, a)):
+            one.state(lambda s: any(f["id"] == other.id for f in s["friends"]))
+
+    def test_only_real_accounts(self) -> None:
+        with self.assertRaises(Closed) as no:
+            Player(self.port, "Faker", honest=False)
+        self.assertIn("Microsoft account", str(no.exception))
+
+    def test_friends_and_chat(self) -> None:
+        ann, bob = self.join("Ann"), self.join("Bob")
+        ann.do("say", to=bob.id, text="hi")
+        self.assertIn("only write to friends", ann.wait("error")["text"])
+        ann.do("add", name="Nobody")
+        self.assertIn("never turned on", ann.wait("error")["text"])
+        self.befriend(ann, bob)
+        ann.do("say", to=bob.id, text="h\u00a7ci\n\u202ethere")
+        self.assertEqual(bob.wait("say")["text"], "h ci  there")
+        self.assertEqual(ann.wait("say")["from"], ann.id)  # shown in her other windows as well
+
+        bob.ws.close()
+        ann.state(lambda s: s["friends"][0]["status"] == "offline")
+        ann.do("say", to=bob.id, text="read this later")
+        ann.wait("say")
+        bob = self.join("Bob", "game")
+        self.assertEqual(bob.wait("say")["text"], "read this later")
+        self.assertEqual(self.count("SELECT count(*) FROM waiting"), 0)
+        ann.state(lambda s: s["friends"][0]["status"] == "game")
+
+    def test_friends_survive_a_restart(self) -> None:
+        self.befriend(self.join("Ann"), self.join("Bob"))
+        self.stop()
+        self.start()
+        self.join("Ann").state(lambda s: s["friends"][0]["name"] == "Bob")
+
+    def test_blocking(self) -> None:
+        ann, bob = self.join("Ann", "game"), self.join("Bob")
+        self.befriend(ann, bob)
+        ann.do("host", title="Mine", version="26.4.1", public=True)
+        bob.state(lambda s: s["worlds"])
+        ann.do("block", id=bob.id)
+        bob.state(lambda s: not s["friends"] and not s["worlds"])
+        bob.do("visit", id=ann.id)
+        self.assertIn("not open", bob.wait("error")["text"])
+        bob.do("add", name="Ann")
+        self.assertEqual(bob.wait("note")["text"], "Asked Ann")  # he can't tell
+        self.assertEqual(self.count("SELECT count(*) FROM requests"), 0)
+
+    def test_party(self) -> None:
+        ann, bob, cat = self.join("Ann", "game"), self.join("Bob"), self.join("Cat")
+        self.befriend(ann, bob)
+        self.befriend(bob, cat)
+        ann.do("invite", id=cat.id)
+        self.assertIn("only invite friends", ann.wait("error")["text"])
+        cat.do("enter", id=ann.id)
+        self.assertIn("no longer valid", cat.wait("error")["text"])
+        ann.do("invite", id=bob.id)
+        bob.state(lambda s: s["invites"] == [{"id": ann.id, "name": "Ann"}])
+        bob.do("enter", id=ann.id)
+        bob.state(lambda s: len(s["party"]) == 2)
+        bob.do("invite", id=cat.id)
+        cat.state(lambda s: s["invites"])
+        cat.do("enter", id=ann.id)
+        cat.state(lambda s: len(s["party"]) == 3)
+        cat.do("say", to="party", text="hello all")
+        for player in (ann, bob, cat):
+            self.assertEqual(player.wait("say")["to"], "party")
+        ann.do("host", title="Party world", version="26.4.1")  # Cat isn't Ann's friend, only in her party
+        cat.state(lambda s: s["worlds"] and s["worlds"][0]["title"] == "Party world")
+        cat.do("kick", id=bob.id)
+        self.assertIn("Only the leader", cat.wait("error")["text"])
+        ann.do("kick", id=cat.id)
+        cat.state(lambda s: not s["party"] and not s["worlds"])
+        bob.do("leave")
+        ann.state(lambda s: not s["party"])
+        self.assertEqual(self.server.parties, {})
+
+    def test_worlds_are_private_until_made_public(self) -> None:
+        ann, cat = self.join("Ann", "game"), self.join("Cat")
+        ann.do("host", title="Home", version="26.4.1", players=1, most=8)
+        ann.state(lambda s: s["worlds"])
+        cat.do("visit", id=ann.id)
+        self.assertIn("not open", cat.wait("error")["text"])
+        ann.do("host", title="Home", version="26.4.1", public=True)
+        self.assertEqual(cat.state(lambda s: s["worlds"])["worlds"][0]["title"], "Home")
+        ann.do("host", title="Home", version="26.4.1", public=False)
+        cat.state(lambda s: not s["worlds"])
+        ann.do("host", title="Home", version="26.4.1", public=True)
+        cat.state(lambda s: s["worlds"])
+        ann.ws.close()
+        cat.state(lambda s: not s["worlds"])
+
+    def test_tunnel(self) -> None:
+        ann, bob = self.join("Ann", "game"), self.join("Bob", "game")
+        self.befriend(ann, bob)
+        ann.do("host", title="Home", version="26.4.1")
+        bob.state(lambda s: s["worlds"])
+        bob.do("visit", id=ann.id, ref="7")
+        host, guest = ann.wait("tunnel"), bob.wait("tunnel")
+        self.assertEqual((host["side"], host["name"], guest["side"], guest["id"]), ("host", "Bob", "guest", "7"))
+        self.assertNotEqual(host["ticket"], guest["ticket"])
+        ends = [WebSocketClient(f"ws://127.0.0.1:{self.port}/tunnel", "test") for _ in range(2)]
+        for end, side in zip(ends, (guest, host)):
+            end.send(TEXT, side["ticket"].encode())
+        big = bytes(range(256)) * 256
+        ends[0].send(BINARY, big)
+        self.assertEqual(ends[1].receive(5), (BINARY, big))
+        ends[1].send(BINARY, b"back")
+        self.assertEqual(ends[0].receive(5), (BINARY, b"back"))
+        again = WebSocketClient(f"ws://127.0.0.1:{self.port}/tunnel", "test")
+        again.send(TEXT, guest["ticket"].encode())
+        with self.assertRaises(Closed):
+            again.receive(5)
+        ann.do("unhost")
+        for end in ends:
+            with self.assertRaises(OSError):
+                end.receive(5)
+            end.close()
+        again.close()
+        time.sleep(0.1)
+        self.assertEqual(self.server.tickets, {})
+
+    def test_launcher_sends_the_running_game(self) -> None:
+        launcher = self.join("Bob")
+        launcher.do("go", id=uuid("Ann"))
+        self.assertIn("not running", launcher.wait("error")["text"])
+        game = self.join("Bob", "game")
+        launcher.do("go", id=uuid("Ann"))
+        self.assertEqual(game.wait("go")["id"], uuid("Ann"))
+
+    def test_nonsense_is_survived(self) -> None:
+        for junk in (b"[]", b"{}", b"[" * 5000, b'{"t":"host","players":[1]}', b'{"t":"add","name":{}}', b'{"t":"_gone"}', b"\xff"):
+            player = self.join("Ann", "game")
+            player.ws.send(TEXT, junk)
+        self.join("Bob").do("say", to=5, text=5)
+        self.join("Cat")
+
+    def test_frames(self) -> None:
+        for size in (0, 1, 3, 4, 125, 126, 65535, 65536):
+            data = bytes(i % 251 for i in range(size))
+            self.assertEqual(apply_mask(apply_mask(data, b"abcd"), b"abcd"), data)
+            self.assertEqual(encode(BINARY, data, masked=False)[-size:] if size else b"", data)
+
+
+if __name__ == "__main__":
+    unittest.main()

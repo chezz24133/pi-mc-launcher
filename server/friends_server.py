@@ -1,0 +1,737 @@
+#!/usr/bin/env python3
+"""The server behind Friends in PiMC Launcher and Pi Client: friends, chat, parties and hosted worlds.
+
+Everyone proves who they are through Mojang, the same way Minecraft servers check their players. The server never sees a
+login token. It listens on this computer only; a Cloudflare tunnel makes it reachable.
+
+Usage: friends_server.py [--port 8790] [--data FOLDER]
+       friends_server.py ban NAME | unban NAME | list
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import re
+import secrets
+import signal
+import sqlite3
+import struct
+import sys
+import time
+import urllib.parse
+import urllib.request
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "src" / "pi_mc_launcher")]
+import websocket as ws  # noqa: E402  (next to this file when installed)
+
+SESSION_URL = "https://sessionserver.mojang.com/session/minecraft/hasJoined"
+NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
+UNSEEN = re.compile(r"[\x00-\x1f\x7f-\x9f\u00a7\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
+
+LOGIN_SECONDS = 20
+PING_SECONDS = 30
+GROUP_SECONDS = 0.3  # one update for many changes
+MOST_CONNECTIONS = 400
+MOST_PER_ADDRESS = 40
+MOST_PER_PLAYER = 5
+MOST_FRIENDS = 200
+MOST_REQUESTS = 50
+MOST_IN_PARTY = 8
+MOST_WAITING = 100  # messages kept for a friend who is offline
+KEEP_WAITING = 14 * 24 * 3600
+LONGEST_TEXT = 256
+MOST_PUBLIC = 50  # worlds in the list
+MOST_VISITORS = 30  # tunnels into one world, a few for each player
+TICKET_SECONDS = 25
+TUNNEL_FRAME = 1 << 17
+
+
+def clean(text: Any, longest: int) -> str:
+    """One line without color codes, control characters or tricks with the reading direction."""
+    return UNSEEN.sub(" ", text if isinstance(text, str) else "").strip()[:longest]
+
+
+class Refused(Exception):
+    """Shown to the player."""
+
+
+class Bucket:
+    """Allows a burst, then a steady rate."""
+
+    def __init__(self, burst: float, per_second: float) -> None:
+        self.burst, self.rate = burst, per_second
+        self.left, self.at = burst, time.monotonic()
+
+    def take(self) -> bool:
+        now = time.monotonic()
+        self.left = min(self.burst, self.left + (now - self.at) * self.rate)
+        self.at = now
+        if self.left < 1:
+            return False
+        self.left -= 1
+        return True
+
+
+class Store:
+    """What has to survive a restart."""
+
+    def __init__(self, folder: Path) -> None:
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.db = sqlite3.connect(folder / "friends.db", isolation_level=None, timeout=10)
+        self.db.executescript(
+            """
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE, banned INTEGER NOT NULL DEFAULT 0);
+            CREATE INDEX IF NOT EXISTS names ON players(name);
+            -- friends are stored in both directions
+            CREATE TABLE IF NOT EXISTS friends(a TEXT, b TEXT, PRIMARY KEY(a, b)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS requests(sender TEXT, receiver TEXT, PRIMARY KEY(sender, receiver)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS blocks(a TEXT, b TEXT, PRIMARY KEY(a, b)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS waiting(receiver TEXT, sender TEXT, at INTEGER, text TEXT);
+            CREATE INDEX IF NOT EXISTS mail ON waiting(receiver, at);
+            """
+        )
+
+    def all(self, sql: str, *args: Any) -> List[tuple]:
+        return self.db.execute(sql, args).fetchall()
+
+    def ids(self, sql: str, *args: Any) -> Set[str]:
+        return {row[0] for row in self.all(sql, *args)}
+
+    def count(self, sql: str, *args: Any) -> int:
+        return self.all(sql, *args)[0][0]
+
+    def seen(self, player: str, name: str) -> None:
+        self.db.execute("DELETE FROM players WHERE name=? AND id<>? AND banned=0", (name, player))  # someone renamed
+        self.db.execute(
+            "INSERT INTO players(id, name) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name", (player, name)
+        )
+
+    def name(self, player: str) -> str:
+        row = self.all("SELECT name FROM players WHERE id=?", player)
+        return row[0][0] if row else "Unknown player"
+
+    def find(self, name: str) -> Optional[str]:
+        row = self.all("SELECT id FROM players WHERE name=?", name)
+        return row[0][0] if row else None
+
+    def banned(self, player: str) -> bool:
+        return bool(self.count("SELECT count(*) FROM players WHERE id=? AND banned=1", player))
+
+    def friends(self, player: str) -> Set[str]:
+        return self.ids("SELECT b FROM friends WHERE a=?", player)
+
+    def blocked(self, a: str, b: str) -> bool:
+        return bool(self.count("SELECT count(*) FROM blocks WHERE (a=? AND b=?) OR (a=? AND b=?)", a, b, b, a))
+
+
+class Socket:
+    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, limit: int) -> None:
+        self.reader, self.writer = reader, writer
+        self.joiner = ws.Joiner(limit)
+        self.limit = limit
+
+    async def receive(self, timeout: float = PING_SECONDS * 3) -> tuple:
+        while True:
+            message = await asyncio.wait_for(self._frame(), timeout)
+            if message is None:
+                continue
+            kind, data = message
+            if kind == ws.PING:
+                self.send(ws.PONG, data)
+            elif kind == ws.CLOSE:
+                raise ws.Closed("Closed")
+            else:
+                return message
+
+    async def _frame(self) -> Optional[tuple]:
+        first, second = await self.reader.readexactly(2)
+        size = second & 127
+        if size == 126:
+            size = struct.unpack("!H", await self.reader.readexactly(2))[0]
+        elif size == 127:
+            size = struct.unpack("!Q", await self.reader.readexactly(8))[0]
+        if not second & 128 or size > self.limit:
+            raise ws.Closed("Bad frame")
+        mask = await self.reader.readexactly(4)
+        data = ws.apply_mask(await self.reader.readexactly(size), mask)
+        return self.joiner.add(bool(first & 128), first & 15, data)
+
+    def send(self, kind: int, data: bytes) -> None:
+        if not self.writer.is_closing():
+            self.writer.write(ws.encode(kind, data, masked=False))
+
+    def close(self, why: str = "") -> None:
+        if not self.writer.is_closing():
+            self.send(ws.CLOSE, struct.pack("!H", 1000) + why.encode()[:120])
+            self.writer.close()
+
+
+class Connection:
+    """One signed-in launcher or game."""
+
+    def __init__(self, socket: Socket, player: str, name: str, kind: str) -> None:
+        self.socket, self.player, self.name, self.kind = socket, player, name, kind
+        self.orders = Bucket(30, 5)
+        self.talk = Bucket(6, 1)
+
+    def send(self, kind: str, /, **data: Any) -> None:
+        transport = self.socket.writer.transport
+        if transport.get_write_buffer_size() > 1 << 20:
+            transport.abort()  # it stopped reading
+            return
+        self.socket.send(ws.TEXT, json.dumps({"t": kind, **data}, ensure_ascii=False).encode())
+
+
+class World:
+    def __init__(self, host: Connection) -> None:
+        self.host = host
+        self.title = self.version = ""
+        self.players = self.most = 1
+        self.public = False
+        self.tunnels = 0
+
+
+class Party:
+    def __init__(self, leader: str) -> None:
+        self.members = [leader]  # the first one leads
+        self.invited: Dict[str, str] = {}  # who, and who asked them
+
+
+class Ticket:
+    """One connection from a guest into a hosted world. Each side gets its own secret."""
+
+    def __init__(self, world: World) -> None:
+        self.world = world
+        self.sides: Dict[str, Socket] = {}
+        self.ready = asyncio.Event()
+        self.over = asyncio.Event()
+
+
+class FriendsServer:
+    def __init__(self, folder: Path, session_url: str = SESSION_URL) -> None:
+        self.store = Store(folder)
+        self.session_url = session_url
+        self.online: Dict[str, List[Connection]] = defaultdict(list)
+        self.worlds: Dict[str, World] = {}
+        self.parties: Dict[str, Party] = {}
+        self.tickets: Dict[str, tuple] = {}  # secret -> (ticket, side)
+        self.addresses: Counter = Counter()
+        self.total = 0
+        self.changed: Set[str] = set()
+        self.wake = asyncio.Event()
+
+    # Connections
+
+    async def serve(self, port: int) -> asyncio.Server:
+        self.jobs = [asyncio.create_task(self._push_states()), asyncio.create_task(self._housekeeping())]
+        return await asyncio.start_server(self._client, "127.0.0.1", port, limit=1 << 18)
+
+    async def _client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        address = ""
+        self.total += 1
+        try:
+            request = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)).decode("latin-1").split("\r\n")
+            path = (request[0].split() + ["", ""])[1]
+            headers = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in request[1:])}
+            # Only the tunnel on this computer can connect, so this header can be trusted
+            address = headers.get("cf-connecting-ip", "local")
+            self.addresses[address] += 1
+            crowded = self.total > MOST_CONNECTIONS or address != "local" and self.addresses[address] > MOST_PER_ADDRESS
+            key = headers.get("sec-websocket-key", "")
+            if path not in ("/ws", "/tunnel") or not key or crowded:
+                status = "503 Busy" if crowded else "200 OK" if path == "/" else "404 Not Found"
+                body = b"PiMC friends server\n"
+                writer.write(
+                    f"HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body
+                )
+                await writer.drain()
+                return
+            writer.write(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {ws.accept_key(key)}\r\n\r\n".encode()
+            )
+            if path == "/ws":
+                await self._player(Socket(reader, writer, 1 << 13))
+            else:
+                await self._tunnel(Socket(reader, writer, TUNNEL_FRAME))
+        except (OSError, EOFError, ValueError, TypeError, RecursionError, asyncio.LimitOverrunError, asyncio.TimeoutError):
+            pass  # gone, or not speaking our language
+        finally:
+            self.total -= 1
+            if address:
+                self.addresses[address] -= 1
+                if not self.addresses[address]:
+                    del self.addresses[address]
+            writer.close()
+
+    async def _player(self, socket: Socket) -> None:
+        async with asyncio.timeout(LOGIN_SECONDS):
+            hello = json.loads((await socket.receive())[1])
+            if not isinstance(hello, dict) or not NAME.fullmatch(str(hello.get("name"))):
+                return socket.close("Hello is missing")
+            # A Minecraft server can only ask players for a hexadecimal id, so it can't use this one to sign in as them
+            proof = "pimc-" + secrets.token_hex(16)
+            socket.send(ws.TEXT, json.dumps({"t": "prove", "id": proof}).encode())
+            await socket.receive()
+            player = await asyncio.to_thread(self._ask_mojang, hello["name"], proof)
+        if player is None:
+            return socket.close("Mojang doesn't know this login. Sign in with your Microsoft account.")
+        me = Connection(socket, player["id"], player["name"], "game" if hello.get("kind") == "game" else "launcher")
+        self.store.seen(me.player, me.name)
+        if self.store.banned(me.player):
+            return socket.close("You are banned from this server.")
+        if len(self.online[me.player]) >= MOST_PER_PLAYER:
+            self.online[me.player][0].socket.close("Signed in somewhere else")
+        self.online[me.player].append(me)
+        me.send("welcome", id=me.player, name=me.name)
+        self._touch_circle(me.player)
+        self._deliver(me)
+        try:
+            while True:
+                kind, data = await socket.receive()
+                if kind != ws.TEXT:
+                    continue
+                if not me.orders.take():
+                    me.send("error", text="Slow down a little.")
+                    await asyncio.sleep(1)
+                    continue
+                order = json.loads(data)
+                act = getattr(self, "do_" + str(order.get("t")), None) if isinstance(order, dict) else None
+                try:
+                    if act:
+                        act(me, order)
+                except Refused as no:
+                    me.send("error", text=str(no))
+        finally:
+            self._gone(me)
+
+    def _ask_mojang(self, name: str, proof: str) -> Optional[dict]:
+        url = self.session_url + "?" + urllib.parse.urlencode({"username": name, "serverId": proof})
+        try:
+            with urllib.request.urlopen(url, timeout=10) as answer:
+                player = json.load(answer) if answer.status == 200 else {}
+        except (OSError, ValueError):
+            return None
+        good = re.fullmatch(r"[0-9a-f]{32}", str(player.get("id"))) and NAME.fullmatch(str(player.get("name")))
+        return player if good else None
+
+    def _gone(self, me: Connection) -> None:
+        self._touch_circle(me.player)
+        mine = self.online[me.player]
+        mine.remove(me)
+        world = self.worlds.get(me.player)
+        if world and world.host is me:
+            self._close_world(me.player)
+        if not mine:
+            del self.online[me.player]
+            self._leave(me.player)
+
+    async def _housekeeping(self) -> None:
+        while True:
+            await asyncio.sleep(PING_SECONDS)
+            for connections in list(self.online.values()):
+                for c in list(connections):
+                    if self.store.banned(c.player):
+                        c.socket.close("You are banned from this server.")
+                    c.socket.send(ws.PING, b"")
+            for ticket, side in list(self.tickets.values()):
+                for socket in ticket.sides.values():
+                    socket.send(ws.PING, b"")
+            self.store.db.execute("DELETE FROM waiting WHERE at<?", (int(time.time()) - KEEP_WAITING,))
+
+    # What everyone sees
+
+    def _touch(self, *players: str) -> None:
+        self.changed.update(players)
+        self.wake.set()
+
+    def _touch_circle(self, player: str) -> None:
+        """The player and everyone who can see them."""
+        party = self.parties.get(player)
+        self._touch(player, *self.store.friends(player), *(party.members if party else ()))
+
+    def _touch_viewers(self, world: World, was_public: bool = False) -> None:
+        if world.public or was_public:
+            self._touch(*self.online)
+        self._touch_circle(world.host.player)
+
+    async def _push_states(self) -> None:
+        while True:
+            await self.wake.wait()
+            await asyncio.sleep(GROUP_SECONDS)
+            self.wake.clear()
+            players, self.changed = self.changed, set()
+            public = [w for w in self.worlds.values() if w.public]
+            for player in players:
+                if player in self.online:
+                    state = self._state(player, public)
+                    for c in self.online[player]:
+                        c.send("state", **state)
+
+    def _status(self, player: str) -> str:
+        if player in self.worlds:
+            return "hosting"
+        kinds = {c.kind for c in self.online.get(player, ())}
+        return "game" if "game" in kinds else "launcher" if kinds else "offline"
+
+    def _state(self, player: str, public: List[World]) -> Dict[str, Any]:
+        def people(ids: Any) -> List[dict]:
+            return [{"id": i, "name": self.store.name(i)} for i in ids]
+
+        friends = self.store.friends(player)
+        shown = [{**p, "status": self._status(p["id"])} for p in people(friends)]
+        shown.sort(key=lambda p: (p["status"] == "offline", p["name"].lower()))
+        party = self.parties.get(player)
+        close = friends | set(party.members if party else ())
+        near = [w for i, w in self.worlds.items() if i in close or i == player]
+        blocks = self.store.ids("SELECT b FROM blocks WHERE a=? UNION SELECT a FROM blocks WHERE b=?", player, player)
+        far = [w for w in public if w not in near and w.host.player not in blocks][:MOST_PUBLIC]
+        return {
+            "friends": shown,
+            "requests": people(self.store.ids("SELECT sender FROM requests WHERE receiver=?", player)),
+            "sent": people(self.store.ids("SELECT receiver FROM requests WHERE sender=?", player)),
+            "blocked": people(self.store.ids("SELECT b FROM blocks WHERE a=?", player)),
+            "party": [{**p, "status": self._status(p["id"])} for p in people(party.members)] if party else [],
+            "invites": people(p.members[0] for p in self._all_parties() if player in p.invited),
+            "worlds": [
+                {
+                    "host": w.host.player,
+                    "name": w.host.name,
+                    "title": w.title,
+                    "version": w.version,
+                    "players": w.players,
+                    "most": w.most,
+                    "public": w.public,
+                    "friend": w in near,
+                }
+                for w in near + far
+            ],
+        }
+
+    def _all_parties(self) -> List[Party]:
+        return list({id(p): p for p in self.parties.values()}.values())
+
+    def _tell(self, player: str, kind: str, /, **data: Any) -> bool:
+        for c in self.online.get(player, ()):
+            c.send(kind, **data)
+        return player in self.online
+
+    # Friends
+
+    def _who(self, order: dict) -> str:
+        who = order.get("id")
+        if not isinstance(who, str) or not re.fullmatch(r"[0-9a-f]{32}", who):
+            raise Refused("Who?")
+        return who
+
+    def do_add(self, me: Connection, order: dict) -> None:
+        name = clean(order.get("name"), 16)
+        other = self.store.find(name) if NAME.fullmatch(name) else None
+        if other is None:
+            raise Refused(f"{name or 'This player'} has never turned on Friends in PiMC Launcher or Pi Client.")
+        if other == me.player:
+            raise Refused("That is you.")
+        if other in self.store.friends(me.player):
+            raise Refused(f"{name} is already your friend.")
+        if self.store.count("SELECT count(*) FROM blocks WHERE a=? AND b=?", me.player, other):
+            raise Refused(f"You blocked {name}. Unblock them first.")
+        if self.store.count("SELECT count(*) FROM requests WHERE sender=? AND receiver=?", other, me.player):
+            return self.do_accept(me, {"id": other})
+        if self.store.count("SELECT count(*) FROM requests WHERE sender=?", me.player) >= MOST_REQUESTS:
+            raise Refused("You have too many open requests.")
+        # Someone who blocked you gets nothing, and you aren't told
+        if not self.store.blocked(me.player, other):
+            self.store.db.execute("INSERT OR IGNORE INTO requests VALUES(?, ?)", (me.player, other))
+            self._tell(other, "note", text=f"{me.name} wants to be friends")
+        me.send("note", text=f"Asked {name}")
+        self._touch(me.player, other)
+
+    def do_accept(self, me: Connection, order: dict) -> None:
+        other = self._who(order)
+        if not self.store.count("SELECT count(*) FROM requests WHERE sender=? AND receiver=?", other, me.player):
+            raise Refused("There is no such request any more.")
+        for player in (me.player, other):
+            if len(self.store.friends(player)) >= MOST_FRIENDS:
+                raise Refused("One of you has too many friends already.")
+        self._forget_requests(me.player, other)
+        self.store.db.execute("INSERT OR IGNORE INTO friends VALUES(?, ?), (?, ?)", (me.player, other, other, me.player))
+        self._tell(other, "note", text=f"{me.name} is now your friend")
+        self._touch(me.player, other)
+
+    def _forget_requests(self, a: str, b: str) -> None:
+        self.store.db.execute("DELETE FROM requests WHERE (sender=? AND receiver=?) OR (sender=? AND receiver=?)", (a, b, b, a))
+
+    def do_decline(self, me: Connection, order: dict) -> None:
+        """Says no to a request, or takes your own back."""
+        other = self._who(order)
+        self._forget_requests(me.player, other)
+        self._touch(me.player, other)
+
+    def do_remove(self, me: Connection, order: dict) -> None:
+        other = self._who(order)
+        self._forget_requests(me.player, other)
+        self.store.db.execute("DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)", (me.player, other, other, me.player))
+        self.store.db.execute(
+            "DELETE FROM waiting WHERE (sender=? AND receiver=?) OR (sender=? AND receiver=?)", (me.player, other, other, me.player)
+        )
+        self._touch(me.player, other)
+
+    def do_block(self, me: Connection, order: dict) -> None:
+        other = self._who(order)
+        if other == me.player:
+            raise Refused("That is you.")
+        if self.store.count("SELECT count(*) FROM blocks WHERE a=?", me.player) >= 500:
+            raise Refused("You blocked too many players.")
+        self.do_remove(me, order)
+        self.store.db.execute("INSERT OR IGNORE INTO blocks VALUES(?, ?)", (me.player, other))
+        party = self.parties.get(me.player)
+        if party and party.invited.pop(other, None):
+            self._end_if_alone(party)
+        elif party and other in party.members:
+            self._leave(me.player)
+
+    def do_unblock(self, me: Connection, order: dict) -> None:
+        other = self._who(order)
+        self.store.db.execute("DELETE FROM blocks WHERE a=? AND b=?", (me.player, other))
+        self._touch(me.player, other)
+
+    # Chat
+
+    def do_say(self, me: Connection, order: dict) -> None:
+        text = clean(order.get("text"), LONGEST_TEXT)
+        if not text:
+            return
+        if not me.talk.take():
+            raise Refused("You are writing too fast.")
+        at = int(time.time())
+        message = {"from": me.player, "name": me.name, "text": text, "at": at}
+        if order.get("to") == "party":
+            party = self.parties.get(me.player)
+            if party is None:
+                raise Refused("You are not in a party.")
+            for member in party.members:
+                self._tell(member, "say", to="party", **message)
+            return
+        to = self._who({"id": order.get("to")})
+        if to not in self.store.friends(me.player):
+            raise Refused("You can only write to friends.")
+        if not self._tell(to, "say", to=to, **message):
+            if self.store.count("SELECT count(*) FROM waiting WHERE receiver=? AND sender=?", to, me.player) >= MOST_WAITING:
+                raise Refused(f"{self.store.name(to)} has too many unread messages from you.")
+            self.store.db.execute("INSERT INTO waiting VALUES(?, ?, ?, ?)", (to, me.player, at, text))
+        self._tell(me.player, "say", to=to, **message)
+
+    def _deliver(self, me: Connection) -> None:
+        for sender, at, text in self.store.all("SELECT sender, at, text FROM waiting WHERE receiver=? ORDER BY at", me.player):
+            me.send("say", to=me.player, text=text, at=at, name=self.store.name(sender), **{"from": sender})
+        self.store.db.execute("DELETE FROM waiting WHERE receiver=?", (me.player,))
+
+    # Parties
+
+    def do_invite(self, me: Connection, order: dict) -> None:
+        other = self._who(order)
+        if other not in self.store.friends(me.player):
+            raise Refused("You can only invite friends.")
+        if other not in self.online:
+            raise Refused(f"{self.store.name(other)} is offline.")
+        party = self.parties.get(me.player)
+        if party is None:
+            party = self.parties[me.player] = Party(me.player)
+        if other in party.members:
+            raise Refused(f"{self.store.name(other)} is already in your party.")
+        if len(party.members) + len(party.invited) >= MOST_IN_PARTY:
+            raise Refused(f"A party has {MOST_IN_PARTY} players at most.")
+        party.invited[other] = me.player
+        self._tell(other, "note", text=f"{me.name} invites you to a party")
+        self._touch(other, *party.members)
+
+    def do_enter(self, me: Connection, order: dict) -> None:
+        """Says yes to an invitation. The id is the leader's."""
+        party = self.parties.get(self._who(order))
+        if party is None or me.player not in party.invited:
+            raise Refused("This invitation is no longer valid.")
+        self._leave(me.player)
+        del party.invited[me.player]
+        party.members.append(me.player)
+        self.parties[me.player] = party
+        self._tell_party(party, f"{me.name} joined the party")
+
+    def do_refuse(self, me: Connection, order: dict) -> None:
+        party = self.parties.get(self._who(order))
+        if party and party.invited.pop(me.player, None):
+            self._touch(me.player)
+            self._end_if_alone(party)
+
+    def do_leave(self, me: Connection, order: dict) -> None:
+        self._leave(me.player)
+
+    def do_kick(self, me: Connection, order: dict) -> None:
+        other, party = self._who(order), self.parties.get(me.player)
+        if party is None or party.members[0] != me.player or other not in party.members:
+            raise Refused("Only the leader can do that.")
+        self._leave(other)
+
+    def _leave(self, player: str) -> None:
+        if player not in self.online:
+            for open_party in self._all_parties():
+                if open_party.invited.pop(player, None):
+                    self._end_if_alone(open_party)
+        party = self.parties.pop(player, None)
+        if party is None:
+            return
+        party.members.remove(player)
+        self._touch(player)
+        self._tell_party(party, f"{self.store.name(player)} left the party")
+        self._end_if_alone(party)
+
+    def _end_if_alone(self, party: Party) -> None:
+        if not party.members or len(party.members) + len(party.invited) < 2:
+            for other in party.members:
+                del self.parties[other]
+            self._touch(*party.members, *party.invited)
+
+    def _tell_party(self, party: Party, text: str) -> None:
+        for member in party.members:
+            self._tell(member, "note", text=text)
+        self._touch(*party.members, *party.invited)
+
+    # Worlds
+
+    def do_host(self, me: Connection, order: dict) -> None:
+        """Opens a world, or updates what is shown about it."""
+        if me.kind != "game":
+            raise Refused("Open a world in the game first.")
+        world = self.worlds.get(me.player)
+        if world is None:
+            world = self.worlds[me.player] = World(me)
+        elif world.host is not me:
+            raise Refused("You are already hosting from another game.")
+        was_public = world.public
+        world.title = clean(order.get("title"), 40) or "World"
+        world.version = clean(order.get("version"), 24)
+        world.players = max(1, min(999, int(order.get("players") or 1)))
+        world.most = max(1, min(999, int(order.get("most") or 8)))
+        world.public = order.get("public") is True
+        self._touch_viewers(world, was_public)
+
+    def do_unhost(self, me: Connection, order: dict) -> None:
+        world = self.worlds.get(me.player)
+        if world and world.host is me:
+            self._close_world(me.player)
+
+    def _close_world(self, player: str) -> None:
+        world = self.worlds.pop(player)
+        self._touch_viewers(world)
+        for ticket, _ in list(self.tickets.values()):
+            if ticket.world is world:
+                ticket.over.set()
+
+    def _may_visit(self, player: str, world: World) -> bool:
+        host = world.host.player
+        if player == host or self.store.blocked(player, host):
+            return False
+        party = self.parties.get(player)
+        return world.public or host in self.store.friends(player) or bool(party and host in party.members)
+
+    def do_visit(self, me: Connection, order: dict) -> None:
+        """A guest's game wants one connection into a world."""
+        world = self.worlds.get(self._who(order))
+        if world is None or not self._may_visit(me.player, world):
+            raise Refused("This world is not open any more.")
+        if world.tunnels >= MOST_VISITORS:
+            raise Refused("This world is full.")
+        ticket = Ticket(world)
+        for side, connection in (("guest", me), ("host", world.host)):
+            secret = secrets.token_urlsafe(24)
+            self.tickets[secret] = (ticket, side)
+            connection.send("tunnel", side=side, ticket=secret, id=str(order.get("ref", ""))[:16], name=me.name)
+        world.tunnels += 1
+        task = asyncio.create_task(self._watch(ticket))
+        self.jobs.append(task)
+        task.add_done_callback(self.jobs.remove)
+
+    async def _watch(self, ticket: Ticket) -> None:
+        """Ends a ticket when nobody shows up, either side leaves or the world closes."""
+        try:
+            await asyncio.wait_for(ticket.ready.wait(), TICKET_SECONDS)
+            await ticket.over.wait()
+        except asyncio.TimeoutError:
+            pass
+        ticket.over.set()
+        ticket.world.tunnels -= 1
+        self.tickets = {k: v for k, v in self.tickets.items() if v[0] is not ticket}
+        for socket in ticket.sides.values():
+            socket.close()
+
+    def do_go(self, me: Connection, order: dict) -> None:
+        """The launcher asks your running game to join a world."""
+        host = self._who(order)
+        games = [c for c in self.online[me.player] if c.kind == "game"]
+        if not games:
+            raise Refused("Your game is not running.")
+        games[-1].send("go", id=host)
+
+    async def _tunnel(self, socket: Socket) -> None:
+        kind, data = await socket.receive(10)
+        ticket, side = self.tickets.get(data.decode(errors="replace"), (None, "")) if kind == ws.TEXT else (None, "")
+        if ticket is None or side in ticket.sides or ticket.over.is_set():
+            return socket.close("Ticket not valid")
+        ticket.sides[side] = socket
+        if len(ticket.sides) == 2:
+            ticket.ready.set()
+        try:
+            await asyncio.wait_for(ticket.ready.wait(), TICKET_SECONDS)
+            other = ticket.sides["host" if side == "guest" else "guest"]
+            while True:
+                kind, data = await socket.receive()
+                if kind == ws.BINARY:
+                    other.send(ws.BINARY, data)
+                    await other.writer.drain()  # a slow receiver slows the sender down
+        finally:
+            ticket.over.set()
+
+
+async def run(folder: Path, port: int, session_url: str) -> None:
+    server = await FriendsServer(folder, session_url).serve(port)
+    stop = asyncio.Event()
+    for number in (signal.SIGINT, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(number, stop.set)
+    print(f"Listening on 127.0.0.1:{server.sockets[0].getsockname()[1]}, data in {folder}", flush=True)
+    await stop.wait()
+    server.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Friends server for PiMC Launcher and Pi Client")
+    parser.add_argument("action", nargs="?", choices=["serve", "ban", "unban", "list"], default="serve")
+    parser.add_argument("name", nargs="?", default="")
+    parser.add_argument("--port", type=int, default=8790)
+    parser.add_argument("--data", type=Path, default=Path.home() / ".local/share/pimc-friends")
+    parser.add_argument("--session-url", default=SESSION_URL, help="for tests: another place to check logins")
+    args = parser.parse_args()
+    if args.action == "serve":
+        asyncio.run(run(args.data, args.port, args.session_url))
+        return 0
+    store = Store(args.data)
+    if args.action == "list":
+        for name, banned in store.all("SELECT name, banned FROM players ORDER BY name"):
+            print(name, "(banned)" if banned else "")
+        return 0
+    player = store.find(args.name)
+    if player is None:
+        print("No such player")
+        return 1
+    store.db.execute("UPDATE players SET banned=? WHERE id=?", (args.action == "ban", player))
+    print(f"{args.name}: {args.action} done")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

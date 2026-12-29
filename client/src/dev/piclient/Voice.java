@@ -37,6 +37,7 @@ final class Voice {
     private static final int VIDEO_FIRST = 15; // 0.6 seconds, as media.py sends sound that much ahead of the pictures
     private static final int VIDEO_AGAIN = 6; // after a gap
     private static final int VIDEO_MOST = 40;
+    private static final long SILENT = 2_000_000_000L; // nanoseconds without any sound, not even a quiet one
     private static final long LOOK = 1_000_000_000L; // nanoseconds between two looks at the speakers
     private static final boolean TEST = Boolean.getBoolean("piclient.test");
     private static final int LONGEST = Adpcm.HEAD + PACKET;
@@ -55,8 +56,24 @@ final class Voice {
     static volatile String wanted = ""; // the speakers chosen in Minecraft's settings
     private int pieces;
 
-    /** Records until told to stop. The microphone is only open while this runs. Returns false if there is none. */
+    /** Records until told to stop. The microphone is only open while this runs. Returns false if there is none at the start. */
     static boolean record(BooleanSupplier on, Consumer<byte[]> send) throws InterruptedException {
+        boolean ever = false;
+        while (on.getAsBoolean()) {
+            if (recordOnOne(on, send)) {
+                ever = true;
+            } else if (!ever) {
+                return false;
+            }
+            for (int i = 0; i < 10 && on.getAsBoolean(); i++) {
+                Thread.sleep(50); // it was unplugged, maybe another one takes its place
+            }
+        }
+        return true;
+    }
+
+    /** Until told to stop, or until this microphone is gone. */
+    private static boolean recordOnOne(BooleanSupplier on, Consumer<byte[]> send) throws InterruptedException {
         long device = ALC11.alcCaptureOpenDevice((ByteBuffer) null, RATE, AL10.AL_FORMAT_MONO16, PACKET * 8);
         if (device == 0) {
             return false;
@@ -66,11 +83,17 @@ final class Voice {
             Adpcm coder = new Adpcm();
             short[] samples = new short[PACKET];
             int hold = 0;
+            long last = System.nanoTime();
             while (on.getAsBoolean()) {
                 if (ALC10.alcGetInteger(device, ALC11.ALC_CAPTURE_SAMPLES) < PACKET) {
+                    if (System.nanoTime() - last > SILENT) {
+                        LOG.info("The microphone is gone, looking for another one");
+                        break;
+                    }
                     Thread.sleep(8);
                     continue;
                 }
+                last = System.nanoTime();
                 ALC11.alcCaptureSamples(device, samples, PACKET);
                 hold = loudness(samples) > LOUD ? HOLD : hold - 1;
                 if (hold > 0) {
@@ -120,6 +143,7 @@ final class Voice {
     }
 
     private static String usual() {
+        ALC10.alcGetString(0, EnumerateAllExt.ALC_ALL_DEVICES_SPECIFIER); // or some versions of OpenAL answer from memory
         String name = ALC10.alcGetString(0, EnumerateAllExt.ALC_DEFAULT_ALL_DEVICES_SPECIFIER);
         return name == null ? "" : name;
     }

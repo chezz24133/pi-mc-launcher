@@ -272,7 +272,7 @@ final class Video {
         if (Call.show == Call.Show.VIDEO && show.owner.isEmpty() && now - show.nextShared >= 0) {
             long pause = Call.pause();
             show.nextShared = Math.max(show.nextShared + pause, now - pause);
-            Call.filmed(half(data));
+            Call.filmed(Call.Show.VIDEO, half(data));
         }
     }
 

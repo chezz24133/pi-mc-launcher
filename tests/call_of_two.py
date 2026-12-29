@@ -31,12 +31,14 @@ def move_the_sound(game: two.Game) -> None:
     subprocess.run(["pactl", "set-default-sink", "headphones"], check=True)
     two.wait("the sound moves to the headphones", lambda: game.count(begins) == 2, 15)
     time.sleep(4)
-    subprocess.run(["pactl", "unload-module", "module-null-sink"], check=True)  # all of them, also the first speakers
+    modules = subprocess.run(["pactl", "list", "short", "modules"], capture_output=True, text=True, check=True).stdout
+    for number, sink in re.findall(r"^(\d+)\s.*sink_name=(headphones|speakers|voice)", modules, re.M):
+        if sink != "voice":  # that one plays the microphone
+            subprocess.run(["pactl", "unload-module", number], check=True)
     time.sleep(2)
     subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=speakers"], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["pactl", "set-default-sink", "speakers"], check=True)
     two.wait("the sound comes back after a time without speakers", lambda: game.count(begins) >= 3, 20)
-    subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=voice"], check=True, stdout=subprocess.DEVNULL)
 
 
 def enter_world(game: two.Game) -> None:

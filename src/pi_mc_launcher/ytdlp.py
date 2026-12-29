@@ -70,6 +70,16 @@ def fetch(to: Path) -> None:
         part.unlink(missing_ok=True)
 
 
+def _python() -> List[str]:
+    """How this program was started, without its own part. In the AppImage, Python only runs through the loader next to it."""
+    if os.environ.get("PIMC_BUNDLE"):
+        parts = Path("/proc/self/cmdline").read_bytes().decode(errors="surrogateescape").split("\0")
+        for i, part in enumerate(parts):
+            if part.endswith("launcher.py"):
+                return parts[:i]
+    return [sys.executable]
+
+
 def command(note: Callable[[str], None]) -> List[str]:
     mine = default_data_dir() / "tools" / PROGRAM
     try:
@@ -84,7 +94,7 @@ def command(note: Callable[[str], None]) -> List[str]:
         except (OSError, http.client.HTTPException):
             pass  # an old one is better than none
     if mine.is_file():
-        return [str(mine)] if IS_WINDOWS else [sys.executable, str(mine)]
+        return [str(mine)] if IS_WINDOWS else [*_python(), str(mine)]
     program = shutil.which("yt-dlp")
     if program is None:
         raise NoVideo("That is a web page. The program that finds the video in it (yt-dlp) could not be downloaded")
@@ -98,7 +108,7 @@ def find(address: str, note: Callable[[str], None]) -> List[str]:
     runtimes = [part for name in ("deno", "node", "bun", "quickjs") if shutil.which(name) for part in ("--js-runtimes", name)]
     options = ["--ignore-config", "--no-playlist", "--no-warnings", "--no-cache-dir", *runtimes, "-f", WANTED, "-g", "--", address]
     # Run by our own Python it needs our own settings; an installed one must not see them
-    env = os.environ.copy() if program[0] == sys.executable else child_env()
+    env = os.environ.copy() if len(program) > 1 else child_env()
     try:
         done = subprocess.run([*program, *options], capture_output=True, text=True, errors="replace", timeout=90, env=env,
                               stdin=subprocess.DEVNULL, **NO_WINDOW)  # fmt: skip

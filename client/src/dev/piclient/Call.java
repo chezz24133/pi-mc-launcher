@@ -75,11 +75,14 @@ public final class Call {
         List<Member> ringing = List.of();
     }
 
+    /** what: where it comes from. You may have switched to something else since. */
+    private record Shot(Show what, int[] colors) {}
+
     /** One call, from picking up to hanging up. */
     private static final class Line {
         final BlockingQueue<byte[]> sound = new LinkedBlockingQueue<>();
         final Map<String, Reel> reels = new HashMap<>(); // only for the main thread
-        final AtomicReference<int[]> camera = new AtomicReference<>(); // to be packed
+        final AtomicReference<Shot> camera = new AtomicReference<>(); // to be packed
         final AtomicReference<byte[]> picture = new AtomicReference<>(); // to be sent
         final Voice voice = new Voice();
         boolean recording;
@@ -413,13 +416,13 @@ public final class Call {
             try {
                 while (live == line && show != Show.NOTHING) {
                     if (show == Show.WEBCAM) {
-                        Webcam.run(() -> live == line && show == Show.WEBCAM, Call::pause, colors -> pack(line, jpeg, colors));
+                        Webcam.run(() -> live == line && show == Show.WEBCAM, Call::pause, colors -> pack(line, jpeg, new Shot(Show.WEBCAM, colors)));
                     }
-                    int[] colors = line.camera.getAndSet(null);
-                    if (colors == null) {
+                    Shot shot = line.camera.getAndSet(null);
+                    if (shot == null) {
                         Thread.sleep(5);
-                    } else if (show != Show.WEBCAM) {
-                        pack(line, jpeg, colors);
+                    } else {
+                        pack(line, jpeg, shot);
                     }
                 }
             } catch (IOException e) {
@@ -434,11 +437,12 @@ public final class Call {
         });
     }
 
-    private static void pack(Line line, Jpeg jpeg, int[] colors) throws IOException {
-        line.picture.set(packet(PICTURE, jpeg.write(colors, bytesPerSecond() / perSecond())));
+    private static void pack(Line line, Jpeg jpeg, Shot shot) throws IOException {
+        byte[] picture = packet(PICTURE, jpeg.write(shot.colors, bytesPerSecond() / perSecond()));
         later(line, () -> {
-            if (show != Show.NOTHING) {
-                picture(Friends.me, colors);
+            if (show == shot.what) {
+                line.picture.set(picture);
+                picture(Friends.me, shot.colors);
             }
         });
     }
@@ -470,10 +474,10 @@ public final class Call {
     }
 
     /** A picture that the game drew. */
-    static void filmed(int[] colors) {
+    static void filmed(Show what, int[] colors) {
         Line line = live;
         if (line != null) {
-            line.camera.set(colors);
+            line.camera.set(new Shot(what, colors));
         }
     }
 

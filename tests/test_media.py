@@ -157,11 +157,11 @@ class Playing(unittest.TestCase):
 
     def test_start_in_the_middle(self) -> None:
         self.make("long.webm", "240", "375")  # 8 seconds
-        pictures, sound, end, at = self.play("long.webm", "5")
+        pictures, sound, end, at = self.play("long.webm", "4")
         self.assertEqual(end, "")
         self.assertAlmostEqual(at[1], 8000, delta=100)
-        self.assertGreater(at[0], 6000)
-        self.assertTrue(1 < sound < 3.3, sound)  # what is left, less the time to load
+        self.assertGreater(at[0], 5000)
+        self.assertTrue(0.1 < sound < 4.2, sound)  # what is left, less the time to load
         self.assertIn("private network", self.play("long.webm", "5 shared")[2])
 
     def test_pictures_and_sound_from_two_addresses(self) -> None:

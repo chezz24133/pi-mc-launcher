@@ -106,10 +106,11 @@ public final class Film {
         });
         frame.execute(pool);
         waiting++;
+        Call.Show what = filming ? Call.Show.WORLD : Call.Show.GAME;
         Screenshot.takeScreenshot(small, image -> {
             waiting--;
             try (image) {
-                Call.filmed(image.getPixels());
+                Call.filmed(what, image.getPixels());
             }
         });
     }

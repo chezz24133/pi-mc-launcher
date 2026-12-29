@@ -79,7 +79,7 @@ class Game:
         processes.append(subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1280x720x24"], stderr=subprocess.DEVNULL))
         profile = Profile(id=name.lower(), name=name, mc_version=mc, loader="fabric", ram_mb=1600, width=1280, height=720, pi_client=True)
         folder = PATHS.game_dir(profile)
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
         (folder / "options.txt").write_text(OPTIONS)
         profile.env_vars = f"DISPLAY={self.display} SDL_VIDEODRIVER=x11 LP_NUM_THREADS=2"
         cfg = LauncherConfig(friends=True, friends_server=URL)

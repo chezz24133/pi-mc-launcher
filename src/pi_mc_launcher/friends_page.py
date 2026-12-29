@@ -31,6 +31,7 @@ class FriendsPage(Gtk.Stack):
         self.unread: set[str] = set()
         self.chat_ids: List[str] = []
         self.filling = False
+        self.toast: Optional[Adw.Toast] = None
         self.tab: Optional[Adw.ViewStackPage] = None
         self.add_named(self._build_intro(), "off")
         self.add_named(self._build_main(), "on")
@@ -171,13 +172,18 @@ class FriendsPage(Gtk.Stack):
         elif kind == "say":
             self._said(message)
         elif kind in ("note", "error"):
-            self.win.show_toast(message["text"])
+            self._notice(message["text"])
+
+    def _notice(self, text: str) -> None:
+        if self.toast:
+            self.toast.dismiss()  # they would wait for each other, and be old news
+        self.toast = self.win.show_toast(text)
 
     # Friends, party and worlds
 
     def _do(self, kind: str, /, **data: Any) -> None:
         if not (self.client and self.client.do(kind, **data)):
-            self.win.show_toast("Friends is not connected.")
+            self._notice("Friends is not connected.")
 
     def _add(self) -> None:
         name = self.name.get_text().strip()
@@ -273,7 +279,7 @@ class FriendsPage(Gtk.Stack):
             return
         reason = unavailable_reason("fabric", version)
         if reason:
-            win.show_toast(f"This launcher can't join Minecraft {version} worlds. {reason}")
+            self._notice(f"This launcher can't join Minecraft {version} worlds. {reason}")
             return
         dlg = Adw.AlertDialog(
             heading="New Profile Needed",
@@ -341,7 +347,7 @@ class FriendsPage(Gtk.Stack):
         del lines[:-LONGEST_CHAT]
         if not mine and not (self._on_screen() and chat == self._chat()):
             self.unread.add(chat)
-            self.win.show_toast(f"{message['name']}: {message['text']}")
+            self._notice(f"{message['name']}: {message['text']}")
         self._fill_chats()
         self._mark()
 

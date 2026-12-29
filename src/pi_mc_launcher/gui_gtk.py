@@ -943,8 +943,10 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
     # State & UI sync helpers
     # ------------------------------------------------------------------
 
-    def _toast(self, msg: str) -> None:
-        self.toast_overlay.add_toast(Adw.Toast(title=msg, timeout=3))
+    def _toast(self, msg: str) -> Adw.Toast:
+        toast = Adw.Toast(title=GLib.markup_escape_text(msg), timeout=3)
+        self.toast_overlay.add_toast(toast)
+        return toast
 
     show_toast = _toast
 

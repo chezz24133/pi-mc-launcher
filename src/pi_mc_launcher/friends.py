@@ -7,7 +7,7 @@ import re
 import threading
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from . import USER_AGENT
 from .accounts import Account
@@ -58,6 +58,42 @@ def profile_for(cfg: LauncherConfig, version: str) -> Optional[Profile]:
         ),
         None,
     )
+
+
+class News:
+    """Finds what is worth a notification when the server sends a new state."""
+
+    AWAY = 120  # seconds; who was gone for less only restarted something, or the connection was bad
+
+    def __init__(self) -> None:
+        self._here: Set[str] = set()
+        self._left: Dict[str, float] = {}  # when friends went offline
+        self._friends: Set[str] = set()
+        self._asked: Optional[Set[Tuple[str, str]]] = None
+        self._fresh = True
+
+    def lost(self, now: float) -> None:
+        """The connection is gone. Who is here when it returns is not news."""
+        self._left.update(dict.fromkeys(self._here, now))
+        self._here = set()
+        self._fresh = True
+
+    def update(self, state: Dict[str, Any], now: float) -> List[Tuple[str, Dict[str, Any]]]:
+        """("requests" / "invites" / "online", who) for everything new."""
+        news = []
+        asked = {(kind, p["id"]): p for kind in ("requests", "invites") for p in state.get(kind, [])}
+        if self._asked is not None:  # the ones from before the launcher started are on the Friends page
+            news += [(kind, p) for (kind, who), p in asked.items() if (kind, who) not in self._asked]
+        self._asked = set(asked)
+        friends = {p["id"]: p for p in state.get("friends", [])}
+        here = {who for who, p in friends.items() if p["status"] != "offline"}
+        self._left.update(dict.fromkeys(self._here - here, now))
+        if not self._fresh:
+            for who in friends:
+                if who in here - self._here and who in self._friends and now - self._left.get(who, -self.AWAY) >= self.AWAY:
+                    news.append(("online", friends[who]))
+        self._here, self._friends, self._fresh = here, set(friends), False
+        return news
 
 
 class FriendsClient:

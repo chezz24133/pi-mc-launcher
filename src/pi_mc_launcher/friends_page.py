@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from gi.repository import Adw, GLib, Gtk, Pango
@@ -27,6 +28,7 @@ class FriendsPage(Gtk.Stack):
         self.client: Optional[friends.FriendsClient] = None
         self.account = ""  # the player the client signed in as
         self.state: Dict[str, Any] = {}
+        self.news = friends.News()
         self.me = ""
         self.chats: Dict[str, List[str]] = {}
         self.unread: set[str] = set()
@@ -141,6 +143,7 @@ class FriendsPage(Gtk.Stack):
             self.client = None
             self.chats.clear()
             self.unread.clear()
+            self.news = friends.News()
             self.call.over()
             self._set_state({})
         if cfg.friends and self.client is None:
@@ -168,6 +171,7 @@ class FriendsPage(Gtk.Stack):
         self.status.set_tooltip_text(text)
         if not text.startswith("Online"):
             self.call.over()
+            self.news.lost(time.monotonic())
             self._set_state({})
 
     def _on_message(self, message: Dict[str, Any]) -> None:
@@ -175,7 +179,12 @@ class FriendsPage(Gtk.Stack):
         if kind == "welcome":
             self.me = message["id"]
         elif kind == "state":
+            gone = {(kind, p["id"]) for kind in ("requests", "invites") for p in self.state.get(kind, [])}
             self._set_state(message)
+            for kind, who in gone - {(kind, p["id"]) for kind in ("requests", "invites") for p in message.get(kind, [])}:
+                self.win.notifier.withdraw(f"{kind}-{who}")  # answered, here or in the game
+            for kind, person in self.news.update(message, time.monotonic()):
+                self._tell(kind, person)
         elif kind == "say":
             self._said(message)
         elif kind in ("note", "error"):
@@ -187,10 +196,43 @@ class FriendsPage(Gtk.Stack):
         """Whom you can call depends on who is in the call."""
         self._set_state(self.state)
 
-    def notice(self, text: str) -> None:
+    def _tell(self, kind: str, person: Dict[str, Any]) -> None:
+        who, name = person["id"], person["name"]
+        if kind == "online":
+            about = {"game": "In the game", "hosting": "Hosting a world"}.get(person["status"], "")
+            self.win.tell(kind, f"online-{who}", f"{name} is online", about, lambda _button: self._show_chat_of(who), brief=True)
+            return
+        title, yes, accept, decline = {
+            "requests": (f"{name} wants to be friends", "Accept", "accept", "decline"),
+            "invites": (f"{name} invites you to a party", "Join", "enter", "refuse"),
+        }[kind]
+
+        def _click(button: str) -> None:
+            if button == "no":
+                self.do(decline, id=who)
+                return
+            self._to_front()
+            if button == "yes":
+                self.do(accept, id=who)
+
+        self.win.tell("requests", f"{kind}-{who}", title, "", _click, (("yes", yes), ("no", "No")), "message-new-instant")
+
+    def _to_front(self) -> None:
+        self.win.stack.set_visible_child(self)
+
+    def _show_chat_of(self, who: str) -> None:
+        self._to_front()
+        if who in self.chat_ids:
+            self._open_chat(who)
+
+    def notice(self, text: str, label: str = "", click: Optional[Callable[[], None]] = None) -> None:
         if self.toast:
             self.toast.dismiss()  # they would wait for each other, and be old news
         self.toast = self.win.show_toast(text)
+        if click:
+            self.toast.set_button_label(label)
+            self.toast.set_timeout(6)
+            self.toast.connect("button-clicked", lambda _t: click())
 
     # Friends, party and worlds
 
@@ -352,6 +394,7 @@ class FriendsPage(Gtk.Stack):
         GLib.idle_add(lambda: (self.log_scroll.get_vadjustment().set_value(1e9), False)[1])
         if self._on_screen() and chat in self.unread:
             self.unread.discard(chat)
+            self.win.notifier.withdraw(f"chat-{chat}")
             self._fill_chats()
             self._mark()
 
@@ -364,7 +407,10 @@ class FriendsPage(Gtk.Stack):
         del lines[:-LONGEST_CHAT]
         if not mine and not (self._on_screen() and chat == self._chat()):
             self.unread.add(chat)
-            self.notice(f"{message['name']}: {message['text']}")
+            title = message["name"] + (" to the party" if chat == PARTY else "")
+            self.win.tell(
+                "messages", f"chat-{chat}", title, message["text"], lambda _button: self._show_chat_of(chat), sound="message-new-instant"
+            )
         self._fill_chats()
         self._mark()
 

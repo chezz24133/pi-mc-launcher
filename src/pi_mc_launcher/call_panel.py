@@ -6,7 +6,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, GLib, Gtk
 
 from . import calls
 
@@ -108,12 +108,14 @@ class CallPanel(Gtk.Box):
         dlg.connect("response", _on_response)
         self.callers[who] = dlg
         dlg.present(win)
-        app = win.get_application()
-        if app and not win.is_active():
-            note = Gio.Notification.new(f"{name} is calling")
-            note.set_body("Answer in PiMC Launcher")
-            note.set_priority(Gio.NotificationPriority.URGENT)
-            app.send_notification(f"call-{who}", note)
+
+        def _click(button: str) -> None:
+            if button != "default" and self.callers.get(who) is dlg:
+                _on_response(dlg, button)
+                dlg.force_close()
+
+        # The dialog is all the launcher itself needs to show
+        win.tell("calls", f"call-{who}", f"{name} is calling", "", _click, (("yes", "Answer"), ("no", "Decline")), urgent=True, toast=False)
         if not self.bell:
             self._beep()
             self.bell = GLib.timeout_add_seconds(RING_EVERY, self._beep)
@@ -128,9 +130,7 @@ class CallPanel(Gtk.Box):
         return True
 
     def _quiet(self, who: str) -> None:
-        app = self.page.win.get_application()
-        if app:
-            app.withdraw_notification(f"call-{who}")
+        self.page.win.notifier.withdraw(f"call-{who}")
 
     def _stop_ringing(self, who: str) -> None:
         dlg = self.callers.pop(who, None)

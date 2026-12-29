@@ -88,6 +88,7 @@ from .extras import (
 )
 from .friends import launch_flags
 from .friends_page import FriendsPage
+from .notifications import KINDS, Notifier
 from .loaders import extract_loader_version, install_loader_version, is_loader_installed, list_loader_versions
 from .mods import (
     SUPPORTED_MOD_LOADERS,
@@ -136,6 +137,7 @@ from .snapshots import (
 )
 
 APP_ID = "dev.local.PiMcLauncher"
+LONG_DOWNLOAD = 15  # seconds; after that the player may be doing something else
 CONTENT_MODES = ("mod", "resourcepack", "shader", "modpack")
 CONTENT_LABELS = {"mod": "mods", "resourcepack": "resource packs", "shader": "shader packs", "modpack": "modpacks"}
 MAX_CONSOLE_LINES = 5000
@@ -173,6 +175,15 @@ def _set_image_from_file(img: Gtk.Image, path: str, size: int = 32) -> None:
     img.set_from_file(path)
 
 
+def _icon_file() -> str:
+    """The launcher's icon, if the desktop may not know it (AppImage)."""
+    theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+    if not theme.has_icon(APP_ID):
+        return ""
+    file = theme.lookup_icon(APP_ID, None, 64, 1, Gtk.TextDirection.NONE, Gtk.IconLookupFlags(0)).get_file()
+    return (file.get_path() or "") if file else ""
+
+
 class PiMcLauncherWindow(Adw.ApplicationWindow):
     """Main native Libadwaita launcher window."""
 
@@ -206,6 +217,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self._servers_generation = 0
         self._server_statuses: dict[str, ServerStatus] = {}
         self.is_busy = False
+        self.notifier = Notifier(APP_ID, _icon_file())
         self._updating_ui = False
         self._stop_requested = False
         self._loader_generation = 0
@@ -955,6 +967,49 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
     show_toast = _toast
 
+    def tell(
+        self,
+        kind: str,
+        key: str,
+        title: str,
+        body: str = "",
+        click: Optional[Callable[[str], None]] = None,
+        buttons: Tuple[Tuple[str, str], ...] = (),
+        sound: str = "",
+        urgent: bool = False,
+        brief: bool = False,
+        toast: bool = True,
+    ) -> None:
+        """Something happened that the player may want to know: in the window, and on the desktop while it isn't in front.
+
+        click("default") is a click on the notification itself, the others are the names of its buttons.
+        """
+        if kind in self.cfg.notify_off:
+            return
+        if toast:
+            text = f"{title}: {body}" if body else title
+            self.friends_page.notice(text, "Show", (lambda: click("default")) if click else None)
+        if self.is_active():
+            return
+
+        def _clicked(button: str, token: str) -> None:
+            if button != "no":
+                if token:
+                    self.set_startup_id(token)  # without it the desktop only says that the window is ready
+                self.present()
+            if click:
+                click(button)
+
+        self.notifier.show(key, title, body, _clicked, buttons, sound, urgent, brief)
+
+    def _downloaded(self, msg: str) -> None:
+        self._toast(msg)
+        self.tell("downloads", "download", msg, sound="complete", toast=False)
+
+    def _download_failed(self, why: str) -> None:
+        self._toast(why)
+        self.tell("downloads", "download", "The download failed", why, sound="dialog-warning", toast=False)
+
     def _log(self, msg: str) -> None:
         """Queue a console line from any thread. Lines are drawn in batches so mod spam can't freeze the UI."""
         self._log_queue.append(msg)
@@ -1020,7 +1075,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.play_btn.set_sensitive(not busy and self.game_process is None)
         self.update_all_btn.set_sensitive(not busy and bool(self.mod_updates))
 
-    def _start_task(self, message: str, work: Callable[[], object], done: Callable[..., None]) -> None:
+    def _start_task(self, message: str, work: Callable[[], object], done: Callable[..., None], download: bool = False) -> None:
         """Run work() in the background with the busy state on, then done(result) on the UI thread."""
         if self.is_busy:
             self._toast("Please wait for the current task to finish.")
@@ -1033,7 +1088,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.progress_bar.set_fraction(0.0)
             if error is not None:
                 self.status_lbl.set_text(f"Error: {error}")
-                self._toast(str(error))
+                (self._download_failed if download else self._toast)(str(error))
             else:
                 self.status_lbl.set_text("Ready")
                 done(result)
@@ -1050,9 +1105,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
         self._run_bg(_run)
 
-    def _done_msg(self, msg: str) -> None:
+    def _done_msg(self, msg: str, download: bool = False) -> None:
         self.status_lbl.set_text(msg)
-        self._toast(msg)
+        (self._downloaded if download else self._toast)(msg)
 
     def _block_while_running(self) -> bool:
         """Return True (and explain) if Minecraft is using the files we are about to change."""
@@ -1937,12 +1992,12 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                         self._refresh_profiles_ui()
                         self._refresh_installed_mods()
                         self._set_progress(1, 1, f"Imported modpack '{prof.name}' (MC {prof.mc_version} {prof.loader}).")
-                        self._toast(f"Imported modpack '{prof.name}'")
+                        self._downloaded(f"Imported modpack '{prof.name}'")
                         return False
 
                     GLib.idle_add(_ok)
                 except Exception as exc:
-                    GLib.idle_add(lambda e=str(exc): (self._toast(e), self.status_lbl.set_text(f"Import failed: {e}"), False)[2])
+                    GLib.idle_add(lambda e=str(exc): (self._download_failed(e), self.status_lbl.set_text(f"Import failed: {e}"), False)[2])
                 finally:
                     GLib.idle_add(lambda: (self._set_busy(False), False)[1])
 
@@ -2547,7 +2602,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             def _pack_done(new_prof: Profile) -> None:
                 self._refresh_profiles_ui()
                 self._refresh_installed_mods()
-                self._done_msg(f"Installed '{new_prof.name}' as a new profile (MC {new_prof.mc_version}).")
+                self._done_msg(f"Installed '{new_prof.name}' as a new profile (MC {new_prof.mc_version}).", download=True)
 
             self._start_task(
                 f"Installing {hit.title}…",
@@ -2555,6 +2610,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     hit.project_id, self.paths, self.cfg, on_progress=self._set_progress, log=self._log
                 ),
                 _pack_done,
+                download=True,
             )
             return
         if self.content_mode != "mod":
@@ -2566,9 +2622,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 try:
                     install_modrinth_pack(hit.project_id, dest_dir, prof.mc_version, log=self._log)
                     self._set_progress(1, 1, f"Installed {hit.title}.")
-                    GLib.idle_add(lambda: (self._refresh_installed_mods(), self._toast(f"Installed {hit.title}"), False)[2])
+                    GLib.idle_add(lambda: (self._refresh_installed_mods(), self._downloaded(f"Installed {hit.title}"), False)[2])
                 except Exception as exc:
-                    GLib.idle_add(lambda e=str(exc): (self._toast(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
+                    GLib.idle_add(lambda e=str(exc): (self._download_failed(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
                 finally:
                     GLib.idle_add(lambda: (self._set_busy(False), False)[1])
 
@@ -2593,9 +2649,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                         hit.project_id, mods_dir, prof.mc_version, prof.loader, resolve_deps=True, log=self._log
                     )
                 self._set_progress(1, 1, f"Installed {hit.title} ({len(files)} file(s)).")
-                GLib.idle_add(lambda: (self._refresh_installed_mods(), self._toast(f"Installed {hit.title}"), False)[2])
+                GLib.idle_add(lambda: (self._refresh_installed_mods(), self._downloaded(f"Installed {hit.title}"), False)[2])
             except Exception as exc:
-                GLib.idle_add(lambda e=str(exc): (self._toast(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
+                GLib.idle_add(lambda e=str(exc): (self._download_failed(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
             finally:
                 GLib.idle_add(lambda: (self._set_busy(False), False)[1])
 
@@ -2614,9 +2670,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             try:
                 files = install_pi_performance_pack(mods_dir, prof.mc_version, prof.loader, log=self._log)
                 self._set_progress(1, 1, f"Pi FPS Pack ready ({len(files)} file(s)).")
-                GLib.idle_add(lambda: (self._refresh_installed_mods(), self._toast("Pi FPS Pack installed!"), False)[2])
+                GLib.idle_add(lambda: (self._refresh_installed_mods(), self._downloaded("Pi FPS Pack installed!"), False)[2])
             except Exception as exc:
-                GLib.idle_add(lambda e=str(exc): (self._toast(e), False)[1])
+                GLib.idle_add(lambda e=str(exc): (self._download_failed(e), False)[1])
             finally:
                 GLib.idle_add(lambda: (self._set_busy(False), False)[1])
 
@@ -2671,12 +2727,12 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 def _done() -> bool:
                     self.mod_updates.pop(info.mod.path, None)
                     self._refresh_installed_mods()
-                    self._toast(f"Updated to {info.new_version_number}")
+                    self._downloaded(f"Updated to {info.new_version_number}")
                     return False
 
                 GLib.idle_add(_done)
             except Exception as exc:
-                GLib.idle_add(lambda e=str(exc): (self._toast(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
+                GLib.idle_add(lambda e=str(exc): (self._download_failed(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
             finally:
                 GLib.idle_add(lambda: (self._set_busy(False), False)[1])
 
@@ -2703,12 +2759,12 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 def _done() -> bool:
                     self.mod_updates.clear()
                     self._refresh_installed_mods()
-                    self._toast(f"Updated {len(updated)} mod(s).")
+                    self._downloaded(f"Updated {len(updated)} mod(s).")
                     return False
 
                 GLib.idle_add(_done)
             except Exception as exc:
-                GLib.idle_add(lambda e=str(exc): (self._toast(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
+                GLib.idle_add(lambda e=str(exc): (self._download_failed(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
             finally:
                 GLib.idle_add(lambda: (self._set_busy(False), False)[1])
 
@@ -2746,9 +2802,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     vid = install_loader_version(self.paths, loader, mc_ver, log=self._log)
                 install_and_prepare(self.paths, vid, on_progress=self._set_progress, log=self._log)
                 self._set_progress(1, 1, f"Installed {vid}.")
-                GLib.idle_add(lambda: (self._refresh_installed_versions(), self._toast(f"Installed {vid}"), False)[2])
+                GLib.idle_add(lambda: (self._refresh_installed_versions(), self._downloaded(f"Installed {vid}"), False)[2])
             except Exception as exc:
-                GLib.idle_add(lambda e=str(exc): (self._toast(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
+                GLib.idle_add(lambda e=str(exc): (self._download_failed(e), self.status_lbl.set_text(f"Error: {e}"), False)[2])
             finally:
                 GLib.idle_add(lambda: (self._set_busy(False), False)[1])
 
@@ -2821,6 +2877,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     except Exception:
                         pass
 
+                began = time.monotonic()
                 vid = prof.version_id
                 if prof.loader in SUPPORTED_MOD_LOADERS:
                     if not prof.loader_version or not is_loader_installed(self.paths, vid):
@@ -2844,6 +2901,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     target_arch=target_arch,
                 )
                 self._ensure_java(prof, prepared.java_major_required)
+                if time.monotonic() - began > LONG_DOWNLOAD:
+                    text = f"{prof.name} is downloaded"
+                    GLib.idle_add(lambda: (self.tell("downloads", "download", text, "Minecraft starts now", toast=False), False)[1])
                 prof.last_played = int(time.time())
                 save_config(self.paths, self.cfg)
                 if self.cfg.auto_close:
@@ -2919,6 +2979,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     self._set_busy(False)
                     self.status_lbl.set_text(f"Error: {msg}")
                     self._toast(msg)
+                    self.tell("downloads", "download", "Minecraft could not start", msg, toast=False)
                     return False
 
                 GLib.idle_add(_err)
@@ -3084,6 +3145,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         )
         grp = Adw.PreferencesGroup()
 
+        notes = Adw.ExpanderRow(title="Notifications", subtitle="Choose what the launcher tells you about")
+        note_rows = {}
+        for kind, (title, about) in KINDS.items():
+            note_rows[kind] = Adw.SwitchRow(title=title, subtitle=about, active=kind not in self.cfg.notify_off)
+            notes.add_row(note_rows[kind])
+        grp.add(notes)
+
         sw_sb = Adw.SwitchRow(
             title="Server Browser",
             subtitle="Show public Minecraft server browser alongside your bookmarked servers",
@@ -3160,6 +3228,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.cfg.auto_close = sw_ac.get_active()
             self.cfg.keep_auto_snapshots = int(spin.get_value())
             self.cfg.check_updates = sw_up.get_active()
+            self.cfg.notify_off = [kind for kind, row in note_rows.items() if not row.get_active()]
             self._updating_ui = True
             try:
                 self.auto_close_row.set_active(self.cfg.auto_close)
@@ -3255,6 +3324,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.update_banner.set_revealed(False)
             command = restart_command(update, kind, self.paths.cache_dir, LAUNCHER_PY)
             self.status_lbl.set_text(f"PiMC Launcher {update.version} is ready. Restart to use it.")
+            self.tell("downloads", "download", f"PiMC Launcher {update.version} is ready", "Restart to use it", toast=False)
             dlg = Adw.AlertDialog(
                 heading="Update Ready",
                 body=f"Restart PiMC Launcher to use version {update.version}."
@@ -3269,7 +3339,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             dlg.connect("response", lambda _d, resp: self._restart_launcher(command) if resp == "restart" else None)
             dlg.present(self)
 
-        self._start_task(f"Downloading PiMC Launcher {update.version}…", _work, _done)
+        self._start_task(f"Downloading PiMC Launcher {update.version}…", _work, _done, download=True)
 
     def _restart_launcher(self, command: List[str]) -> None:
         if self._block_while_running():
@@ -3486,7 +3556,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                             prof.java_path = str(java_bin)
                             save_config(self.paths, self.cfg)
                         self._refresh_profiles_ui()
-                        self._toast(f"Installed Java {major} (x86_64)!")
+                        self._downloaded(f"Installed Java {major} (x86_64)!")
                         return False
 
                     GLib.idle_add(_done)
@@ -3494,7 +3564,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     GLib.idle_add(
                         lambda e=str(exc): (
                             self.status_lbl.set_text(f"x86 Java install failed: {e}"),
-                            self._toast(f"Install failed: {e}"),
+                            self._download_failed(e),
                             False,
                         )[2]
                     )
@@ -4006,7 +4076,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self._start_task(
             f"Checking every file of {vid}…",
             _repair,
-            lambda _r: self._done_msg(f"All files of {vid} are correct."),
+            lambda _r: self._done_msg(f"All files of {vid} are correct.", download=True),
+            download=True,
         )
 
     def _install_native_java_dialog(self) -> None:
@@ -4035,12 +4106,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
             def _done(_path: object) -> None:
                 self._reload_java_list()
-                self._done_msg(f"Installed Java {major}.")
+                self._done_msg(f"Installed Java {major}.", download=True)
 
             self._start_task(
                 f"Installing Java {major}…",
                 lambda: install_native_java(self.paths, major, on_progress=self._set_progress, log=self._log),
                 _done,
+                download=True,
             )
 
         dlg.connect("response", _on_resp)
@@ -4110,6 +4182,11 @@ class PiMcLauncherApplication(Adw.Application):
             if self._launch_profile:
                 GLib.idle_add(self._win.launch_profile_by_id, self._launch_profile)
         self._win.present()
+
+    def do_shutdown(self) -> None:  # noqa: N802
+        if self._win is not None:
+            self._win.notifier.close()
+        Adw.Application.do_shutdown(self)
 
 
 def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "") -> int:

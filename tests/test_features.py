@@ -322,7 +322,7 @@ class TestPiClient(TempDataCase):
         pi_client.add_to_command(self.paths, config.Profile(id="p", name="P", **values), jvm)
         player = [arg for arg in jvm if arg.startswith(("-Dpiclient.player", "-Dpiclient.music"))]
         parts = [int(arg.split("=")[1]) + 1 for arg in player if arg.startswith(("-Dpiclient.player=", "-Dpiclient.music="))]
-        self.assertEqual((len(player), len(parts)), (sum(parts), (1 if sys.platform == "win32" else 2) if jvm else 0))
+        self.assertEqual((len(player), len(parts)), (sum(parts), 2 if jvm else 0))
         return [arg for arg in jvm if arg not in player]
 
     def test_added_only_when_it_can_work(self) -> None:

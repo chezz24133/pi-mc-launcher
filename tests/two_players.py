@@ -75,6 +75,7 @@ class Launcher:
     """The launcher's own connection of a player."""
 
     def __init__(self, name: str) -> None:
+        self.name = name
         self.state: Dict[str, Any] = {}
         self.said: "queue.Queue[dict]" = queue.Queue()
         self.client = friends.FriendsClient(URL, lambda: Account(name, player_id(name), "msa", access_token="x"), self.got, print)
@@ -289,7 +290,7 @@ def serve_friends() -> None:
 def befriend(ann: Launcher, bob: Launcher) -> None:
     ann.client.do("add", name="Bob")
     wait("friend request", lambda: bob.state["requests"], 10)
-    bob.client.do("accept", id=player_id("Ann"))
+    bob.client.do("accept", id=player_id(ann.name))
     wait("friends", lambda: ann.state["friends"], 10)
 
 

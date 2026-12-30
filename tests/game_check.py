@@ -61,8 +61,16 @@ def main() -> int:
     launcher = subprocess.Popen(command)
     time.sleep(12)
     screenshot(shot.replace(".png", "-launcher.png"))
-    launcher.terminate()
-    launcher.wait()
+    # Ending the process would leave an AppImage's launcher running, and the next start would go to that one
+    running = root / "running.json"
+    if not running.is_file():
+        print("The launcher does not listen for a second start")
+        return 1
+    subprocess.run([*command, "--quit"], check=True, timeout=60)
+    launcher.wait(30)
+    if running.exists():
+        print("--quit did not end the launcher")
+        return 1
 
     print("Starting the game", flush=True)
     launcher = subprocess.Popen([*command, "--launch", "check"])

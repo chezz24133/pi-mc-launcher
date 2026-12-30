@@ -52,6 +52,7 @@ def enter_world(game: two.Game) -> None:
     two.wait(f"{game.name}'s game started", lambda: game.count(two.LOADED), 180)
     time.sleep(8)
     game.click(640, 296, 8)
+    two.choose_creative(game)
     game.click(440, 692)
     two.wait(f"{game.name}'s world created", lambda: f"{game.name} joined the game" in game.text(), 180)
 

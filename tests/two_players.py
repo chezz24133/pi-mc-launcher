@@ -137,6 +137,12 @@ class Game:
         subprocess.run(["import", "-window", "root", str(SHOTS / f"{name}.png")], env={**os.environ, "DISPLAY": self.display}, check=False)
 
 
+def choose_creative(game: Game) -> None:
+    """In the Create World screen. Witches and deep water ended some tests before."""
+    for _ in range(2):  # Survival, Hardcore, Creative
+        game.click(640, 210, 1)
+
+
 def share_screens(host: Game, guest: Game) -> None:
     ann_id = player_id("Ann")
     host.key("n")
@@ -191,6 +197,7 @@ def play(mc: str) -> None:
     time.sleep(6)
     host.shot("1-title")
     host.click(640, 296, 8)
+    choose_creative(host)
     host.shot("2-create")
     host.click(440, 692)
     wait("world created", lambda: "Ann joined the game" in host.text(), 180)

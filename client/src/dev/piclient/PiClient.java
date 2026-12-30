@@ -38,6 +38,7 @@ public final class PiClient {
         Places.tick(mc);
         Friends.tick(mc);
         ServerMods.tick(mc);
+        Where.tick(mc);
         Emotes.tick(mc);
         Props.tick(mc);
         Call.tick(mc);

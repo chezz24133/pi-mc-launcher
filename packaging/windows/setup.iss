@@ -40,6 +40,10 @@ Name: "{autodesktop}\PiMC Launcher"; Filename: "{app}\bin\PiMC-Launcher.exe"; Ap
 Filename: "{app}\bin\PiMC-Launcher.exe"; Description: "{cm:LaunchProgram,PiMC Launcher}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\bin\PiMC-Launcher.exe"; Flags: nowait; Check: IsUpdate
 
+[Registry]
+; the launcher sets it itself, for links to parties
+Root: HKCU; Subkey: "Software\Classes\pimc"; Flags: dontcreatekey uninsdeletekey
+
 [UninstallDelete]
 Type: files; Name: "{userstartup}\PiMC Launcher.lnk"
 

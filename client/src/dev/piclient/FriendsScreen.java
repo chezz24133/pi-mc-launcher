@@ -71,7 +71,7 @@ public final class FriendsScreen extends BaseScreen {
 
     /** Where the list starts, below the tabs and what is above it. */
     private int listY() {
-        boolean switches = tab == Tab.FRIENDS || tab == Tab.WORLDS && minecraft.getSingleplayerServer() != null;
+        boolean switches = tab == Tab.FRIENDS || tab == Tab.PARTY || tab == Tab.WORLDS && minecraft.getSingleplayerServer() != null;
         return top() + 48 + (switches ? ROW + 6 : 0);
     }
 
@@ -117,6 +117,10 @@ public final class FriendsScreen extends BaseScreen {
                     List<Action> actions = self ? List.of(new Action("Chat", "", () -> openChat(Friends.PARTY)), order("Leave", "", "leave", p))
                             : leader ? List.of(order("Remove", "", "kick", p)) : List.of();
                     rows.add(new Row(p.name + (p == s.party.getFirst() ? "  leader" : self ? "  you" : "  " + how(p)), false, actions));
+                }
+                for (Friends.Party p : s.parties) {
+                    rows.add(new Row(p.name + "'s public party  " + p.members + "/" + p.most, false, List.of(new Action("Join",
+                            "It takes you to the servers its leader joins", () -> Friends.send("join", "code", p.code)))));
                 }
             }
             case WORLDS -> {
@@ -225,6 +229,23 @@ public final class FriendsScreen extends BaseScreen {
         if (tab == Tab.FRIENDS) {
             list.add(new Button(x + w - 50, top() + 48, 50, ROW, "Add", !draft.isEmpty(), "Sends a friend request", this::enter));
         }
+        if (tab == Tab.PARTY && Friends.connected()) {
+            Friends.Group group = Friends.state.group;
+            int half = (w - GAP) / 2;
+            if (group == null || Friends.leads()) {
+                boolean open = group != null && group.open;
+                int most = group == null ? 4 : group.most;
+                list.add(new Button(x, top() + 48, half, ROW, "Public party", true, null, 0, open, "On: everyone here can see and join it. Strangers too",
+                        () -> Friends.send("party", "public", !open, "most", most)));
+                if (group != null) {
+                    list.add(new Button(x + half + GAP, top() + 48, half, ROW, "Up to " + most + " players", false, "How many can be in it",
+                            () -> Friends.send("party", "public", open, "most", most >= 8 ? 2 : most + 1)));
+                }
+            } else {
+                list.add(new Button(x, top() + 48, half, ROW, "Follow the leader", true, null, 0, Feature.FOLLOW.on(),
+                        "Go along when the leader joins a server or world", () -> Feature.FOLLOW.set(!Feature.FOLLOW.on())));
+            }
+        }
         if (tab == Tab.WORLDS && minecraft.getSingleplayerServer() != null) {
             int half = (w - GAP) / 2;
             list.add(new Button(x, top() + 48, half, ROW, Friends.hosting ? "Stop hosting" : "Host this world", Friends.hosting,
@@ -320,7 +341,7 @@ public final class FriendsScreen extends BaseScreen {
         }
         String empty = !Friends.connected() ? "" : switch (tab) {
             case FRIENDS -> "No friends yet";
-            case PARTY -> "No party yet. Invite someone in the Friends tab";
+            case PARTY -> "No party yet. Invite a friend, or make a public one";
             default -> Friends.hosting ? "Open. Nobody has joined yet" : "No open worlds right now";
         };
         if (rows.isEmpty()) {

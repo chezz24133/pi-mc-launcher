@@ -31,7 +31,7 @@ from .accounts import (
     set_active_cape,
     upload_minecraft_skin,
 )
-from . import __version__, pi_client, priority, world_mods
+from . import __version__, discord_status, pi_client, priority, world_mods
 from .browser_login import APP_ID_HELP, CLIENT_ID_RE, Cancelled, sign_in
 from .bundle import child_env, launch_command
 from .config import (
@@ -51,6 +51,7 @@ from .config import (
     required_java_for_mc,
     save_config,
     unique_profile_id,
+    write_text_atomic,
 )
 from .diagnostics import (
     ModScanReport,
@@ -193,6 +194,10 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application, data_dir: Optional[Path] = None, hidden: bool = False) -> None:
         super().__init__(application=app, title="PiMC Launcher")
         self.starts_hidden = hidden
+        self.discord: Optional[discord_status.DiscordStatus] = None
+        self.discord_since = time.time()
+        self.game_place = discord_status.Place()
+        self.left_alone = ""  # the version of a game that runs without the launcher's window
         self._told_hidden = hidden
         self.set_default_size(1100, 700)
         self.set_size_request(760, 480)
@@ -1207,15 +1212,57 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.present()
             self._ask_to_quit()
 
+    def start_discord(self) -> None:
+        def _show() -> bool:
+            if not self.cfg.discord:
+                if self.discord:
+                    self.discord.close()
+                    self.discord = None
+                return True
+            if self.discord is None:
+                self.discord = discord_status.DiscordStatus()
+            version = self.played.mc_version if self.game_process is not None and self.played else self.left_alone
+            if version or self.get_visible():
+                busy = self.is_busy or self.is_active()
+                self.discord.show(discord_status.activity(self.discord_since, version, self.game_place.now, busy, self.friends_page.public_party()))
+            else:
+                self.discord.show(None)  # in the background all day is not playing
+            return True
+
+        _show()
+        GLib.timeout_add_seconds(1, _show)
+
+    def stop_discord(self) -> None:
+        if self.discord:
+            self.discord.close()
+
+    def handle_links(self) -> None:
+        """So that "Ask to Join" on Discord opens this launcher."""
+        try:
+            name, text = discord_status.handle_links(launch_command(LAUNCHER_PY))
+            if not name:
+                return
+            handler = Gio.AppInfo.get_default_for_uri_scheme("pimc")
+            if handler is not None and handler.get_id() != name:
+                return  # the installed package does it
+            file = Path(GLib.get_user_data_dir()) / "applications" / name
+            if handler is None or not file.is_file() or file.read_text(encoding="utf-8") != text:
+                write_text_atomic(file, text)
+                Gio.DesktopAppInfo.new_from_filename(str(file)).set_as_default_for_type("x-scheme-handler/pimc")
+        except (OSError, GLib.Error, TypeError, AttributeError) as exc:
+            self._log(f"Links to parties won't open here: {exc}")
+
     def on_order(self, order: Dict[str, object]) -> None:
         """The launcher was started again while this one runs."""
         what = order.get("do")
         if what == "quit":
             self.quit_launcher()
-        elif what in ("show", "launch", "join", "server"):
+        elif what in ("show", "launch", "join", "server", "party"):
             self.come_back(str(order.get("token") or ""))
             if what == "join":
                 self.friends_page.join_soon(str(order.get("player")))
+            elif what == "party":
+                self.friends_page.join_party(str(order.get("code")))
             elif what == "server":
                 ids = [i for i in str(order.get("mods")).split(",") if world_mods.MOD_ID.fullmatch(i)]
                 address = str(order.get("address"))
@@ -3146,9 +3193,15 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                         quick_play_server=quick_play_server,
                         quick_play_world=quick_play_world,
                         extra_jvm=jvm_flags,
+                        hide_game=self.cfg.discord,
                     )
 
                     priority.start_helper(launch_command(LAUNCHER_PY), detached.pid, prof.priority, prof.gamemode, child_env())
+                    log_file = self.paths.game_dir(prof) / "logs" / "launcher-launch.log"
+                    if self.cfg.background:
+                        self._run_bg(self._watch_game, detached.pid, prof.mc_version, log_file)
+                    elif self.cfg.discord:
+                        discord_status.start_helper(launch_command(LAUNCHER_PY), detached.pid, self.discord_since, prof.mc_version, log_file, child_env())
 
                     def _quit_app() -> bool:
                         if self.cfg.background:
@@ -3168,7 +3221,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     return
 
                 self._session_start_ts = time.time()
-                proc = start_game(self.paths, prof, acc, prepared, quick_play_server, quick_play_world, jvm_flags)
+                proc = start_game(self.paths, prof, acc, prepared, quick_play_server, quick_play_world, jvm_flags, self.cfg.discord)
                 self._log(f"Java: {proc.args[0]} | Main: {prepared.resolved_json.get('mainClass')}")
 
                 def _started() -> bool:
@@ -3182,6 +3235,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 GLib.idle_add(_started)
 
                 self._run_bg(self._boost, prof, proc.pid)
+                place = self.game_place = discord_status.Place()
                 listener = self.listener = world_mods.Listener()
                 asks_itself = prof.pi_client and not pi_client.unavailable_reason(prof.loader, prof.mc_version)
 
@@ -3193,6 +3247,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 if proc.stdout is not None:
                     for line in proc.stdout:
                         clean = line.rstrip("\n")
+                        place.feed(clean)
                         if prof.loader in ("fabric", "quilt") and listener.feed(clean) and not listener.is_friend and not asks_itself:
                             GLib.timeout_add(1500, _sent_away, len(listener.ids))
                         self._last_run_logs.append(clean)
@@ -3238,6 +3293,25 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
         self._run_bg(_work)
 
+    def _watch_game(self, pid: int, version: str, log: Path) -> None:
+        """A game that was started on its own, for Discord."""
+        self.left_alone = version
+
+        def _at(place: str) -> None:
+            self.game_place.now = place
+
+        try:
+            discord_status.follow(pid, log, discord_status.alive, _at)
+        except OSError:
+            pass
+        self.left_alone = ""
+
+    def join_server(self, profile: Profile, address: str) -> None:
+        if self.is_busy or self.game_process is not None:
+            self._toast("Please wait for the current task to finish.")
+            return
+        self._switch_profile(profile.id)
+        self._on_play_clicked(quick_play_server=address)
 
     # ------------------------------------------------------------------
     # Servers Tab (Live Server Status & Direct Jump)
@@ -3422,6 +3496,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         quit_row.add_suffix(quit_btn)
         grp.add(quit_row)
 
+        sw_dc = Adw.SwitchRow(
+            title="Discord Status",
+            subtitle="Discord and Legcord show what you do here, instead of only Minecraft. A public party gets a button to join. Never which server you are on.",
+            active=self.cfg.discord,
+        )
+        grp.add(sw_dc)
+
         sw_sb = Adw.SwitchRow(
             title="Server Browser",
             subtitle="Show public Minecraft server browser alongside your bookmarked servers",
@@ -3499,6 +3580,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.cfg.keep_auto_snapshots = int(spin.get_value())
             self.cfg.check_updates = sw_up.get_active()
             self.cfg.background = sw_bg.get_active()
+            self.cfg.discord = sw_dc.get_active()
             login = self.cfg.background and sw_login.get_active()
             if login != at_login:
                 try:
@@ -4455,12 +4537,17 @@ class PiMcLauncherApplication(Adw.Application):
         self._launch_profile = launch_profile
         self._order = order
         self._background = background
+        self.on_discord = False  # not in tests
         self._doorbell: Optional[Doorbell] = None
         self._win: Optional[PiMcLauncherWindow] = None
 
     def do_activate(self) -> None:  # noqa: N802
         if self._win is None:
             self._win = PiMcLauncherWindow(self, data_dir=self._data_dir, hidden=self._background)
+            if self.on_discord:
+                self._win.start_discord()
+                if self._win.cfg.friends:
+                    self._win.handle_links()
             if self._launch_profile:
                 GLib.idle_add(self._win.launch_profile_by_id, self._launch_profile)
             if self._order:
@@ -4487,6 +4574,7 @@ class PiMcLauncherApplication(Adw.Application):
         self.stop_listening()
         if self._win is not None:
             self._win.notifier.close()
+            self._win.stop_discord()
         Adw.Application.do_shutdown(self)
 
 
@@ -4494,4 +4582,5 @@ def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "", backgr
     """Start the native GTK4 + Libadwaita GUI."""
     app = PiMcLauncherApplication(data_dir=data_dir, launch_profile=launch_profile, background=background, order=order)
     app.listen()
+    app.on_discord = True
     return app.run(None)

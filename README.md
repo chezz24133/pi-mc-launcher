@@ -29,6 +29,8 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 
 **Friends**
 - See who is online, chat, make a party and join each other's worlds with one click. See [Friends](#friends).
+- Public parties that anyone can join. When the leader joins a server or world, the party goes along.
+- Your status on Discord, also with Legcord. See [Discord](#discord).
 - 59 emotes with music that other Pi Client players on your server see and hear.
 - Voice and video calls with friends, in the game and in the launcher: show your webcam, your game, a video, or what a camera in your world films, on screens you put anywhere.
 - Play YouTube, videos, live streams and web radio on a screen in your world, with sound. Others with Pi Client watch along on the same screen, at the same moment.
@@ -138,12 +140,22 @@ If more than one player is open, the one that started last is shown; you can pic
 
 Please don't use the ID of another launcher. It tells Microsoft and you that you are signing in to that app.
 
+## Discord
+
+While the launcher or a game it started is open, Discord shows it: whether you are in the launcher, the main menu, a world or a server, the Minecraft version, and for how long. It never shows which server. A public party appears with its size and an **Ask to Join** button. The button opens a web page, which opens PiMC Launcher and asks before joining.
+
+This works with Discord on Linux and Windows, and with programs that listen the same way, such as Legcord and Vesktop. Nothing has to be set up. Minecraft's own entry stays away, because the launcher starts the game without the text that Discord looks for. To turn it all off, use **Discord Status** in the settings (the gear). Then Discord finds Minecraft by itself again.
+
+You don't see the button on your own status; Discord only shows it to others.
+
 ## Friends
 
 Friends is off until you turn it on, on the launcher's **Friends** page or with **Pi Friends** on the game's title screen and in the pause menu. You need a Microsoft account, and so does everyone you play with.
 
 - **Friends and chat:** add someone by Minecraft name. Messages to a friend who is offline are kept for two weeks.
 - **Party:** up to 8 players with their own chat. They can join each other's worlds without being friends.
+- **Public party:** switch on **Public Party** on the **Friends** page, or in the game under pause menu > **Pi Friends** > **Party**, and choose how many can be in it. Everyone who uses Friends sees it and can join. Strangers in it can't call you, and only the leader's world opens to the party. Someone the leader removes can't come back without an invitation.
+- **Following the leader:** when the leader's game joins a server or a world in Friends, the games of the others go there too after 6 seconds, unless they press **Stay here**. If your game isn't running, the launcher offers to start it. Everyone needs the same Minecraft version. Pi Client tells the friends server which server the leader is on, and the party sees it. That server sees your internet address, as always when you join one, so think about whom you follow. Turn it off with **Follow the leader** in the Party tab. A public party is never taken to addresses in a home network.
 - **Host a world:** open a single-player world, then pause menu > **Pi Friends** > **Worlds** > **Host this world**. Friends and your party can join, up to 8 players in all. Guests can't use commands.
 - **Public:** while this switch is on, everyone who uses Friends sees your world and can join it. It is off each time you start hosting. You can kick or block guests.
 - **Multiplayer screen:** worlds you can join are listed there too, below your saved servers.

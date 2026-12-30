@@ -48,6 +48,7 @@ public enum Feature {
     FRIENDS(Tab.CLIENT, "Friends", "Friends, chat, parties and shared worlds. Open it from the pause menu", false),
     PEERS(Tab.CLIENT, "Pi Client players", "\u03c0 in the Tab list. They see you and your emotes too. Needs Friends", true),
     EMOTE_SOUND(Tab.CLIENT, "Emote music", "Hear the music of emotes, yours and those of others", true),
+    FOLLOW(Tab.CLIENT, "Follow the party", "Go along when the leader of your party joins a server or world. You can say no each time", true),
     CALLS(Tab.CLIENT, "Calls", "Friends and your party can call you. Off: it never rings. Needs Friends", true),
     CALL_PICTURES(Tab.CLIENT, "Call pictures", "Small pictures of the others at the side during a call", true),
     SCREENS(Tab.CLIENT, "Shared screens", "Others with Pi Client see your screens, camera and video, and you see theirs", true),

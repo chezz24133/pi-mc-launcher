@@ -230,6 +230,55 @@ def control_music(host: Game) -> None:
     host.shot("f-music-hud")
 
 
+class CatsGame(friends.FriendsClient):
+    """Only what her game would tell the friends server."""
+
+    KIND = "game"
+
+
+def go_with_the_party(host: Game, guest: Game, ann: Launcher, bob: Launcher, cat: Launcher, mc: str) -> None:
+    joined = r"Server thread/INFO\]: .*Bob joined the game"
+    cat_plays = CatsGame(URL, lambda: Account("Cat", player_id("Cat"), "msa", access_token="x"), lambda _m: None, print)
+    befriend(cat, bob)
+    cat.client.do("invite", id=player_id("Bob"))
+    wait("Cat invites Bob to her party", lambda: bob.state["invites"], 10)
+    bob.client.do("enter", id=player_id("Cat"))
+    wait("Bob is in it", lambda: len(bob.state["party"]) == 2, 10)
+    port = re.findall(r"this world is open on port (\d+)", host.text())[-1]
+    here = subprocess.run(["hostname", "-I"], capture_output=True, text=True, check=True).stdout.split()[0]
+    wait("Cat's game is online", lambda: any(p["status"] == "game" for p in bob.state["party"]), 20)
+    cat_plays.do("at", address=f"{here}:{port}", version=mc)
+    time.sleep(3)
+    guest.shot("g-follow-server")
+    wait("Bob follows Cat to a server", lambda: host.count(joined) == 4, 60)
+    wait("Bob's game writes where he is", lambda: guest.text().rfind("The player is in a server") > guest.text().rfind("The player is in the main menu"), 20)
+    cat.client.do("leave")
+    wait("the party is over", lambda: not bob.state["party"], 10)
+    bob.client.do("party", public=False, most=4)
+    bob.client.do("invite", id=player_id("Cat"))
+    wait("now Bob leads", lambda: cat.state["invites"], 10)
+    while not cat.said.empty():
+        cat.said.get()
+    cat.client.do("enter", id=player_id("Bob"))
+
+    def told() -> Any:
+        return next((m for m in list(cat.said.queue) if m["t"] == "follow"), None)
+
+    way = wait("Cat is told where Bob's game is", told, 10)
+    assert (way["address"], way["version"], way["name"]) == (f"{here}:{port}", mc, "Bob"), way
+    cat_plays.stop()
+    ann.client.do("party", public=True, most=4)
+    party = wait("everyone sees Ann's public party", lambda: cat.state["parties"], 10)[0]
+    assert (party["name"], party["members"], party["most"]) == ("Ann", 1, 4), party
+    bob.client.do("join", code=party["code"])
+    time.sleep(3)
+    guest.shot("g-follow-world")
+    wait("Bob leaves the server and follows Ann into her world", lambda: host.count(joined) == 5, 60)
+    time.sleep(5)
+    host.click(716, 212)  # the Party tab
+    host.shot("g-party")
+
+
 def serve_friends() -> None:
     processes.append(subprocess.Popen([sys.executable, HERE / "fake_mojang.py", str(MOJANG)], stdout=subprocess.DEVNULL))
     session = f"http://127.0.0.1:{MOJANG}{fake_mojang.SESSION}hasJoined"
@@ -317,11 +366,15 @@ def play(mc: str) -> None:
     bob.client.do("go", id=player_id("Ann"))
     wait("Bob comes back with Join in the launcher", lambda: host.count(joined) == 3, 60)
     time.sleep(5)
+    host.click(826, 312, 3)
+    wait("kicked once more", lambda: host.count(left) == 3, 20)
+    time.sleep(3)
+    go_with_the_party(host, guest, ann, bob, cat, mc)
     host.click(562, 212)
     host.shot("8-chat")
     host.click(870, 212)
     host.click(486, 264, 3)
-    wait("hosting stopped, Bob is out", lambda: host.count(left) == 3, 20)
+    wait("hosting stopped, Bob is out", lambda: host.count(left) == 5, 20)
     wait("the world is gone from the list", lambda: not cat.worlds() and not bob.worlds(), 10)
     host.shot("9-stopped")
     host.click(894, 172)  # Turn off

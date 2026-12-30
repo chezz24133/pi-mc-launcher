@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from gi.repository import Adw, GLib, Gtk, Pango
 
-from . import friends, world_mods
+from . import discord_status, friends, world_mods
 from .accounts import ensure_fresh_account
 from .call_panel import CallPanel
 from .config import Profile, save_config, unique_profile_id
@@ -89,7 +89,7 @@ class FriendsPage(Gtk.Stack):
         paned.set_start_child(left)
 
         right = self._column()
-        right.append(self._heading("Open Worlds"))
+        right.append(self._heading("Open Worlds and Parties"))
         self.worlds = self._list(right)
         bar = Gtk.Box(spacing=6)
         bar.append(self._heading("Chat"))
@@ -133,6 +133,8 @@ class FriendsPage(Gtk.Stack):
 
     def _switch(self, on: bool) -> None:
         self.win.cfg.friends = on
+        if on and self.win.discord:
+            self.win.handle_links()
         save_config(self.win.paths, self.win.cfg)
         self.refresh()
 
@@ -195,6 +197,8 @@ class FriendsPage(Gtk.Stack):
             self._said(message)
         elif kind in ("note", "error"):
             self.notice(message["text"])
+        elif kind == "follow":
+            self._leader_went(message)
         else:
             self.call.on_message(message)
 
@@ -267,11 +271,14 @@ class FriendsPage(Gtk.Stack):
         for p in state.get("invites", []):
             self._row(people, p["name"], "Invites you to a party", _order("Join", "enter", p), _order("No", "refuse", p))
         party = state.get("party", [])
+        group = state.get("group") or {}
+        if "parties" in state and (not party or party[0]["id"] == self.me):
+            people.append(self._party_switch(group))
         for i, p in enumerate(party):
             mine = p["id"] == self.me
             leads = party[0]["id"] == self.me
             actions = [_order("Leave", "leave", p)] if mine else [_order("Remove", "kick", p)] if leads else []
-            if not mine and not self.call.busy(p["id"]) and all(f["id"] != p["id"] for f in state.get("friends", [])):
+            if not mine and not group.get("public") and not self.call.busy(p["id"]) and all(f["id"] != p["id"] for f in state.get("friends", [])):
                 actions.insert(0, ("Call", lambda who=p["id"]: self.call.call(who)))
             self._row(people, p["name"], "Party" + (" leader" if i == 0 else ""), *actions)
         members = {p["id"] for p in party}
@@ -297,6 +304,9 @@ class FriendsPage(Gtk.Stack):
             if w["host"] != self.me:
                 about = f"{w['name']} • {w['players']}/{w['most']} • {w['version']}" + ("" if w["friend"] else " • Public")
                 self._row(worlds, w["title"], about, ("Join", lambda w=w: self._join(w)))
+        for p in state.get("parties", []):
+            about = f"{p['members']} of {p['most']} • It goes where its leader goes"
+            self._row(worlds, f"{p['name']}'s party", about, ("Join", lambda p=p: self.do("join", code=p["code"])))
         if worlds.get_row_at_index(0) is None:
             self._row(worlds, "No open worlds right now", "Host yours in the game: pause menu, Pi Friends, Worlds")
         self._fill_chats()
@@ -312,6 +322,80 @@ class FriendsPage(Gtk.Stack):
             row.add_suffix(button)
         box.append(row)
         return row
+
+    def _party_switch(self, group: Dict[str, Any]) -> Adw.ActionRow:
+        public, most = bool(group.get("public")), int(group.get("most", 4))
+        row = Adw.ActionRow(title="Public Party", subtitle="Anyone here can see and join it", use_markup=False)
+        size = Gtk.DropDown.new_from_strings([f"{n} players" for n in range(2, 9)])
+        size.set_valign(Gtk.Align.CENTER)
+        size.set_selected(most - 2)
+        switch = Gtk.Switch(active=public, valign=Gtk.Align.CENTER)
+
+        def _changed(*_args: object) -> None:
+            self.do("party", public=switch.get_active(), most=size.get_selected() + 2)
+
+        switch.connect("notify::active", _changed)
+        if group:
+            size.connect("notify::selected", _changed)
+            row.add_suffix(size)
+        row.add_suffix(switch)
+        return row
+
+    def public_party(self) -> Optional[Dict[str, Any]]:
+        """For Discord."""
+        group, party = self.state.get("group") or {}, self.state.get("party") or []
+        if not group.get("public"):
+            return None
+        link = discord_status.party_link(self.win.cfg.friends_server, group["code"])
+        # the id is not the code itself: everyone on Discord could read it, also after the party became private
+        return {"id": f"pimc-{party[0]['id'][:16]}", "members": len(party), "most": group["most"], "link": link}
+
+    def join_party(self, code: str) -> None:
+        """From a link. A web page can open those too, so this asks first."""
+        self._to_front()
+        if not self.win.cfg.friends:
+            self.notice("Turn on Friends first, then open the link again.")
+            return
+        until = time.monotonic() + 20
+
+        def _try() -> bool:
+            if not self.state:
+                if time.monotonic() > until:
+                    self.notice("Friends is not connected.")
+                    return False
+                return True
+            if (self.state.get("group") or {}).get("code") == code:
+                return False
+            name = next((p["name"] + "'s party" for p in self.state.get("parties", []) if p["code"] == code), "this party")
+            dlg = Adw.AlertDialog(heading=f"Join {name}?", body="The party goes to the servers and worlds that its leader joins. You can say no each time.")
+            dlg.add_response("cancel", "Cancel")
+            dlg.add_response("join", "Join")
+            dlg.set_response_appearance("join", Adw.ResponseAppearance.SUGGESTED)
+            dlg.connect("response", lambda _d, response: self.do("join", code=code) if response == "join" else None)
+            dlg.present(self.win)
+            return False
+
+        if _try():
+            GLib.timeout_add(500, _try)
+
+    def _leader_went(self, goal: Dict[str, Any]) -> None:
+        """The game follows by itself. Without one, this offers to start it."""
+        if self.win.game_process is not None or any(p["id"] == self.me and p["status"] in ("game", "hosting") for p in self.state.get("party", [])):
+            return
+        world = next((w for w in self.state.get("worlds", []) if w["host"] == goal["host"]), None)
+        where = goal["address"] or (f"{world['name']}'s world" if world else "a world")
+
+        def _go(_button: str = "") -> None:
+            self._to_front()
+            if self.win.game_process is not None or self.win.is_busy:
+                self.notice("Something is already running. Try again when it is done.")
+            elif goal["host"]:
+                self.join_soon(goal["host"])
+            else:
+                self._with_profile(goal["version"], f"The server {goal['name']} is on", lambda p: self.win.join_server(p, goal["address"]))
+
+        about = f"Minecraft {goal['version']}" + (". That server sees your internet address" if goal["address"] else "")
+        self.win.tell("requests", "follow", f"{goal['name']}'s party is going to {where}", about, _go, (("yes", "Go Along"),), "message-new-instant")
 
     def _more(self, person: Dict[str, Any]) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -355,18 +439,24 @@ class FriendsPage(Gtk.Stack):
         if win.game_process is not None:
             self._ask_mods(world["host"], lambda mods: self._check_mods(win.played or win.cfg.active_profile(), world, mods, sure))
             return
-        version = world["version"]
+        self._with_profile(
+            world["version"], f"{world['name']}'s world", lambda p: self._ask_mods(world["host"], lambda mods: self._check_mods(p, world, mods, sure))
+        )
+
+    def _with_profile(self, version: str, where: str, then: Callable[[Profile], None]) -> None:
+        """One that has Pi Client for this version. Offers to make it."""
+        win = self.win
         profile = friends.profile_for(win.cfg, version)
         if profile is not None:
-            self._ask_mods(world["host"], lambda mods: self._check_mods(profile, world, mods, sure))
+            then(profile)
             return
         reason = unavailable_reason("fabric", version)
         if reason:
-            self.notice(f"This launcher can't join Minecraft {version} worlds. {reason}")
+            self.notice(f"This launcher can't join with Minecraft {version}. {reason}")
             return
         dlg = Adw.AlertDialog(
             heading="New Profile Needed",
-            body=f"{world['name']}'s world uses Minecraft {version}. Create a profile with Fabric and Pi Client for it, and join?",
+            body=f"{where} uses Minecraft {version}. Create a profile with Fabric and Pi Client for it, and join?",
         )
         dlg.add_response("cancel", "Cancel")
         dlg.add_response("create", "Create and Join")
@@ -377,7 +467,7 @@ class FriendsPage(Gtk.Stack):
                 name = f"Friends {version}"
                 new = Profile(id=unique_profile_id(win.paths, win.cfg, name), name=name, mc_version=version, loader="fabric", pi_client=True)
                 win.cfg.profiles.append(new)
-                self._ask_mods(world["host"], lambda mods: self._check_mods(new, world, mods, sure))
+                then(new)
 
         dlg.connect("response", _on_response)
         dlg.present(win)

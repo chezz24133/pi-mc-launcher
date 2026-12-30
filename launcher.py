@@ -34,6 +34,9 @@ def main() -> int:
     parser.add_argument("--join-server", metavar="ADDRESS", default="", help=argparse.SUPPRESS)  # the same for a server
     parser.add_argument("--mods", default="", help=argparse.SUPPRESS)  # which ones it needs
     parser.add_argument("--priority", default="", help=argparse.SUPPRESS)  # for a game that outlives the launcher
+    parser.add_argument("--discord", default="", help=argparse.SUPPRESS)  # the same, for its Discord status
+    parser.add_argument("--log", default="", help=argparse.SUPPRESS)
+    parser.add_argument("link", nargs="?", default="", help=argparse.SUPPRESS)  # pimc://party/…, from a browser
     args = parser.parse_args()
     setup()
     if args.play:
@@ -49,6 +52,10 @@ def main() -> int:
 
         pid, level, gamemode = args.priority.split(":")
         return look_after(int(pid), level, gamemode == "1")
+    if args.discord:
+        from pi_mc_launcher.discord_status import look_after as show_on_discord
+
+        return show_on_discord(args.discord, args.log)
     if args.self_test:
         from pi_mc_launcher.selftest import run
 
@@ -56,6 +63,10 @@ def main() -> int:
     order = {"do": "join", "player": args.join} if args.join else {}
     if args.join_server:
         order = {"do": "server", "address": args.join_server, "mods": args.mods}
+    if args.link:
+        from pi_mc_launcher.discord_status import link_order
+
+        order = link_order(args.link)
     return launch_gui(launch_profile=args.launch, background=args.background, quit_running=args.quit, order=order)
 
 

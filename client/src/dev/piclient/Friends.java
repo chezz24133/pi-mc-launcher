@@ -77,7 +77,41 @@ public final class Friends {
         }
     }
 
+    /** Your party. */
+    static final class Group {
+        String code = "";
+        @SerializedName("public")
+        boolean open;
+        int most;
+    }
+
+    /** A public party of others. */
+    static final class Party {
+        String code = "";
+        String name = "";
+        int members;
+        int most;
+    }
+
+    /** Where the leader of your party is. */
+    static final class Goal {
+        String name = "";
+        String address = "";
+        String host = ""; // of a world in Friends, instead of an address
+        String version = "";
+
+        String where() {
+            if (host.isEmpty()) {
+                return address;
+            }
+            String owner = state.worlds.stream().filter(w -> w.host.equals(host)).map(w -> w.name).findFirst().orElse(name);
+            return owner + "'s world";
+        }
+    }
+
     static final class State {
+        Group group;
+        List<Party> parties = List.of();
         List<Person> friends = List.of();
         List<Person> requests = List.of();
         List<Person> sent = List.of();
@@ -103,6 +137,10 @@ public final class Friends {
     private static Thread keeper;
     private static String goTo = System.getProperty("piclient.join", "");
     private static String told = "";
+    private static String toldPlace = ""; // to the party
+    private static Goal goal; // not asked about yet
+    private static String visited = ""; // whose world, and through which door
+    private static String door = "";
     private static World asked; // about its mods, before joining it
     private static long askedAt;
 
@@ -169,6 +207,8 @@ public final class Friends {
             mc.execute(() -> {
                 state = new State();
                 told = "";
+                toldPlace = "";
+                goal = null;
                 Emotes.forget();
                 Shared.forget();
                 Call.over();
@@ -246,6 +286,10 @@ public final class Friends {
                                     "It will probably not let you in", () -> connect(mc, world), null, List.of("--join", world.host)));
                         }
                     }
+                }
+                case "follow" -> {
+                    goal = GSON.fromJson(message, Goal.class);
+                    LOG.info("Friends: the party goes to {}", goal.host.isEmpty() ? "a server" : "a world");
                 }
                 case "go" -> goTo = text(message, "id");
                 case "tunnel" -> {
@@ -344,6 +388,12 @@ public final class Friends {
                 }
             }
         }
+        tellPlace(mc);
+        if (goal != null && canLeave(mc)) {
+            Goal to = goal;
+            goal = null;
+            follow(mc, to);
+        }
         if (asked != null && System.nanoTime() - askedAt > 3_000_000_000L) { // an older server doesn't answer
             World world = asked;
             asked = null;
@@ -357,10 +407,65 @@ public final class Friends {
         }
     }
 
+    static boolean leads() {
+        return !state.party.isEmpty() && state.party.getFirst().id.equals(me);
+    }
+
+    /** The host of the world in Friends that you are in, or nothing. */
+    private static String visiting(Minecraft mc) {
+        ServerData server = mc.player == null ? null : mc.getCurrentServer();
+        return hosting && mc.player != null ? me : server != null && server.ip.equals(door) ? visited : "";
+    }
+
+    private static String address(Minecraft mc) {
+        ServerData server = mc.player == null || mc.getSingleplayerServer() != null ? null : mc.getCurrentServer();
+        return server == null || server.isRealm() || server.ip.equals(door) ? "" : server.ip;
+    }
+
+    private static void tellPlace(Minecraft mc) {
+        if (!connected() || !leads()) {
+            toldPlace = "";
+            return;
+        }
+        String host = visiting(mc);
+        String place = state.group == null ? "" : state.group.open + " " + address(mc) + " " + host;
+        boolean nowhere = place.isBlank() || host.isEmpty() && address(mc).isEmpty();
+        // your own world has to be known to the server first
+        if (place.equals(toldPlace) || nowhere && toldPlace.isEmpty() || hosting && state.worlds.stream().noneMatch(w -> w.host.equals(me))) {
+            return;
+        }
+        toldPlace = nowhere ? "" : place;
+        send("at", "address", address(mc), "host", host, "version", version());
+    }
+
+    private static void follow(Minecraft mc, Goal to) {
+        if (to.host.isEmpty() ? to.address.equalsIgnoreCase(address(mc)) : to.host.equals(visiting(mc))) {
+            return;
+        }
+        if (!to.version.isEmpty() && !to.version.equals(version())) {
+            notice(to.name + " went to " + to.where() + " with Minecraft " + to.version);
+        } else if (!Feature.FOLLOW.on()) {
+            notice(to.name + " went to " + to.where());
+        } else {
+            Screen open = Compat.screen(mc);
+            Screen back = open instanceof DisconnectedScreen || open instanceof FollowScreen ? mc.player == null ? new TitleScreen() : null : open;
+            Compat.setScreen(mc, new FollowScreen(to, back, hosting && !guests(mc).isEmpty()));
+        }
+    }
+
+    static void go(Minecraft mc, Goal to) {
+        if (!to.host.isEmpty()) {
+            goTo = to.host;
+        } else if (ServerAddress.isValidAddress(to.address)) {
+            ServerData data = new ServerData(to.name + "'s party", to.address, ServerData.Type.OTHER);
+            ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(to.address), data, false, null);
+        }
+    }
+
     /** Not while a world is loading, saving or being connected to. */
     private static boolean canLeave(Minecraft mc) {
         Screen screen = Compat.screen(mc);
-        return mc.player != null || !Compat.loading(mc) && (screen instanceof TitleScreen || screen instanceof FriendsScreen
+        return mc.player != null || !Compat.loading(mc) && (screen instanceof TitleScreen || screen instanceof FriendsScreen || screen instanceof FollowScreen
                 || screen instanceof DisconnectedScreen || screen instanceof JoinMultiplayerScreen);
     }
 
@@ -386,6 +491,8 @@ public final class Friends {
         try {
             String address = "127.0.0.1:" + Tunnel.openDoor(world.host);
             ServerMods.friend(address);
+            door = address;
+            visited = world.host;
             ServerData data = new ServerData(world.name + "'s world", address, ServerData.Type.OTHER);
             ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(address), data, false, null);
         } catch (IOException e) {

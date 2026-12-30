@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import html
+import ipaddress
 import json
 import math
 import re
@@ -37,6 +39,8 @@ PLAYER_ID = re.compile(r"[0-9a-f]{32}")
 DIMENSION = re.compile(r"[\w:./ \[\]-]{1,120}")
 WEB_ADDRESS = re.compile(r"(?:https?|rtsp)://[^\s\x00-\x1f]{1,2000}", re.I)
 EMOTE = re.compile(r"[a-z_]{1,24}")
+PARTY_CODE = re.compile(r"[A-Za-z0-9_-]{12}")
+SERVER_ADDRESS = re.compile(r"(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9_-][A-Za-z0-9._-]{0,252})(?::(\d{1,5}))?")
 MOD_ID = re.compile(r"[a-z][a-z0-9_-]{1,63}")
 UNSEEN = re.compile(r"[\x00-\x1f\x7f-\x9f\u00a7\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 
@@ -50,6 +54,7 @@ SIGN_INS = (12, 1 / 10)  # for one address: at once, then per second. Each one a
 MOST_FRIENDS = 200
 MOST_REQUESTS = 50
 MOST_IN_PARTY = 8
+MOST_PARTIES = 50  # public ones in the list
 MOST_WAITING = 100  # messages kept for a friend who is offline
 KEEP_WAITING = 14 * 24 * 3600
 LONGEST_TEXT = 256
@@ -67,6 +72,39 @@ MEDIA_RATE = (500_000, 240_000)  # bytes from one player: at once, then per seco
 ALL_MEDIA_RATE = (3_000_000, 2_000_000)  # bytes to everyone together, or the internet connection here is full
 SOUND, PICTURE, VIDEO_SOUND = 1, 2, 3  # the first byte of what a player sends in a call
 SHOWS = ("", "webcam", "game", "world", "video")
+
+
+PARTY_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Join a party</title>
+<style>body{font:17px/1.5 system-ui,sans-serif;background:#1e1f22;color:#eee;display:grid;place-items:center;min-height:90vh;text-align:center}
+a.go{display:inline-block;background:#3f9f5a;color:#fff;padding:12px 26px;border-radius:9px;text-decoration:none;font-weight:600}
+a{color:#7fd197}p{max-width:30em}</style><main><h1>%s</h1><p>%s</p><p><a class=go href="pimc://party/%s">Open PiMC Launcher</a></p>
+<p>Nothing happens? Turn on Friends in the launcher first. Public parties are also listed on its Friends page.
+<br><a href="https://github.com/chezz24133/pi-mc-launcher/releases/latest">Get PiMC Launcher</a></p></main>"""
+
+
+def server_address(text: Any) -> str:
+    """The address of a Minecraft server that others can reach too, or nothing. Not this computer itself."""
+    match = SERVER_ADDRESS.fullmatch(text) if isinstance(text, str) else None
+    if match is None or match[2] and not 0 < int(match[2]) < 65536 or match[1].lower().rstrip(".").endswith("localhost"):
+        return ""
+    ip = _ip(text)
+    return "" if ip and (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local) else text
+
+
+def _ip(address: str) -> Any:
+    match = SERVER_ADDRESS.fullmatch(address)
+    try:
+        ip = ipaddress.ip_address(match[1].strip("[]")) if match else None
+    except ValueError:
+        return None
+    return getattr(ip, "ipv4_mapped", None) or ip
+
+
+def at_home(address: str) -> bool:
+    """Only reachable in the leader's own network."""
+    ip = _ip(address)
+    name = address.rsplit(":", 1)[0].lower().rstrip(".")
+    return not ip.is_global if ip else "." not in name or name.endswith((".local", ".lan", ".internal", ".home.arpa"))
 
 
 def clean(text: Any, longest: int) -> str:
@@ -229,6 +267,11 @@ class Party:
     def __init__(self, leader: str) -> None:
         self.members = [leader]  # the first one leads
         self.invited: Dict[str, str] = {}  # who, and who asked them
+        self.code = secrets.token_urlsafe(9)  # whoever has it can join while the party is public
+        self.public = False
+        self.most = MOST_IN_PARTY
+        self.removed: Set[str] = set()  # by the leader; they can't come back by themselves
+        self.goal: Optional[dict] = None  # the server or world the leader is in
 
 
 class Caller:
@@ -295,6 +338,15 @@ class FriendsServer:
             self.addresses[address] += 1
             crowded = self.total > MOST_CONNECTIONS or address != "local" and self.addresses[address] > MOST_PER_ADDRESS
             key = headers.get("sec-websocket-key", "")
+            if path.startswith("/party/") and not crowded:
+                body = self._party_page(path.removeprefix("/party/")).encode()
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"
+                    b"Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\n"
+                    b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body
+                )
+                await writer.drain()
+                return
             if path not in ("/ws", "/tunnel", "/media") or not key or crowded:
                 status = "503 Busy" if crowded else "200 OK" if path == "/" else "404 Not Found"
                 body = b"PiMC friends server\n"
@@ -391,6 +443,9 @@ class FriendsServer:
             self._hang_up(me.player)
         if not self._phones(me.player):
             self._stop_ringing(me.player)
+        party = self.parties.get(me.player)
+        if party and party.members[0] == me.player and me.kind == "game" and not self._games(me.player):
+            party.goal = None
         if not mine:
             del self.online[me.player]
             self._leave(me.player)
@@ -456,7 +511,7 @@ class FriendsServer:
         shown = [{**p, "status": self._status(p["id"])} for p in people(friends)]
         shown.sort(key=lambda p: (p["status"] == "offline", p["name"].lower()))
         party = self.parties.get(player)
-        close = friends | set(party.members if party else ())
+        close = friends | {i for i in (party.members if party else ()) if self._trusts(player, i)}
         near = [w for i, w in self.worlds.items() if i in close or i == player]
         blocks = self.store.ids("SELECT b FROM blocks WHERE a=? UNION SELECT a FROM blocks WHERE b=?", player, player)
         far = [w for w in public if w not in near and w.host.player not in blocks][:MOST_PUBLIC]
@@ -466,6 +521,12 @@ class FriendsServer:
             "sent": people(self.store.ids("SELECT receiver FROM requests WHERE sender=?", player)),
             "blocked": people(self.store.ids("SELECT b FROM blocks WHERE a=?", player)),
             "party": [{**p, "status": self._status(p["id"])} for p in people(party.members)] if party else [],
+            "group": {"code": party.code, "public": party.public, "most": party.most} if party else None,
+            "parties": [
+                {"code": p.code, "id": p.members[0], "name": self.store.name(p.members[0]), "members": len(p.members), "most": p.most}
+                for p in self._all_parties()
+                if p.public and p is not party and player not in p.removed and len(p.members) < p.most and not blocks & set(p.members)
+            ][:MOST_PARTIES],
             "invites": people(p.members[0] for p in self._all_parties() if player in p.invited),
             "worlds": [
                 {
@@ -570,6 +631,7 @@ class FriendsServer:
         if call and me.player in call.ringing:
             self._stop_ringing(me.player, call)
         self._look_around({me.player, other})
+        self._touch(me.player, other)
 
     def do_unblock(self, me: Connection, order: dict) -> None:
         other = self._who(order)
@@ -621,8 +683,10 @@ class FriendsServer:
             party = self.parties[me.player] = Party(me.player)
         if other in party.members:
             raise Refused(f"{self.store.name(other)} is already in your party.")
-        if len(party.members) + len(party.invited) >= MOST_IN_PARTY:
-            raise Refused(f"A party has {MOST_IN_PARTY} players at most.")
+        if other in party.removed and party.members[0] != me.player:
+            raise Refused("The leader removed them from the party.")
+        if len(party.members) + len(party.invited) >= party.most:
+            raise Refused(f"This party has {party.most} players at most.")
         party.invited[other] = me.player
         self._tell(other, "note", text=f"{me.name} invites you to a party")
         self._touch(other, *party.members)
@@ -632,11 +696,103 @@ class FriendsServer:
         party = self.parties.get(self._who(order))
         if party is None or me.player not in party.invited:
             raise Refused("This invitation is no longer valid.")
+        if len(party.members) >= party.most:
+            raise Refused("This party is full.")
+        self._come_in(me, party)
+
+    def _come_in(self, me: Connection, party: Party) -> None:
         self._leave(me.player)
-        del party.invited[me.player]
+        party.invited.pop(me.player, None)
+        party.removed.discard(me.player)
         party.members.append(me.player)
         self.parties[me.player] = party
         self._tell_party(party, f"{me.name} joined the party")
+        self._show_the_way(party, me.player)
+
+    def do_party(self, me: Connection, order: dict) -> None:
+        """Changes your party, or starts one. A public one is in everyone's list, and anyone can join it."""
+        party = self.parties.get(me.player)
+        if party and party.members[0] != me.player:
+            raise Refused("Only the leader can do that.")
+        if not me.moves.take():
+            raise Refused("Slow down a little.")
+        public, most = order.get("public") is True, order.get("most")
+        if party is None:
+            if not public:
+                return
+            party = self.parties[me.player] = Party(me.player)
+        if isinstance(most, int) and not isinstance(most, bool):
+            party.most = max(2, len(party.members), min(MOST_IN_PARTY, most))
+        if party.public != public:
+            if public:
+                party.code = secrets.token_urlsafe(9)  # links from last time don't work any more
+                if party.goal and at_home(party.goal["address"] or "public.example"):
+                    party.goal = None
+            else:
+                self._touch(*self.online)
+            party.public = public
+            self._tell_party(party, "The party is public now. Anyone can join it" if public else "The party is private now")
+        self._tell_party(party)
+        self._end_if_alone(party)
+
+    def do_join(self, me: Connection, order: dict) -> None:
+        """Into a public party, from the list or with the code from a link or Discord."""
+        code = str(order.get("code"))
+        party = next((p for p in self._all_parties() if p.public and PARTY_CODE.fullmatch(code) and secrets.compare_digest(p.code, code)), None)
+        if party and me.player in party.members:
+            return
+        if party is None or me.player in party.removed or any(self.store.blocked(me.player, m) for m in party.members):
+            raise Refused("This party is not open any more.")
+        if len(party.members) >= party.most:
+            raise Refused("This party is full.")
+        if not me.asks.take():
+            raise Refused("Slow down a little.")
+        self._come_in(me, party)
+
+    def _party_page(self, code: str) -> str:
+        party = next((p for p in self._all_parties() if p.public and p.code == code), None)
+        if party is None:
+            return PARTY_PAGE % ("This party is over", "Or it is not public any more.", "closed")
+        about = f"{len(party.members)} of {party.most} players. The party goes to the Minecraft servers that its leader joins."
+        return PARTY_PAGE % (html.escape(self.store.name(party.members[0])) + "'s party", about, code)
+
+    def do_at(self, me: Connection, order: dict) -> None:
+        """Where the leader's game is: a server, a world of someone in Friends, or nowhere. The party goes there too."""
+        party = self.parties.get(me.player)
+        if me.kind != "game" or party is None or party.members[0] != me.player:
+            return
+        if not me.moves.take():
+            raise Refused("You change servers too fast for your party.")
+        host, address = order.get("host"), server_address(order.get("address"))
+        world = self.worlds.get(host) if isinstance(host, str) else None
+        goal = None
+        if world and (host == me.player or self._may_visit(me.player, world)):
+            goal = {"host": host, "address": "", "version": world.version}
+        elif address and not host:
+            if party.public and at_home(address):
+                me.send("note", text="Your party can't follow you to a server in your own network")
+            else:
+                goal = {"host": "", "address": address, "version": clean(order.get("version"), 24)}
+        if goal != party.goal:
+            party.goal = goal
+            for member in party.members[1:]:
+                self._show_the_way(party, member)
+
+    def _show_the_way(self, party: Party, member: str) -> None:
+        goal = party.goal
+        if goal is None or member in (party.members[0], goal["host"]):
+            return
+        leader = self.store.name(party.members[0])
+        world = self.worlds.get(goal["host"])
+        if goal["host"] and (world is None or not self._may_visit(member, world)):
+            self._tell(member, "note", text=f"{leader} went to a world that you can't visit")
+            return
+        self._tell(member, "follow", name=leader, **goal)
+
+    def _trusts(self, player: str, other: str) -> bool:
+        """Whether being in the same party is enough to see the other's world: in a public one, only for that of the leader."""
+        party = self.parties.get(player)
+        return bool(party and other in party.members and (not party.public or other == party.members[0]))
 
     def do_refuse(self, me: Connection, order: dict) -> None:
         party = self.parties.get(self._who(order))
@@ -651,6 +807,8 @@ class FriendsServer:
         other, party = self._who(order), self.parties.get(me.player)
         if party is None or party.members[0] != me.player or other not in party.members:
             raise Refused("Only the leader can do that.")
+        if other != me.player:
+            party.removed.add(other)
         self._leave(other)
 
     def _leave(self, player: str) -> None:
@@ -661,21 +819,25 @@ class FriendsServer:
         party = self.parties.pop(player, None)
         if party is None:
             return
+        if party.members[0] == player:
+            party.goal = None  # the next leader's game tells where that one is
         party.members.remove(player)
         self._touch(player)
         self._tell_party(party, f"{self.store.name(player)} left the party")
         self._end_if_alone(party)
 
     def _end_if_alone(self, party: Party) -> None:
-        if not party.members or len(party.members) + len(party.invited) < 2:
+        if not party.members or len(party.members) + len(party.invited) < 2 and not party.public:
+            if party.public:
+                self._touch(*self.online)
             for other in party.members:
                 del self.parties[other]
             self._touch(*party.members, *party.invited)
 
-    def _tell_party(self, party: Party, text: str) -> None:
-        for member in party.members:
+    def _tell_party(self, party: Party, text: str = "") -> None:
+        for member in party.members if text else ():
             self._tell(member, "note", text=text)
-        self._touch(*party.members, *party.invited)
+        self._touch(*(self.online if party.public else ()), *party.members, *party.invited)
 
     # Calls
 
@@ -688,9 +850,9 @@ class FriendsServer:
         if not me.calls:
             raise Refused("Update the launcher to call someone.")
         party = self.parties.get(me.player)
-        close = other in self.store.friends(me.player) or party and other in party.members
+        close = other in self.store.friends(me.player) or party and not party.public and other in party.members  # strangers can't ring you
         if other == me.player or not close or self.store.blocked(me.player, other):
-            raise Refused("You can only call friends and your party.")
+            raise Refused("You can only call friends and your private party.")
         name = self.store.name(other)
         if not self._phones(other):
             raise Refused(f"{name} can't be called right now.")
@@ -975,8 +1137,7 @@ class FriendsServer:
         host = world.host.player
         if player == host or self.store.blocked(player, host):
             return False
-        party = self.parties.get(player)
-        return world.public or host in self.store.friends(player) or bool(party and host in party.members)
+        return world.public or host in self.store.friends(player) or self._trusts(player, host)
 
     def do_visit(self, me: Connection, order: dict) -> None:
         """A guest's game wants one connection into a world."""

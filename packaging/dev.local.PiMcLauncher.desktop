@@ -2,7 +2,8 @@
 Type=Application
 Name=PiMC Launcher
 Comment=Minecraft: Java Edition launcher for Raspberry Pi and other computers
-Exec=pimc-launcher
+Exec=pimc-launcher %u
+MimeType=x-scheme-handler/pimc;
 Icon=dev.local.PiMcLauncher
 Terminal=false
 Categories=Game;

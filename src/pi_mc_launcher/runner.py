@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import __version__, pi_client
+from . import __version__, discord_status, pi_client
 from .accounts import OfflineAccount
 from .bundle import child_env
 from .config import (
@@ -111,8 +111,9 @@ def build_launch_command(
     quick_play_server: str = "",
     quick_play_world: str = "",
     extra_jvm: Sequence[str] = (),
+    hide_game: bool = False,
 ) -> Tuple[List[str], Dict[str, str]]:
-    """Construct (argv, env) for launching Minecraft with this profile."""
+    """Construct (argv, env) for launching Minecraft with this profile. `hide_game`: Discord shows the launcher's status, not another one."""
     os_name, arch, _ = detect_arch()
     wrapper_kind: Optional[str] = None
     wrapper_bin: Optional[str] = None
@@ -272,6 +273,8 @@ def build_launch_command(
                 jvm_args[idx] = "-DignoreList=" + ",".join(items)
 
     main_class = str(resolved.get("mainClass") or "net.minecraft.client.main.Main")
+    if hide_game:
+        main_class = discord_status.hide_game(jvm_args, main_class)
     argv = [java_bin, *jvm_args, main_class, *game_args]
     if wrapper_bin:
         argv = [wrapper_bin, *argv]
@@ -327,10 +330,11 @@ def start_game(
     quick_play_server: str = "",
     quick_play_world: str = "",
     extra_jvm: Sequence[str] = (),
+    hide_game: bool = False,
 ) -> subprocess.Popen[str]:
     """Start Minecraft with its output on a pipe, for the caller to read."""
     argv, env = build_launch_command(
-        paths, profile, account, prepared, quick_play_server=quick_play_server, quick_play_world=quick_play_world, extra_jvm=extra_jvm
+        paths, profile, account, prepared, quick_play_server=quick_play_server, quick_play_world=quick_play_world, extra_jvm=extra_jvm, hide_game=hide_game
     )
     game_dir = paths.game_dir(profile)
     _link_legacy_resources(prepared, game_dir)
@@ -358,17 +362,18 @@ def launch_minecraft(
     quick_play_server: str = "",
     quick_play_world: str = "",
     extra_jvm: Sequence[str] = (),
+    hide_game: bool = False,
 ) -> subprocess.Popen[str]:
     """Spawn the Minecraft JVM process and optionally stream output lines."""
     if not detach:
-        proc = start_game(paths, profile, account, prepared, quick_play_server, quick_play_world, extra_jvm)
+        proc = start_game(paths, profile, account, prepared, quick_play_server, quick_play_world, extra_jvm, hide_game)
         if on_output and proc.stdout is not None:
             for line in proc.stdout:
                 on_output(line.rstrip("\n"))
         return proc
 
     argv, env = build_launch_command(
-        paths, profile, account, prepared, quick_play_server=quick_play_server, quick_play_world=quick_play_world, extra_jvm=extra_jvm
+        paths, profile, account, prepared, quick_play_server=quick_play_server, quick_play_world=quick_play_world, extra_jvm=extra_jvm, hide_game=hide_game
     )
     game_dir = paths.game_dir(profile)
     _link_legacy_resources(prepared, game_dir)

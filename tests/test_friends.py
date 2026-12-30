@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -224,6 +225,77 @@ class FriendsServerTest(unittest.TestCase):
         bob.do("leave")
         ann.state(lambda s: not s["party"])
         self.assertEqual(self.server.parties, {})
+
+    def test_public_party(self) -> None:
+        ann, bob, cat = self.join("Ann", "game"), self.join("Bob"), self.join("Cat", "game")
+        ann.do("party", public=False)
+        ann.do("party", public=True, most=3)
+        party = bob.state(lambda s: s["parties"])["parties"][0]
+        self.assertEqual((party["name"], party["members"], party["most"]), ("Ann", 1, 3))
+        bob.do("join", code="wrong-code-1")
+        self.assertIn("not open", bob.wait("error")["text"])
+        bob.do("join", code=party["code"])
+        self.assertEqual(bob.state(lambda s: len(s["party"]) == 2)["group"], {"code": party["code"], "public": True, "most": 3})
+        bob.do("party", public=False)
+        self.assertIn("Only the leader", bob.wait("error")["text"])
+        cat.do("join", code=party["code"])
+        cat.state(lambda s: len(s["party"]) == 3)
+        dan = self.join("Dan")
+        dan.do("join", code=party["code"])
+        self.assertIn("full", dan.wait("error")["text"])
+        ann.do("kick", id=cat.id)
+        cat.state(lambda s: not s["party"] and not s["parties"])
+        cat.do("join", code=party["code"])
+        self.assertIn("not open", cat.wait("error")["text"])
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/party/{party['code']}", timeout=5) as page:
+            self.assertIn(f"pimc://party/{party['code']}", page.read().decode())
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/party/%3Cscript%3E", timeout=5) as page:
+            text = page.read().decode()
+            self.assertIn("is over", text)
+            self.assertNotIn("script", text)
+        ann.do("party", public=False)
+        dan.state(lambda s: not s["parties"])
+        dan.do("join", code=party["code"])
+        self.assertIn("not open", dan.wait("error")["text"])
+
+    def test_the_party_goes_where_its_leader_goes(self) -> None:
+        ann, bob, cat = self.join("Ann", "game"), self.join("Bob", "game"), self.join("Cat", "game")
+        ann.do("party", public=True, most=8)
+        code = bob.state(lambda s: s["parties"])["parties"][0]["code"]
+        bob.do("join", code=code)
+        bob.state(lambda s: s["party"])
+        ann.do("at", address="play.example.com", version="26.4.1")
+        way = bob.wait("follow")
+        self.assertEqual((way["name"], way["address"], way["version"], way["host"]), ("Ann", "play.example.com", "26.4.1", ""))
+        cat.do("join", code=code)
+        self.assertEqual(cat.wait("follow")["address"], "play.example.com")  # who comes later, too
+        bob.do("at", address="evil.example.com", version="26.4.1")  # not the leader
+        ann.do("at", address="192.168.1.5:25565", version="26.4.1")
+        self.assertIn("own network", ann.wait("note", lambda m: "network" in m["text"])["text"])
+        ann.do("host", title="Hers", version="26.4.1")
+        ann.do("at", host=ann.id)
+        way = bob.wait("follow")
+        self.assertEqual((way["host"], way["address"]), (ann.id, ""))
+        self.assertEqual([m for m in cat.seen if "evil" in str(m)], [])
+        # Strangers from a public party can't ring, and only see the leader's world
+        cat.do("host", title="Cat's", version="26.4.1")
+        cat.do("call", id=bob.id)
+        self.assertIn("only call friends", cat.wait("error")["text"])
+        self.assertEqual([w["host"] for w in bob.state(lambda s: s["worlds"])["worlds"]], [ann.id])
+        bob.do("visit", id=cat.id, ref="1")
+        self.assertIn("not open", bob.wait("error")["text"])
+        ann.do("leave")
+        self.assertEqual(bob.state(lambda s: s["party"] and s["party"][0]["id"] == bob.id)["group"]["public"], True)
+        bob.do("at", address="next.example.com:25570", version="26.4.1")
+        self.assertEqual(cat.wait("follow", lambda m: not m["host"])["address"], "next.example.com:25570")
+
+    def test_addresses_to_follow_to(self) -> None:
+        check, home = friends_server.server_address, friends_server.at_home
+        for bad in (None, "", "localhost", "a.localhost:1", "127.0.0.1:25565", "[::1]", "0.0.0.0", "a b", "a/b", "a:99999", "169.254.1.1", "[::ffff:127.0.0.1]"):
+            self.assertEqual(check(bad), "", bad)
+        for good in ("play.example.com", "1.1.1.1:25565", "[2606:4700::1111]:25565", "192.168.0.4"):
+            self.assertEqual(check(good), good)
+        self.assertEqual([home(a) for a in ("10.0.0.2", "nas", "pi.local:25565", "[fd00::1]", "play.example.com:1", "1.1.1.1")], [True] * 4 + [False] * 2)
 
     def test_worlds_are_private_until_made_public(self) -> None:
         ann, cat = self.join("Ann", "game"), self.join("Cat")

@@ -100,6 +100,8 @@ class News:
 class FriendsClient:
     """Stays connected in the background. The callbacks run on its thread."""
 
+    KIND = "launcher"
+
     def __init__(
         self, url: str, account: Callable[[], Account], on_message: Callable[[Dict[str, Any]], None], on_status: Callable[[str], None]
     ) -> None:
@@ -149,7 +151,7 @@ class FriendsClient:
             raise LoginRefused("Friends needs a Microsoft account. Add one on the Accounts page")
         socket = WebSocketClient(self._url + "/ws", USER_AGENT)
         try:
-            socket.send(TEXT, json.dumps({"t": "hello", "name": account.username, "kind": "launcher", "calls": True}).encode())
+            socket.send(TEXT, json.dumps({"t": "hello", "name": account.username, "kind": self.KIND, "calls": True}).encode())
             prove_login(account, str(json.loads(socket.receive(20)[1]).get("id")))
             socket.send(TEXT, b'{"t": "proved"}')
             while not self._stop.is_set():

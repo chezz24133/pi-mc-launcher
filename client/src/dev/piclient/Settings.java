@@ -33,6 +33,8 @@ public final class Settings {
     public static int placeKey;
     public static int emoteKey = InputConstants.KEY_B;
     public static int callKey = InputConstants.KEY_N;
+    /** JourneyMap opens its map with J. */
+    public static int musicKey = FabricLoader.getInstance().isModLoaded("journeymap") ? InputConstants.KEY_COMMA : InputConstants.KEY_J;
     /** Favorite emotes, in the order of the number keys. */
     public static final List<String> EMOTES = new ArrayList<>(List.of(
             "wave", "pixel_bounce", "backflip", "disco_miner", "clap", "jelly_legs", "bow", "slime_hop", "victory"));
@@ -69,6 +71,7 @@ public final class Settings {
         String placeKeyName;
         String emoteKeyName;
         String callKeyName;
+        String musicKeyName;
         List<String> emotes;
         Map<String, String> keys = new LinkedHashMap<>();
         int crosshairShape;
@@ -147,6 +150,7 @@ public final class Settings {
             placeKey = key(data.placeKeyName, null, 0);
             emoteKey = key(data.emoteKeyName, null, emoteKey);
             callKey = key(data.callKeyName, null, callKey);
+            musicKey = key(data.musicKeyName, null, musicKey);
             if (data.emotes != null) {
                 EMOTES.clear();
                 data.emotes.stream().filter(Objects::nonNull).distinct().forEach(EMOTES::add);
@@ -178,6 +182,7 @@ public final class Settings {
         data.placeKeyName = placeKey == 0 ? null : keyName(placeKey);
         data.emoteKeyName = keyName(emoteKey);
         data.callKeyName = keyName(callKey);
+        data.musicKeyName = keyName(musicKey);
         data.emotes = EMOTES;
         KEYS.forEach((f, key) -> data.keys.put(f.name(), keyName(key)));
         data.crosshairShape = crosshairShape;

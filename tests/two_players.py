@@ -97,6 +97,8 @@ class Game:
         folder = PATHS.game_dir(profile)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "options.txt").write_text(OPTIONS)
+        (folder / "config").mkdir(exist_ok=True)
+        (folder / "config/pi-client.json").write_text('{"features": {"MUSIC": true}}')
         profile.env_vars = f"DISPLAY={self.display} SDL_VIDEODRIVER=x11 SDL_VIDEO_FORCE_EGL=1 LP_NUM_THREADS=2 PIMC_TEST_LOCAL=1"
         cfg = LauncherConfig(friends=True, friends_server=URL)
         flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true"]
@@ -175,12 +177,46 @@ def share_screens(host: Game, guest: Game) -> None:
     host.key("Escape")
 
 
+def play_music() -> None:
+    """A stand-in for a phone, on a bus of its own for both games. Their owner's music must not be in this."""
+    bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address"], capture_output=True, text=True, check=True)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = bus.stdout.strip()
+    cover = ROOT / "cover.png"
+    subprocess.run(["convert", "-size", "300x300", "xc:purple", "-fill", "orange", "-draw", "circle 150,150 150,40", str(cover)], check=True)
+    with (ROOT / "music.log").open("w") as log:
+        processes.append(subprocess.Popen([sys.executable, HERE / "fake_music.py", cover.as_uri()], stdout=log))
+
+
+def control_music(host: Game) -> None:
+    def orders() -> str:
+        return (ROOT / "music.log").read_text()
+
+    host.key("j")
+    wait("Ann's game knows what plays", lambda: host.count("Music: YouTube Music plays a song"), 20)
+    time.sleep(2)
+    host.shot("f-music")
+    host.click(640, 422)
+    wait("the pause button works", lambda: "kdeconnect PlayPause" in orders(), 5)
+    host.click(630, 468)
+    volume = float(wait("the volume slider works", lambda: re.findall(r"Player Volume (\S+)", orders()), 5)[-1])
+    assert 0.45 < volume < 0.55, volume
+    host.click(640, 388)
+    place = int(wait("the seek bar works", lambda: re.findall(r"SetPosition /song/1 (\d+)", orders()), 5)[-1])
+    assert 80_000_000 < place < 100_000_000, place
+    host.key("Right")
+    wait("the right arrow skips the song", lambda: "kdeconnect Next" in orders(), 5)
+    host.shot("f-music-after")
+    host.key("j")
+    host.shot("f-music-hud")
+
+
 def play(mc: str) -> None:
     processes.append(subprocess.Popen([sys.executable, HERE / "fake_mojang.py", str(MOJANG)], stdout=subprocess.DEVNULL))
     session = f"http://127.0.0.1:{MOJANG}{fake_mojang.SESSION}hasJoined"
     server = [HERE.parent / "server/friends_server.py", "--port", SERVER, "--data", ROOT / "friends", "--session-url", session]
     processes.append(subprocess.Popen([sys.executable, *map(str, server)]))
     serve_video()
+    play_music()
     time.sleep(2)
     ann, bob, cat = Launcher("Ann"), Launcher("Bob"), Launcher("Cat")
     wait("three players online", lambda: ann.state and bob.state and cat.state, 20)
@@ -245,6 +281,7 @@ def play(mc: str) -> None:
     host.tool("keydown", "w", "sleep", "0.4", "keyup", "w")
     wait("walking stops the emote", lambda: guest.count(ann_dances + "stop"), 10)
     share_screens(host, guest)
+    control_music(host)
     host.key("Escape")
     host.click(236, 692)
 

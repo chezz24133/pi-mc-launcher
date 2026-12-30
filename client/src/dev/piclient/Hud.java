@@ -121,6 +121,12 @@ public final class Hud {
         } else if (f == Feature.FRAME_GRAPH) {
             w = GRAPH_FRAMES + 4;
             h = GRAPH_HEIGHT + 4;
+        } else if (f == Feature.MUSIC) {
+            if (!Music.onHud(example)) {
+                return null;
+            }
+            w = Music.HUD_W;
+            h = Music.HUD_H;
         } else if (f == Feature.EFFECTS) {
             List<Line> lines = shown(f, mc, example);
             if (lines.isEmpty()) {
@@ -168,6 +174,9 @@ public final class Hud {
         if (f == Feature.FRAME_GRAPH) {
             return new int[] {freeW - 2, Math.min(54, freeH), w, h}; // below the game's own effect icons
         }
+        if (f == Feature.MUSIC) {
+            return new int[] {2, Math.max(0, screenH / 2 - h), w, h}; // between the text parts and the chat
+        }
         if (f == Feature.ARMOR) {
             boolean besideMouse = Feature.MOUSE.on() && !Settings.POSITIONS.containsKey(Feature.MOUSE);
             return new int[] {freeW - (besideMouse ? 64 : 2), Math.max(0, freeH - 40), w, h};
@@ -207,6 +216,10 @@ public final class Hud {
         }
         if (f == Feature.COMPASS) {
             compass(g, mc, b);
+            return;
+        }
+        if (f == Feature.MUSIC) {
+            Music.drawHud(g, font, x, y, shadow);
             return;
         }
         if (f == Feature.FRAME_GRAPH) {

@@ -15,33 +15,43 @@ XML = """<node><interface name="org.freedesktop.Notifications">
 NAME, PATH = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
 
 
+def peers(serve) -> tuple:
+    """Two ends of a new connection, for the launcher and for the stand-in, and what has to be kept."""
+    ends: list[Gio.DBusConnection] = []
+    opened: list[Gio.DBusConnection] = []
+
+    def _on_connection(_server: Gio.DBusServer, end: Gio.DBusConnection) -> bool:
+        ends.append(end)
+        serve(end)
+        return True
+
+    folder = tempfile.mkdtemp(prefix="pimc-bus-")
+    server = Gio.DBusServer.new_sync(f"unix:dir={folder}", Gio.DBusServerFlags.NONE, Gio.dbus_generate_guid(), None, None)
+    server.connect("new-connection", _on_connection)
+    server.start()
+    Gio.DBusConnection.new_for_address(
+        server.get_client_address(),
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT,
+        None,
+        None,
+        lambda _o, result: opened.append(Gio.DBusConnection.new_for_address_finish(result)),
+    )
+    while not (opened and ends):
+        GLib.MainContext.default().iteration(True)
+    return opened[0], ends[0], server
+
+
 class Desktop:
     def __init__(self) -> None:
         self.shown: dict[int, dict] = {}
         self.log: list[str] = []
         self.sent = 0
         self._last = 0
-        self._ends: list[Gio.DBusConnection] = []
-        folder = tempfile.mkdtemp(prefix="pimc-bus-")
-        self._server = Gio.DBusServer.new_sync(f"unix:dir={folder}", Gio.DBusServerFlags.NONE, Gio.dbus_generate_guid(), None, None)
-        self._server.connect("new-connection", self._on_connection)
-        self._server.start()
-        opened: list[Gio.DBusConnection] = []
-        Gio.DBusConnection.new_for_address(
-            self._server.get_client_address(),
-            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT,
-            None,
-            None,
-            lambda _o, result: opened.append(Gio.DBusConnection.new_for_address_finish(result)),
-        )
-        while not (opened and self._ends):
-            GLib.MainContext.default().iteration(True)
-        self.bus = opened[0]
+        self.bus, end, self._server = peers(self._serve)
+        self._ends = [end]
 
-    def _on_connection(self, _server: Gio.DBusServer, connection: Gio.DBusConnection) -> bool:
-        self._ends.append(connection)
-        connection.register_object(PATH, Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], self._on_call, None, None)
-        return True
+    def _serve(self, end: Gio.DBusConnection) -> None:
+        end.register_object(PATH, Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], self._on_call, None, None)
 
     def _on_call(self, _bus, _sender, _path, _interface, method, args, call) -> None:
         if method == "GetCapabilities":

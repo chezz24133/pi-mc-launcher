@@ -33,6 +33,9 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 - Voice and video calls with friends, in the game and in the launcher: show your webcam, your game, a video, or what a camera in your world films, on screens you put anywhere.
 - Play YouTube, videos, live streams and web radio on a screen in your world, with sound. Others with Pi Client watch along on the same screen, at the same moment.
 
+**Music**
+- Control what plays on your phone (through KDE Connect) or on your computer, in the launcher and in the game. See [Music](#music).
+
 **Everything else**
 - Console with search, and explanations for common crashes.
 - Built-in updates: the launcher checks GitHub Releases at startup and can install a new version for you. Turn it off in Settings.
@@ -79,6 +82,16 @@ What we measured on a Raspberry Pi 5 at 1280x720 with a render distance of 6 (yo
 The graphics chip was the limit in all of these places, so fewer pixels helped most. Somewhere with many mobs or chests the other switches may still be worth it, which is why the tuner tests them where you stand.
 
 Pi Client leaves chunk building, culling, lighting, memory and network to Sodium, Lithium, EntityCulling, FerriteCore, ScalableLux and Krypton. They do that well, and doing it twice would only cause trouble.
+
+## Music
+
+On Linux you can control music, videos and podcasts without leaving the launcher or the game: cover, title, seek bar, previous, pause, next, volume and mute. It works with your phone if it is connected with [KDE Connect](https://kdeconnect.kde.org) (allow its media controls, and notification access on the phone), and with programs on your computer such as Spotify, VLC or a browser. For a phone you also see its battery. Shuffle and repeat appear for players that offer them, which phones don't.
+
+- **In the launcher:** press the music note at the top of the window. It is colored while something plays.
+- **In the game:** press J (comma if JourneyMap is installed), with [Pi Client](#pi-client). Space pauses, the left and right arrows skip, up, down and the mouse wheel change the volume, and M mutes. You can choose another key in the **Client** tab of the Pi Client menu.
+- **While you play:** turn on **Music** in the **HUD** tab to see the song on your screen. **Move HUD…** puts it anywhere.
+
+If more than one player is open, the one that started last is shown; you can pick another. Cover pictures come from the player itself, or from the web address it gives.
 
 ## Sign in with Microsoft
 

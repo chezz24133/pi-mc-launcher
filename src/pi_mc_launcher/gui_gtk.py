@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -88,6 +89,7 @@ from .extras import (
 )
 from .friends import launch_flags
 from .friends_page import FriendsPage
+from .music_button import MusicButton
 from .notifications import KINDS, Notifier
 from .running import Doorbell, start_at_login, starts_at_login
 from .loaders import extract_loader_version, install_loader_version, is_loader_installed, list_loader_versions
@@ -288,6 +290,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.top_acc_dd = Gtk.DropDown(model=self.top_acc_model, tooltip_text="Active Player")
         self.top_acc_dd.connect("notify::selected", self._on_top_account_changed)
         header.pack_end(self.top_acc_dd)
+        if sys.platform != "win32":  # Windows has no D-Bus, which this needs
+            self.music = MusicButton()
+            header.pack_end(self.music)
 
         # Pages
         page_play = self._build_play_page()

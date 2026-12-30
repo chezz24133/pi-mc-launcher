@@ -19,7 +19,7 @@ public final class MenuScreen extends BaseScreen {
     private static Feature.Tab tab = Feature.Tab.HUD;
     private int scroll; // rows
 
-    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, EMOTE_KEY, CALL_KEY, FEATURE_KEY }
+    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, EMOTE_KEY, CALL_KEY, MUSIC_KEY, FEATURE_KEY }
 
     private Wait waitingFor = Wait.NOTHING;
     private Feature keyFor;
@@ -126,11 +126,12 @@ public final class MenuScreen extends BaseScreen {
                         () -> Settings.bloomStart = (Settings.bloomStart + 1) % Bloom.STARTS.length));
             }
             case CLIENT -> {
-                int quarter = (w - 3 * GAP) / 4;
-                list.add(keyButton(x, y, quarter, "Menu", Wait.MENU_KEY, Settings.menuKey, "The key for this menu."));
-                list.add(keyButton(x + quarter + GAP, y, quarter, "Zoom", Wait.ZOOM_KEY, Settings.zoomKey, "The key to zoom."));
-                list.add(keyButton(x + 2 * (quarter + GAP), y, quarter, "Emotes", Wait.EMOTE_KEY, Settings.emoteKey, "The key to pick an emote."));
-                list.add(keyButton(x + 3 * (quarter + GAP), y, quarter, "Call", Wait.CALL_KEY, Settings.callKey, "The key for calls, cameras and screens."));
+                int second = x + third + GAP;
+                list.add(keyButton(x, y - ROW - 2, third, "Menu", Wait.MENU_KEY, Settings.menuKey, "The key for this menu."));
+                list.add(keyButton(second, y - ROW - 2, third, "Zoom", Wait.ZOOM_KEY, Settings.zoomKey, "The key to zoom."));
+                list.add(keyButton(second + third + GAP, y - ROW - 2, third, "Emotes", Wait.EMOTE_KEY, Settings.emoteKey, "The key to pick an emote."));
+                list.add(keyButton(x, y, half, "Call", Wait.CALL_KEY, Settings.callKey, "The key for calls, cameras and screens."));
+                list.add(keyButton(x + half + GAP, y, half, "Music", Wait.MUSIC_KEY, Settings.musicKey, "The key for the music on your phone or computer."));
             }
             case PLACES -> {
                 list.add(new Button(x, y, half, ROW, "Save this place", false, "Only you can see it. It stays on this computer", () -> {
@@ -278,7 +279,7 @@ public final class MenuScreen extends BaseScreen {
     }
 
     private int visibleRows() {
-        int buttons = tab == Feature.Tab.LOOK ? 2 : 1; // rows of them at the bottom
+        int buttons = tab == Feature.Tab.LOOK || tab == Feature.Tab.CLIENT ? 2 : 1; // rows of them at the bottom
         return Math.max(1, (panelH() - 48 - 16 - buttons * (ROW + 2)) / (ROW + 2));
     }
 
@@ -412,6 +413,7 @@ public final class MenuScreen extends BaseScreen {
             case ZOOM_KEY -> Settings.zoomKey = key;
             case EMOTE_KEY -> Settings.emoteKey = key;
             case CALL_KEY -> Settings.callKey = key;
+            case MUSIC_KEY -> Settings.musicKey = key;
             case PLACE_KEY -> Settings.placeKey = none ? 0 : key;
             default -> {
                 if (none) {

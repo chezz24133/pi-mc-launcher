@@ -46,6 +46,7 @@ public final class Film {
         if (!filming) {
             Call.frame();
             Video.frame();
+            Music.frame();
             usual++;
         }
         boolean live = Call.active() && Call.show == Call.Show.WORLD && mc.player != null && Props.camera(mc) != null;

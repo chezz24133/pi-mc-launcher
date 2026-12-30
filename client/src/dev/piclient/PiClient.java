@@ -43,6 +43,7 @@ public final class PiClient {
         Voice.wanted = mc.options.soundDevice().get();
         Shared.tick(mc);
         Video.tick(mc);
+        Music.tick(mc);
         Hud.tick(mc);
         warnAboutTool(mc);
         Monitor.tick(mc);
@@ -110,24 +111,25 @@ public final class PiClient {
     }
 
     /**
-     * Opens the menu, the call or the emotes. Returns true if the key press was used up: the game would hand it on to the new
+     * Opens the menu, the call, the music or the emotes. Returns true if the key press was used up: the game would hand it on to the new
      * screen, which closes with the same key. This listens for the press itself: at a low frame rate a quick tap is over
      * before the next frame could look at the keyboard.
      */
     public static boolean menuKeyPressed(Minecraft mc, int key, boolean repeat) {
         boolean menu = key == Settings.menuKey;
         boolean call = key == Settings.callKey;
-        if (!menu && !call && key != Settings.emoteKey || mc.player == null) {
+        boolean music = key == Settings.musicKey;
+        if (!menu && !call && !music && key != Settings.emoteKey || mc.player == null) {
             return false;
         }
         if (repeat) {
             Screen open = Compat.screen(mc);
-            return menu ? open instanceof MenuScreen : call ? open instanceof CallScreen : open instanceof EmoteScreen;
+            return menu ? open instanceof MenuScreen : call ? open instanceof CallScreen : music ? open instanceof MusicScreen : open instanceof EmoteScreen;
         }
         if (Compat.screen(mc) != null) {
             return false;
         }
-        Compat.setScreen(mc, menu ? new MenuScreen() : call ? new CallScreen() : new EmoteScreen());
+        Compat.setScreen(mc, menu ? new MenuScreen() : call ? new CallScreen() : music ? new MusicScreen() : new EmoteScreen());
         return true;
     }
 

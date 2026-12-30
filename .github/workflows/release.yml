@@ -268,7 +268,7 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 pulseaudio pulseaudio-utils sox \
-            python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+            dbus-daemon python3-gi gir1.2-gdkpixbuf-2.0 gir1.2-gstreamer-1.0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=speakers
           pactl load-module module-null-sink sink_name=voice

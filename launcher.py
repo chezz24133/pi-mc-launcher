@@ -25,12 +25,19 @@ def main() -> int:
     parser.add_argument("--version", action="version", version=f"PiMC Launcher {__version__}")
     parser.add_argument("--self-test", action="store_true", help="check that the window opens, then exit")
     parser.add_argument("--play", action="store_true", help=argparse.SUPPRESS)  # for the screens in Pi Client
+    parser.add_argument("--music", action="store_true", help=argparse.SUPPRESS)  # for the music display in Pi Client
     args = parser.parse_args()
     setup()
     if args.play:
         from pi_mc_launcher.media import play_for_game
 
         return play_for_game()
+    if args.music:
+        if sys.platform == "win32":
+            return 0
+        from pi_mc_launcher.music import for_game
+
+        return for_game()
     if args.self_test:
         from pi_mc_launcher.selftest import run
 

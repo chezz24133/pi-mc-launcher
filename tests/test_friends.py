@@ -258,6 +258,16 @@ class FriendsServerTest(unittest.TestCase):
         dan.do("join", code=party["code"])
         self.assertIn("not open", dan.wait("error")["text"])
 
+    def test_the_leader_blocks_someone_in_the_party(self) -> None:
+        ann, bob = self.join("Ann"), self.join("Bob")
+        ann.do("party", public=True, most=4)
+        code = bob.state(lambda s: s["parties"])["parties"][0]["code"]
+        bob.do("join", code=code)
+        ann.state(lambda s: len(s["party"]) == 2)
+        ann.do("block", id=bob.id)
+        bob.state(lambda s: not s["party"] and not s["parties"])
+        self.assertEqual([p["id"] for p in ann.state(lambda s: len(s["party"]) == 1)["party"]], [ann.id])
+
     def test_the_party_goes_where_its_leader_goes(self) -> None:
         ann, bob, cat = self.join("Ann", "game"), self.join("Bob", "game"), self.join("Cat", "game")
         ann.do("party", public=True, most=8)

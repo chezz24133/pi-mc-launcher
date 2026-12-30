@@ -622,6 +622,9 @@ class FriendsServer:
         party = self.parties.get(me.player)
         if party and party.invited.pop(other, None):
             self._end_if_alone(party)
+        elif party and other in party.members and party.members[0] == me.player:
+            party.removed.add(other)
+            self._leave(other)
         elif party and other in party.members:
             self._leave(me.player)
         call = self.calls.get(me.player)

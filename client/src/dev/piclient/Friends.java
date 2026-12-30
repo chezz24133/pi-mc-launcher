@@ -399,6 +399,7 @@ public final class Friends {
             notice("This world could not be opened");
             return;
         }
+        LOG.info("Friends: this world is open on port {}", server.getPort());
         open = false;
         hosting = true;
         told = "";

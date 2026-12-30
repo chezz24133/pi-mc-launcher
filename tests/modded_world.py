@@ -61,7 +61,7 @@ def play(mc: str) -> None:
     joined = r"Server thread/INFO\]: .*Bob joined the game"
 
     # As any other server, which only says what is missing after sending him away
-    port = re.findall(r"serving on (\d+)", host.text(), re.I)[-1]
+    port = re.findall(r"this world is open on port (\d+)", host.text())[-1]
     address = f"127.0.0.1:{port}"
     guest = Game("Bob", 92, mc, prepared, server=address)
     wait("Bob's game says what the server needs", lambda: guest.count(r"This server needs .*" + MOD), 240)

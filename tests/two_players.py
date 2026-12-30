@@ -212,7 +212,7 @@ def control_music(host: Game) -> None:
         return (ROOT / "music.log").read_text()
 
     host.key("j")
-    wait("Ann's game knows what plays", lambda: host.count("Music: YouTube Music plays a song"), 20)
+    wait("Ann's game knows what plays", lambda: host.count("Music: YouTube Music.* plays a song"), 20)
     time.sleep(2)
     host.shot("f-music")
     host.click(640, 422)

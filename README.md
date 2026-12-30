@@ -83,6 +83,29 @@ The graphics chip was the limit in all of these places, so fewer pixels helped m
 
 Pi Client leaves chunk building, culling, lighting, memory and network to Sodium, Lithium, EntityCulling, FerriteCore, ScalableLux and Krypton. They do that well, and doing it twice would only cause trouble.
 
+## Joining worlds and servers with mods
+
+**Worlds of friends:** if a hosted world has mods that you lack, or has them in another version, Pi Client and the launcher tell you which ones before you join. **Get mods** in the game, or **Get Mods and Join** in the launcher, downloads them and starts Minecraft with them for that visit. Your mods folder stays as it is. Mods that only matter to the host, such as performance mods, are left out.
+
+**Other servers:** when a Fabric server sends you away because of missing mods, the launcher finds them, adds them to your profile and joins again. The server only says what is missing, not which version, so you get the newest one for your Minecraft version. This needs Fabric or Quilt and a launcher that stays open while you play. Forge and NeoForge servers are not supported.
+
+Mods are programs, so the launcher never loads a file that a host or server sends. The host's game shares the names, versions and fingerprints of its mods with players who may join. The files come from [Modrinth](https://modrinth.com) and are checked. Mods that are not there are listed, and you have to get them yourself. Modrinth also has mods made by strangers: only join people you trust.
+
+## System priority
+
+**System Priority** in a profile sets how much of the computer Minecraft gets when other programs want it too. You can change it while you play, and the launcher shows what is in effect. It needs no administrator password.
+
+| | Linux: processor share compared to another app | Linux: threads that draw and run your world | Windows |
+| --- | --- | --- | --- |
+| Low | 0.2× | normal | Below normal |
+| Normal | the same | normal | Normal |
+| High | 4× | nice -5 | Above normal |
+| Highest | 20× | nice -11 | High |
+
+On Linux the disk also serves the game earlier or later. This uses systemd and RealtimeKit; what your system lacks is skipped. It helps when something else is busy, such as a browser or a download. A game that has the computer to itself does not get faster.
+
+**GameMode** asks [GameMode](https://github.com/FeralInteractive/gamemode) to run the processor at full speed while you play. The switch only shows if it is installed, and on some systems you have to be in the `gamemode` group.
+
 ## Music
 
 On Linux you can control music, videos and podcasts without leaving the launcher or the game: cover, title, seek bar, previous, pause, next, volume and mute. It works with your phone if it is connected with [KDE Connect](https://kdeconnect.kde.org) (allow its media controls, and notification access on the phone), and with programs on your computer such as Spotify, VLC or a browser. For a phone you also see its battery. Shuffle and repeat appear for players that offer them, which phones don't.

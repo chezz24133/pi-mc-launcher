@@ -240,6 +240,33 @@ class FriendsServerTest(unittest.TestCase):
         ann.ws.close()
         cat.state(lambda s: not s["worlds"])
 
+    def test_the_mods_of_a_world(self) -> None:
+        ann, bob, eve = self.join("Ann", "game"), self.join("Bob"), self.join("Eve")
+        self.befriend(ann, bob)
+        ann.do("host", title="W", version="26.4.1")
+        bob.state(lambda s: s["worlds"])
+        bob.do("wants", id=uuid("Ann"))
+        self.assertIsNone(bob.wait("mods")["mods"])  # her game didn't tell yet
+        mod = {"id": "blocks", "name": "Blocks\u202e", "version": "1", "sha1": "a" * 40, "adds": True, "needs": ["lib", "../x"], "url": "https://example.org"}
+        ann.do("mods", mods=[mod, {"id": "../bad"}, 5], first=True, last=False)
+        ann.do("mods", mods=[{"id": "lib", "sha1": "nonsense"}], first=False, last=True)
+        ann.do("wants", id=uuid("Ann"))
+        ann.wait("error")  # the server has read it all
+        bob.do("wants", id=uuid("Ann"))
+        self.assertEqual(
+            bob.wait("mods", lambda m: m["mods"])["mods"],
+            [
+                {"id": "blocks", "name": "Blocks", "version": "1", "sha1": "a" * 40, "adds": True, "needs": ["lib"]},
+                {"id": "lib", "name": "lib", "version": "", "sha1": "", "adds": False, "needs": []},
+            ],
+        )
+        eve.do("wants", id=uuid("Ann"))  # a stranger, and the world is not public
+        eve.wait("error")
+        bob.do("mods", mods=[mod], first=True, last=True)  # not a host
+        for _ in range(12):
+            bob.do("wants", id=uuid("Ann"))
+        bob.wait("error", lambda m: "Slow" in m["text"])
+
     def test_tunnel(self) -> None:
         ann, bob = self.join("Ann", "game"), self.join("Bob", "game")
         self.befriend(ann, bob)

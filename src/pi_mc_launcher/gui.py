@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 from .config import LauncherPaths
 from .running import ask
 
 
-def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False, quit_running: bool = False, join: str = "") -> int:
+def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False, quit_running: bool = False, order: Optional[Dict[str, str]] = None) -> int:
     """Launch native GTK4/Libadwaita GUI if PyGObject/Adw is installed, else Tkinter fallback."""
-    what = "quit" if quit_running else "launch" if launch_profile else "join" if join else "" if background else "show"
+    what = "quit" if quit_running else "launch" if launch_profile else "" if background else "show"
     token = os.environ.get("XDG_ACTIVATION_TOKEN") or os.environ.get("DESKTOP_STARTUP_ID") or ""
-    if ask(LauncherPaths(data_dir).root, {"do": what, "profile": launch_profile, "player": join, "token": token}) or quit_running:
+    if ask(LauncherPaths(data_dir).root, {"do": what, "profile": launch_profile, "token": token, **(order or {})}) or quit_running:
         return 0
     try:
         import gi
@@ -30,4 +30,4 @@ def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "", backgr
 
     from .gui_gtk import launch_gui as _launch_gtk
 
-    return _launch_gtk(data_dir=data_dir, launch_profile=launch_profile, background=background, join=join)
+    return _launch_gtk(data_dir=data_dir, launch_profile=launch_profile, background=background, order=order)

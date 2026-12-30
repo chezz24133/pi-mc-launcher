@@ -87,7 +87,9 @@ Pi Client leaves chunk building, culling, lighting, memory and network to Sodium
 
 **Worlds of friends:** if a hosted world has mods that you lack, or has them in another version, Pi Client and the launcher tell you which ones before you join. **Get mods** in the game, or **Get Mods and Join** in the launcher, downloads them and starts Minecraft with them for that visit. Your mods folder stays as it is. Mods that only matter to the host, such as performance mods, are left out.
 
-**Other servers:** when a Fabric server sends you away because of missing mods, the launcher finds them, adds them to your profile and joins again. The server only says what is missing, not which version, so you get the newest one for your Minecraft version. This needs Fabric or Quilt and a launcher that stays open while you play. Forge and NeoForge servers are not supported.
+**Other servers:** when a Fabric server sends you away because of missing mods, Pi Client shows them with a **Get mods** button. One click gets them, restarts Minecraft with them and takes you back to the server. Without Pi Client, the launcher asks you if it is open. **Direct Jump** remembers what a server needed. The server only says what is missing, not which version, so you get the newest one for your Minecraft version, and some servers need an older one. Forge and NeoForge servers are not supported.
+
+Minecraft can only load mods while it starts, which is why it has to restart.
 
 Mods are programs, so the launcher never loads a file that a host or server sends. The host's game shares the names, versions and fingerprints of its mods with players who may join. The files come from [Modrinth](https://modrinth.com) and are checked. Mods that are not there are listed, and you have to get them yourself. Modrinth also has mods made by strangers: only join people you trust.
 
@@ -101,8 +103,11 @@ Mods are programs, so the launcher never loads a file that a host or server send
 | Normal | the same | normal | Normal |
 | High | 4× | nice -5 | Above normal |
 | Highest | 20× | nice -11 | High |
+| Hyper Drive | 20× | nice -20, the rest of the game -5 | not available |
 
 On Linux the disk also serves the game earlier or later. This uses systemd and RealtimeKit; what your system lacks is skipped. It helps when something else is busy, such as a browser or a download. A game that has the computer to itself does not get faster.
+
+**Hyper Drive** (Linux) is Highest plus what only root can do: the processor and, where possible, the graphics chip stay at full speed, the game's threads go before everything else in it, and if memory runs out, other programs are closed first. Your desktop asks for your password each time a game starts with it. Without the password you get Highest. A small helper ([hyper.py](src/pi_mc_launcher/hyper.py)) runs as root while you play and puts everything back when the game ends, when you pick another level, or when the launcher closes. It does not overclock, and the Pi still protects itself from heat, but it gets warmer: use a cooler. The game itself never runs as root.
 
 **GameMode** asks [GameMode](https://github.com/FeralInteractive/gamemode) to run the processor at full speed while you play. The switch only shows if it is installed, and on some systems you have to be in the `gamemode` group.
 

@@ -3,23 +3,38 @@ package dev.piclient;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import org.slf4j.LoggerFactory;
 
-/** Between you and a world with mods that you don't have. The launcher can get them, and brings you back here. */
+/** Between you and a world or server with mods that you don't have. The launcher can get them, and brings you back here. */
 final class MissingModsScreen extends BaseScreen {
     private static final int W = 300;
     private static final int LINES = 8;
     private static final int H = 74 + LINES * 11;
 
-    private final Friends.World world;
+    private final String title;
     private final List<String> names;
+    private final String tryAbout;
+    private final Runnable tryAnyway;
+    private final Screen back;
+    private final List<String> order;
     private long leaving;
 
-    MissingModsScreen(Friends.World world, List<String> names) {
+    /** `order`: what the launcher does with it. `tryAnyway` and `back` can be null. */
+    MissingModsScreen(String title, List<String> names, String tryAbout, Runnable tryAnyway, Screen back, List<String> order) {
         super("Missing mods");
-        this.world = world;
+        this.title = title;
         this.names = names;
+        this.tryAbout = tryAbout;
+        this.tryAnyway = tryAnyway;
+        this.back = back;
+        this.order = order;
+    }
+
+    @Override
+    public void onClose() {
+        Compat.setScreen(minecraft, back);
     }
 
     private static List<String> command() {
@@ -39,7 +54,9 @@ final class MissingModsScreen extends BaseScreen {
         if (!command().isEmpty()) {
             list.add(new Button(x, y, w, 16, leaving != 0 ? "Restarting…" : "Get mods", true, "The launcher restarts the game with them", this::get));
         }
-        list.add(new Button(x + w + 4, y, w, 16, "Try anyway", false, "It will probably not let you in", () -> Friends.connect(minecraft, world)));
+        if (tryAnyway != null) {
+            list.add(new Button(x + w + 4, y, w, 16, "Try anyway", false, tryAbout, tryAnyway));
+        }
         list.add(new Button(x + 2 * (w + 4), y, w, 16, "Back", false, "", this::onClose));
         return list;
     }
@@ -49,8 +66,7 @@ final class MissingModsScreen extends BaseScreen {
             return;
         }
         List<String> parts = command();
-        parts.add("--join");
-        parts.add(world.host);
+        parts.addAll(order);
         try {
             new ProcessBuilder(parts).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             leaving = System.nanoTime();
@@ -75,7 +91,7 @@ final class MissingModsScreen extends BaseScreen {
         int y = (height - H) / 2;
         g.fill(x, y, x + W, y + H, theme.panel());
         g.outline(x, y, W, H, theme.border());
-        g.text(font, font.plainSubstrByWidth(world.name + "'s world needs mods you don't have", W - 16), x + 8, y + 8, theme.accent(), false);
+        g.text(font, font.plainSubstrByWidth(title, W - 16), x + 8, y + 8, theme.accent(), false);
         for (int i = 0; i < Math.min(LINES, names.size()); i++) {
             String line = i == LINES - 1 && names.size() > LINES ? "and " + (names.size() - i) + " more" : names.get(i);
             g.text(font, font.plainSubstrByWidth(line, W - 24), x + 14, y + 24 + i * 11, theme.text(), false);

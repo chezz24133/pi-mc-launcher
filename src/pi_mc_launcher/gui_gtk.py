@@ -220,6 +220,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.played: Optional[Profile] = None  # the profile of the running game
         self.visiting: Dict[str, str] = {}  # mods it only has this time, and their versions
         self.booster: Optional[priority.Booster] = None
+        self.listener: Optional[world_mods.Listener] = None
         self._session_start_ts: float = 0.0
         self._last_run_logs: List[str] = []
         self._servers_generation = 0
@@ -485,7 +486,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         tune_row.add_suffix(tune_btn)
         grp_perf.add(tune_row)
 
-        self.ed_priority_row = Adw.ComboRow(title="System Priority", model=Gtk.StringList.new(list(priority.NAMES)))
+        self.ed_priority_row = Adw.ComboRow(title="System Priority", model=Gtk.StringList.new(list(priority.names())))
         self.ed_priority_row.connect("notify::selected", lambda *_a: self._on_priority_changed())
         grp_perf.add(self.ed_priority_row)
         self.ed_gamemode_row = Adw.SwitchRow(
@@ -1204,10 +1205,16 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         what = order.get("do")
         if what == "quit":
             self.quit_launcher()
-        elif what in ("show", "launch", "join"):
+        elif what in ("show", "launch", "join", "server"):
             self.come_back(str(order.get("token") or ""))
             if what == "join":
                 self.friends_page.join_soon(str(order.get("player")))
+            elif what == "server":
+                ids = [i for i in str(order.get("mods")).split(",") if world_mods.MOD_ID.fullmatch(i)]
+                address = str(order.get("address"))
+                if self.listener and self.listener.address == address:  # the game's text only has the first few
+                    ids += [i for i in self.listener.ids if i not in ids]
+                self._run_bg(self._server_needs_mods, self.played or self.cfg.active_profile(), address, ids, True)
             if what == "launch":
                 if self.is_busy or self.game_process is not None:
                     self._toast("Something is already running. Try again when it is done.")
@@ -1331,7 +1338,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.ed_res_row.set_selected(self.resolutions.index(res_str))
         self.ed_fullscreen_row.set_active(p.fullscreen)
         self.ed_wrapper_row.set_text(p.wrapper_command)
-        self.ed_priority_row.set_selected(priority.LEVELS.index(p.priority))
+        self.ed_priority_row.set_selected(min(priority.LEVELS.index(p.priority), len(priority.names()) - 1))
         self.ed_gamemode_row.set_active(p.gamemode)
         self._show_priority()
         self.ed_client_row.set_active(p.pi_client)
@@ -2209,52 +2216,81 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         dlg.connect("response", lambda _d, answer: then() if answer == "yes" else None)
         dlg.present(self)
 
-    def _server_needs_mods(self, profile: Profile, address: str, ids: List[str]) -> None:
-        """A server sent the player away because of these mods. On a background thread."""
+    def _server_needs_mods(self, profile: Profile, address: str, ids: List[str], sure: bool = False) -> None:
+        """A server sent the player away because of these mods. On a background thread. `sure`: the player wants them."""
         try:
-            have = world_mods.installed(self.paths.game_dir(profile) / "mods")
-            found, unknown = world_mods.find_for_server(ids, profile.mc_version, have)
+            plan = world_mods.plan_for_server(ids, profile.mc_version, world_mods.installed(self.paths.game_dir(profile) / "mods"))
         except (OSError, ValueError, KeyError) as exc:
-            self._log(f"Could not look for the mods of {address}: {exc}")
+            text = f"Could not look for the mods of {address}: {exc}"
+            GLib.idle_add(lambda: (self._toast(text), False)[1])
             return
-        self._log(f"{address} needs mods: {', '.join([m.title for m in found] + unknown)}")
+        names = ", ".join([m.title for m in plan.get] + plan.unknown)
+        self._log(f"{address} needs mods: {names}")
 
-        def _install() -> None:
-            for mod in found:
-                world_mods.download(self.paths, mod)  # makes sure that it is the right one
-                slug = mod.page.rsplit("/", 1)[-1]
-                install_modrinth_mod(slug, self.paths.game_dir(profile) / "mods", profile.mc_version, profile.loader, log=self._log)
+        def _get() -> None:
+            def _download() -> None:
+                try:
+                    flags = world_mods.prepare(self.paths, profile, plan, self._set_progress)
+                    world_mods.remember(self.paths, address, profile.mc_version, ids)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    text = f"Could not get the mods: {exc}"
+                    GLib.idle_add(lambda: (self._toast(text), False)[1])
+                    return
+                GLib.idle_add(lambda: (self.when_game_is_over(lambda: _again(flags)), False)[1])
 
-        def _again() -> None:
+            self._run_bg(_download)
+
+        def _again(flags: List[str]) -> None:
             self._switch_profile(profile.id)
-            self._start_task("Getting mods…", _install, lambda _r: self._on_play_clicked(quick_play_server=address), download=True)
+            self._on_play_clicked(quick_play_server=address, flags=flags)
 
         def _show() -> bool:
-            self.tell("downloads", "server-mods", f"{address} needs mods", ", ".join([m.title for m in found] + unknown), toast=False)
+            if sure and plan.get and not plan.unknown:
+                _get()
+                return False
+            self.tell("downloads", "server-mods", f"{address} needs mods", names, toast=False)
             self.ask_about_mods(
                 f"{address} Needs Mods",
-                f"The server only says what is missing, not which version, so these are the newest ones for Minecraft {profile.mc_version}. "
-                f"They and what they need are added to {profile.name}.",
-                found,
-                unknown,
-                "Add Mods and Join Again" if found else "Join Again",
-                lambda: self.when_game_is_over(_again),
+                "The server only says what is missing, not which version, so these are the newest ones for Minecraft "
+                f"{profile.mc_version}. They are loaded for this visit only, your mods folder stays as it is.",
+                plan.get,
+                plan.unknown,
+                "Get Mods and Join Again" if plan.get else "Join Again",
+                _get,
             )
             return False
 
         GLib.idle_add(_show)
 
+    def _known_mods(self, profile: Profile, address: str) -> List[str]:
+        """The mods that this server wanted before."""
+        ids = world_mods.remembered(self.paths, address, profile.mc_version) if profile.loader in ("fabric", "quilt") else []
+        if not ids:
+            return []
+        try:
+            have = world_mods.installed(self.paths.game_dir(profile) / "mods")
+            plan = world_mods.plan_for_server([i for i in ids if i not in have], profile.mc_version, have)
+            self._log(f"{address} needed mods before: {', '.join(m.title for m in plan.get)}")
+            return world_mods.prepare(self.paths, profile, plan, self._set_progress)
+        except (OSError, RuntimeError, ValueError, KeyError) as exc:
+            self._log(f"Warning: could not get the mods of {address}: {exc}")
+            return []
+
     def _on_priority_changed(self) -> None:
         if self._updating_ui:
             return
+        self._show_priority()
         if self.booster is not None and self.played is self.cfg.active_profile():
             self.booster.set(priority.LEVELS[self.ed_priority_row.get_selected()])
-            GLib.timeout_add(800, lambda: (self._show_priority(), False)[1])
+            for later in (800, 3000, 9000):  # a password takes a moment
+                GLib.timeout_add(later, lambda: (self._show_priority(), False)[1])
 
     def _show_priority(self) -> None:
         mine = self.booster is not None and self.played is self.cfg.active_profile()
         about = self.booster.about() if mine and self.booster else ""
         text = "How much of the computer Minecraft gets when other apps want it too"
+        if priority.LEVELS[self.ed_priority_row.get_selected()] == "hyper":
+            text = "Everything for the game: the processor stays at full speed. Asks for your password at each start, and gets warmer"
         self.ed_priority_row.set_subtitle(_esc(f"Now: {about}" if about else text))
 
     def _boost(self, profile: Profile, pid: int) -> None:
@@ -3086,6 +3122,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 if time.monotonic() - began > LONG_DOWNLOAD:
                     text = f"{prof.name} is downloaded"
                     GLib.idle_add(lambda: (self.tell("downloads", "download", text, "Minecraft starts now", toast=False), False)[1])
+                if quick_play_server and not flags:
+                    jvm_flags.extend(self._known_mods(prof, quick_play_server))
                 prof.last_played = int(time.time())
                 save_config(self.paths, self.cfg)
                 if self.cfg.auto_close:
@@ -3134,7 +3172,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 GLib.idle_add(_started)
 
                 self._run_bg(self._boost, prof, proc.pid)
-                listener = world_mods.Listener()
+                listener = self.listener = world_mods.Listener()
+                asks_itself = prof.pi_client and not pi_client.unavailable_reason(prof.loader, prof.mc_version)
 
                 def _sent_away(count: int) -> bool:
                     if len(listener.ids) == count:  # the last of many lines
@@ -3144,7 +3183,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 if proc.stdout is not None:
                     for line in proc.stdout:
                         clean = line.rstrip("\n")
-                        if prof.loader in ("fabric", "quilt") and listener.feed(clean) and not listener.is_friend:
+                        if prof.loader in ("fabric", "quilt") and listener.feed(clean) and not listener.is_friend and not asks_itself:
                             GLib.timeout_add(1500, _sent_away, len(listener.ids))
                         self._last_run_logs.append(clean)
                         if len(self._last_run_logs) > 1500:
@@ -4400,11 +4439,11 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 class PiMcLauncherApplication(Adw.Application):
     """Libadwaita application wrapper."""
 
-    def __init__(self, data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False, join: str = "") -> None:
+    def __init__(self, data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False, order: Optional[Dict[str, str]] = None) -> None:
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         self._data_dir = data_dir
         self._launch_profile = launch_profile
-        self._join = join
+        self._order = order
         self._background = background
         self._doorbell: Optional[Doorbell] = None
         self._win: Optional[PiMcLauncherWindow] = None
@@ -4414,8 +4453,8 @@ class PiMcLauncherApplication(Adw.Application):
             self._win = PiMcLauncherWindow(self, data_dir=self._data_dir, hidden=self._background)
             if self._launch_profile:
                 GLib.idle_add(self._win.launch_profile_by_id, self._launch_profile)
-            if self._join:
-                self._win.friends_page.join_soon(self._join)
+            if self._order:
+                GLib.idle_add(self._win.on_order, self._order)
             if self._background:
                 return
         self._win.present()
@@ -4441,8 +4480,8 @@ class PiMcLauncherApplication(Adw.Application):
         Adw.Application.do_shutdown(self)
 
 
-def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False, join: str = "") -> int:
+def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False, order: Optional[Dict[str, str]] = None) -> int:
     """Start the native GTK4 + Libadwaita GUI."""
-    app = PiMcLauncherApplication(data_dir=data_dir, launch_profile=launch_profile, background=background, join=join)
+    app = PiMcLauncherApplication(data_dir=data_dir, launch_profile=launch_profile, background=background, order=order)
     app.listen()
     return app.run(None)

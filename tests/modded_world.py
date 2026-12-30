@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 import queue
+import re
+import subprocess
 import time
 
 import two_players as two
@@ -37,39 +39,70 @@ def play(mc: str) -> None:
     before = sorted(p.name for p in mods_folder("bob").glob("*.jar"))
 
     host = Game("Ann", 91, mc, prepared)
-    booster = priority.Booster(host.process.pid, "high")
+    priority.ROOT = ("sudo", "-n")  # there it needs no password
+    booster = priority.Booster(host.process.pid, "hyper")
     two.open_world(host, lambda: bob.state["friends"][0]["status"] == "game")
     wait("Ann's game told what it needs", lambda: host.count(r"Friends need \d+ of your mods: .*" + MOD), 20)
     nice = {}
     for task in os.listdir(f"/proc/{host.process.pid}/task"):
         nice[open(f"/proc/{host.process.pid}/task/{task}/comm").read().strip()] = os.getpriority(os.PRIO_PROCESS, int(task))
-    print("priority:", booster.about() or "nothing works on this computer", {n: nice.get(n) for n in priority.THREADS})
+    oom = open(f"/proc/{host.process.pid}/oom_score_adj").read().strip()
+    print("priority:", booster.about() or "nothing works on this computer", {n: nice.get(n) for n in priority.THREADS}, "memory", oom)
+    assert nice["Render thread"] == nice["Server thread"] == -20 and oom == "-300", "Hyper Drive did nothing"
+    print("governors:", subprocess.run("cat /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | sort | uniq -c", shell=True, capture_output=True, text=True).stdout)
+    booster.set("normal")
+    render = next(int(t) for t in os.listdir(f"/proc/{host.process.pid}/task") if "Render" in open(f"/proc/{host.process.pid}/task/{t}/comm").read())
+    wait("everything is back to normal", lambda: os.getpriority(os.PRIO_PROCESS, render) == 0, 15)
+    assert open(f"/proc/{host.process.pid}/oom_score_adj").read().strip() != "-300"
 
     orders: "queue.Queue[dict]" = queue.Queue()
     bell = Doorbell(two.ROOT, orders.put)  # the launcher that Bob's game calls
-    guest = Game("Bob", 92, mc, prepared, join=player_id("Ann"))
-    lacks = r"Friends: that world needs .*Waystones"
-    wait("Bob's game says what is missing", lambda: guest.count(lacks) == 1, 240)
+    bob_profile = Profile(id="bob", name="Bob", mc_version=mc)
+    joined = r"Server thread/INFO\]: .*Bob joined the game"
+
+    # As any other server, which only says what is missing after sending him away
+    port = re.findall(r"serving on (\d+)", host.text(), re.I)[-1]
+    address = f"127.0.0.1:{port}"
+    guest = Game("Bob", 92, mc, prepared, server=address)
+    wait("Bob's game says what the server needs", lambda: guest.count(r"This server needs .*" + MOD), 240)
     time.sleep(2)
-    guest.shot("5-missing")
-    guest.click(640, 490)  # Try anyway
-    time.sleep(12)
-    guest.shot("6-sent-away")
-    assert not host.count(r"Server thread/INFO\]: .*Bob joined the game"), "he should not get in without the mods"
+    guest.shot("5-server")
     listener = world_mods.Listener()
     for line in guest.text().splitlines():
         listener.feed(line)
     print("the launcher reads from Bob's game:", listener.address, listener.ids)
-    assert MOD in listener.ids and listener.is_friend, "the launcher didn't notice why"
-    found, unknown = world_mods.find_for_server(listener.ids, mc, world_mods.installed(mods_folder("bob")))
-    print("found for a server with these:", [f"{m.title} {m.version}" for m in found], unknown)
-    assert any(m.id == MOD for m in found)
+    assert listener.address == address and MOD in listener.ids, "the launcher didn't notice why"
+    guest.click(448, 490)  # Get mods
+    order = orders.get(timeout=20)
+    print("the game tells the launcher:", order)
+    assert order["do"] == "server" and order["address"] == address and MOD in order["mods"].split(",")
+    wait("Bob's game ends by itself", lambda: guest.process.poll() is not None, 30)
+    plan = world_mods.plan_for_server(listener.ids, mc, world_mods.installed(mods_folder("bob")))
+    print("found for it:", [(m.title, m.version, m.library) for m in plan.get], "not found:", plan.unknown)
+    guest = Game("Bob", 92, mc, prepared, more=world_mods.prepare(two.PATHS, bob_profile, plan), server=address)
+    wait("Bob is on the server", lambda: host.count(joined) == 1, 240)
+    time.sleep(8)
+    guest.shot("5-on-the-server")
+    assert not host.count("Bob left the game"), "Bob was thrown out"
+    guest.process.terminate()
+    guest.process.wait(30)
 
+    # As a friend, whose game tells its mods before
+    guest = Game("Bob", 92, mc, prepared, join=player_id("Ann"))
+    lacks = r"Friends: that world needs .*Waystones"
+    wait("Bob's game says what is missing", lambda: guest.count(lacks) == 1, 240)
+    time.sleep(2)
+    guest.shot("6-missing")
+    guest.click(640, 490)  # Try anyway
+    time.sleep(12)
+    guest.shot("6-sent-away")
+    assert host.count(joined) == 1, "he should not get in without the mods"
     bob.client.do("go", id=player_id("Ann"))
     wait("it says so again", lambda: guest.count(lacks) == 2, 30)
     time.sleep(2)
     guest.click(448, 490)  # Get mods
-    assert orders.get(timeout=20) == {"do": "join", "profile": "", "player": player_id("Ann"), "token": ""}
+    order = orders.get(timeout=20)
+    assert (order["do"], order["player"]) == ("join", player_id("Ann")), order
     wait("Bob's game ends by itself", lambda: guest.process.poll() is not None, 30)
     bell.close()
 
@@ -87,13 +120,12 @@ def play(mc: str) -> None:
     print("to get:", [(m.title, m.version, m.exact) for m in plan.get], "instead of his:", plan.swap, "not found:", plan.unknown)
     assert plan.get and not plan.unknown and all(m.exact for m in plan.get)
     assert not older or MOD in plan.swap
-    bob_profile = Profile(id="bob", name="Bob", mc_version=mc)
     guest = Game("Bob", 92, mc, prepared, join=player_id("Ann"), more=world_mods.prepare(two.PATHS, bob_profile, plan))
-    wait("Bob is in the modded world", lambda: host.count(r"Server thread/INFO\]: .*Bob joined the game"), 240)
+    wait("Bob is in the modded world", lambda: host.count(joined) == 2, 240)
     time.sleep(20)
     guest.shot("7-inside")
     host.shot("7-host")
-    assert not host.count("Bob left the game"), "Bob was thrown out"
+    assert host.count(r"Server thread/INFO\]: .*Bob left the game") == 1, "Bob was thrown out"
     assert not guest.count(r"Friends: that world needs"), "still something missing"
     assert sorted(p.name for p in mods_folder("bob").glob("*.jar")) == before, "his mods folder changed"
     booster.stop()

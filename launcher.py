@@ -27,6 +27,8 @@ def main() -> int:
     parser.add_argument("--play", action="store_true", help=argparse.SUPPRESS)  # for the screens in Pi Client
     parser.add_argument("--music", action="store_true", help=argparse.SUPPRESS)  # for the music display in Pi Client
     parser.add_argument("--join", metavar="PLAYER", default="", help=argparse.SUPPRESS)  # from Pi Client, to come back with mods
+    parser.add_argument("--join-server", metavar="ADDRESS", default="", help=argparse.SUPPRESS)  # the same for a server
+    parser.add_argument("--mods", default="", help=argparse.SUPPRESS)  # which ones it needs
     parser.add_argument("--priority", default="", help=argparse.SUPPRESS)  # for a game that outlives the launcher
     args = parser.parse_args()
     setup()
@@ -49,7 +51,10 @@ def main() -> int:
         from pi_mc_launcher.selftest import run
 
         return run()
-    return launch_gui(launch_profile=args.launch, background=args.background, quit_running=args.quit, join=args.join)
+    order = {"do": "join", "player": args.join} if args.join else {}
+    if args.join_server:
+        order = {"do": "server", "address": args.join_server, "mods": args.mods}
+    return launch_gui(launch_profile=args.launch, background=args.background, quit_running=args.quit, order=order)
 
 
 def show_error(text: str) -> None:

@@ -242,7 +242,8 @@ public final class Friends {
                             connect(mc, world);
                         } else {
                             LOG.info("Friends: that world needs {}", String.join(", ", missing));
-                            Compat.setScreen(mc, new MissingModsScreen(world, missing));
+                            Compat.setScreen(mc, new MissingModsScreen(world.name + "'s world needs mods you don't have", missing,
+                                    "It will probably not let you in", () -> connect(mc, world), null, List.of("--join", world.host)));
                         }
                     }
                 }
@@ -384,6 +385,7 @@ public final class Friends {
     static void connect(Minecraft mc, World world) {
         try {
             String address = "127.0.0.1:" + Tunnel.openDoor(world.host);
+            ServerMods.friend(address);
             ServerData data = new ServerData(world.name + "'s world", address, ServerData.Type.OTHER);
             ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(address), data, false, null);
         } catch (IOException e) {

@@ -90,7 +90,7 @@ class Launcher:
 
 
 class Game:
-    def __init__(self, name: str, screen: int, mc: str, prepared: Any, join: str = "", more: List[str] = []) -> None:
+    def __init__(self, name: str, screen: int, mc: str, prepared: Any, join: str = "", more: List[str] = [], server: str = "") -> None:
         self.display = f":{screen}"
         processes.append(subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1280x720x24"], stderr=subprocess.DEVNULL))
         profile = Profile(id=name.lower(), name=name, mc_version=mc, loader="fabric", ram_mb=1600, width=1280, height=720, pi_client=True)
@@ -104,7 +104,7 @@ class Game:
         flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true", *more]
         self.log = folder / "output.log"
         time.sleep(1)
-        game = start_game(PATHS, profile, OfflineAccount(name, offline_uuid(name)), prepared, extra_jvm=flags)
+        game = start_game(PATHS, profile, OfflineAccount(name, offline_uuid(name)), prepared, server, extra_jvm=flags)
         processes.append(game)
         subprocess.Popen(["tee", str(self.log)], stdin=game.stdout, stdout=subprocess.DEVNULL)
         self.name, self.process = name, game

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pi_mc_launcher import pi_client, priority, world_mods  # noqa: E402
+from pi_mc_launcher import hyper, pi_client, priority, world_mods  # noqa: E402
 from pi_mc_launcher.config import LauncherPaths, Profile  # noqa: E402
 
 
@@ -136,8 +137,22 @@ class ModsTest(unittest.TestCase):
         log.feed("Connecting to 127.0.0.1, 40000")
         self.assertEqual((log.address, log.ids, log.is_friend), ("127.0.0.1:40000", [], True))
         self.web.add("blocks", "5")
-        found, unknown = world_mods.find_for_server(["blocks", "nothing"], "26.4.1", {})
-        self.assertEqual(([m.id for m in found], unknown), (["blocks"], ["nothing"]))
+
+    def test_mods_for_a_server(self) -> None:
+        for name in ("blocks", "library", "mine"):
+            self.web.add(name, "5")
+        blocks = next(v for i, v, _b, _d in self.web.files.values() if i == "blocks")
+        blocks["dependencies"] = [{"project_id": "P" + i, "dependency_type": "required"} for i in ("library", "mine", "blocks")]
+        plan = world_mods.plan_for_server(["blocks", "nothing"], "26.4.1", {"mine": "1"})
+        self.assertEqual(([(m.id, m.library) for m in plan.get], plan.unknown), ([("blocks", False), ("library", True)], ["nothing"]))
+        (self.mods / "other-name.jar").write_bytes(jar("library", "1"))  # known only once the file is here
+        self.assertNotIn("library", world_mods.prepare(self.paths, self.profile, plan)[0])
+        self.assertEqual(world_mods.plan_for_server(["blocks"], "26.4.1", {"blocks": "5"}).unknown, ["blocks"])  # it must be another version
+        self.assertEqual(world_mods.plan_for_server(["blocks"], "26.4.1", {"blocks": "4"}).swap, {"blocks"})
+        world_mods.remember(self.paths, "a.example", "26.4.1", ["blocks"])
+        world_mods.remember(self.paths, "a.example", "26.4.1", ["more"])
+        self.assertEqual(world_mods.remembered(self.paths, "a.example", "26.4.1"), ["blocks", "more"])
+        self.assertEqual(world_mods.remembered(self.paths, "a.example", "26.3"), [])
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux only")
@@ -173,6 +188,37 @@ class PriorityTest(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual((self.calls[3][0], self.calls[3][1][2]), ("SetUnitProperties", [("CPUWeight", 100)]))
         self.assertEqual(self.calls[4][1][2], 0)
+
+    def test_hyper_drive_without_a_password(self) -> None:
+        with mock.patch.object(priority, "ROOT", ("/bin/false",)):
+            booster = self.booster(self.call, level="hyper")
+            until = time.monotonic() + 5
+            while "waits" in booster.about() and time.monotonic() < until:
+                time.sleep(0.05)
+            self.assertIn("did not get your password", booster.about())
+            self.assertIn("Drawing goes first (-11)", booster.about())  # the rest still works
+
+    def test_hyper_drive_puts_everything_back(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cpu = Path(folder) / "devices/system/cpu/cpufreq/policy0"
+            cpu.mkdir(parents=True)
+            (cpu / "scaling_available_governors").write_text("ondemand performance\n")
+            (cpu / "scaling_governor").write_text("ondemand\n")
+            nices: dict[int, int] = {}
+            with mock.patch.object(os, "setpriority", lambda _w, who, nice: nices.__setitem__(who, nice)):
+                drive = hyper.Hyper(self.game.pid, os.getuid(), system=folder, latency=folder + "/latency")
+                self.assertEqual((drive.on()["fast"], nices), (True, {self.game.pid: -20}))
+                self.assertEqual((cpu / "scaling_governor").read_text(), "performance")
+                with mock.patch.object(os, "getpriority", lambda _w, who: nices[who]):
+                    drive.off()
+            self.assertEqual(((cpu / "scaling_governor").read_text(), nices), ("ondemand", {self.game.pid: 0}))
+            self.game.send_signal(signal.SIGKILL)
+            time.sleep(0.2)
+            self.assertFalse(drive.alive())
+        for pid, user in ((1, os.getuid()), (os.getpid(), os.getuid() + 1), (2**22 + 1, os.getuid())):
+            if (pid, user) != (1, 0):
+                with self.assertRaises(SystemExit):
+                    hyper.Hyper(pid, user)
 
     def test_normal_changes_nothing(self) -> None:
         self.assertEqual((self.booster(self.call).about(), self.calls), ("", []))

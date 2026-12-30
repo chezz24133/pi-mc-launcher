@@ -18,13 +18,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from .config import LauncherPaths, Profile
+from .config import LauncherPaths, Profile, write_text_atomic
 from .diagnostics import parse_mod_metadata
 from .mods import MODRINTH_API, _pick_best_version, _post_json, list_installed_mods, safe_filename
 from .mojang import download_file, fetch_json
 
 FILES = "https://cdn.modrinth.com/"
 FOLDER = "world-mods"
+SERVERS = "servers.json"  # what they needed before
 KEEP = 60 * 24 * 3600  # seconds after the last visit
 MOD_ID = re.compile(r"[a-z][a-z0-9_-]{1,63}")
 
@@ -43,6 +44,7 @@ class Found:
     size: int
     page: str
     exact: bool = True  # the very file that the host has
+    library: bool = False  # only here because another one needs it, and the id is a guess
 
 
 @dataclass
@@ -95,8 +97,8 @@ def _found(mod_id: str, version: Dict[str, Any], project: Dict[str, Any], sha1: 
     )
 
 
-def find_by_id(mod_id: str, mc_version: str, version: str = "") -> Optional[Found]:
-    """Modrinth names most projects like the mod's own id. `get` checks that the file really is this mod."""
+def _find(mod_id: str, mc_version: str, version: str = "") -> Optional[Tuple[Found, Dict[str, Any]]]:
+    """Modrinth names most projects like the mod's own id. `download` checks that the file really is this mod."""
     for slug in dict.fromkeys((mod_id, mod_id.replace("_", "-"))):
         params = urllib.parse.urlencode({"loaders": '["fabric"]', "game_versions": json.dumps([mc_version])})
         try:
@@ -110,7 +112,7 @@ def find_by_id(mod_id: str, mc_version: str, version: str = "") -> Optional[Foun
         if best:
             found = _found(mod_id, best, _projects([str(best["project_id"])]).get(str(best["project_id"]), {}))
             if found:
-                return found
+                return found, best
     return None
 
 
@@ -141,7 +143,9 @@ def plan(have: Dict[str, str], mods: List[Dict[str, Any]], mc_version: str) -> P
         mod = lacking[mod_id]
         version = known.get(mod.get("sha1"))
         found = _found(mod_id, version, projects.get(str(version["project_id"]), {}), mod["sha1"]) if version else None
-        found = found or find_by_id(mod_id, mc_version, mod.get("version", ""))
+        if found is None:
+            other = _find(mod_id, mc_version, mod.get("version", ""))
+            found = other[0] if other else None
         if found is None:
             result.unknown.append(str(mod.get("name") or mod_id))
             continue
@@ -160,7 +164,7 @@ def download(paths: LauncherPaths, mod: Found) -> Path:
         new = file.with_name(file.name + ".new")
         download_file(mod.url, new, expected_sha1=mod.sha1)
         right = hashlib.sha512(new.read_bytes()).hexdigest() == mod.sha512
-        if right and not mod.exact:
+        if right and not mod.exact and not mod.library:
             right = mod.id in _ids(new)
         if not right:
             new.unlink()
@@ -184,10 +188,13 @@ def prepare(paths: LauncherPaths, profile: Profile, what: Plan, progress: Callab
         for old in folder.glob("*.jar*"):
             if time.time() - old.stat().st_mtime > KEEP:
                 old.unlink(missing_ok=True)
-    jars = []
+    jars: List[str] = []
+    have = installed(paths.game_dir(profile) / "mods") if any(mod.library for mod in what.get) else {}
     for i, mod in enumerate(what.get):
         progress(i, len(what.get), f"Getting {mod.title}…")
-        jars.append(str(download(paths, mod)))
+        jar = download(paths, mod)
+        if not (mod.library and _ids(jar) & {*have}):  # two versions of one mod would stop the game
+            jars.append(str(jar))
     flags = [f"-Dfabric.addMods={os.pathsep.join(jars)}"] if jars else []
     if what.swap:
         flags.append(f"-Dfabric.modsFolder={_without(paths.game_dir(profile) / 'mods', folder / ('for-' + profile.id), what.swap)}")
@@ -241,16 +248,52 @@ class Listener:
         return self.address.startswith("127.0.0.1")
 
 
-def find_for_server(ids: List[str], mc_version: str, have: Dict[str, str]) -> Tuple[List[Found], List[str]]:
-    """Mods on Modrinth for the ids a server uses, and the ids that nothing was found for."""
-    found, unknown = [], []
+def plan_for_server(ids: List[str], mc_version: str, have: Dict[str, str]) -> Plan:
+    """The newest versions of the mods with these ids, and of what they need: a server doesn't say more than the ids."""
+    result, projects = Plan(), set()
+    waiting: List[Dict[str, Any]] = []
     for mod_id in ids:
-        if mod_id in have:
-            unknown.append(mod_id)  # it is there, so it must be the version
+        found = _find(mod_id, mc_version)
+        if found is None or mod_id in have and _same(have[mod_id], found[0].version.split("+")[0]):
+            result.unknown.append(mod_id)  # you have the newest one, and it is not the right one
             continue
-        mod = find_by_id(mod_id, mc_version)
-        if mod:
-            found.append(mod)
-        else:
-            unknown.append(mod_id)
-    return found, unknown
+        result.get.append(found[0])
+        projects.add(str(found[1]["project_id"]))
+        waiting.append(found[1])
+        if mod_id in have:
+            result.swap.add(mod_id)
+    mine = {i.replace("_", "-") for i in have}
+    while waiting:
+        for need in waiting.pop(0).get("dependencies") or []:
+            project = str(need.get("project_id") or "")
+            if need.get("dependency_type") != "required" or not project or project in projects:
+                continue
+            projects.add(project)
+            slug = str(_projects([project]).get(project, {}).get("slug") or "")
+            found = _find(slug, mc_version) if slug and slug not in mine else None
+            if found:
+                found[0].library = True
+                result.get.append(found[0])
+                waiting.append(found[1])
+    return result
+
+
+def remember(paths: LauncherPaths, address: str, mc_version: str, ids: List[str]) -> None:
+    file = paths.root / FOLDER / SERVERS
+    known = _read(file)
+    known[f"{address} {mc_version}"] = sorted({*ids, *remembered(paths, address, mc_version)})
+    file.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(file, json.dumps(known, indent=2))
+
+
+def remembered(paths: LauncherPaths, address: str, mc_version: str) -> List[str]:
+    ids = _read(paths.root / FOLDER / SERVERS).get(f"{address} {mc_version}")
+    return [i for i in ids if isinstance(i, str) and MOD_ID.fullmatch(i)] if isinstance(ids, list) else []
+
+
+def _read(file: Path) -> Dict[str, Any]:
+    try:
+        known = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return known if isinstance(known, dict) else {}

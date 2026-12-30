@@ -346,6 +346,7 @@ class Profile:
     pi_client: bool = False  # load the Pi Client mod
     priority: str = "normal"  # see priority.py
     gamemode: bool = False  # Feral GameMode
+    fast_gpu: bool = False  # on Windows, for computers with two graphics chips
 
     @property
     def version_id(self) -> str:
@@ -509,6 +510,7 @@ def _parse_profile(item: Any) -> Optional[Profile]:
         pi_client=bool(item.get("pi_client", False)),
         priority=str(item.get("priority")) if item.get("priority") in ("low", "normal", "high", "highest", "hyper") else "normal",
         gamemode=bool(item.get("gamemode", False)),
+        fast_gpu=bool(item.get("fast_gpu", False)),
     )
 
 

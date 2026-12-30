@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 from typing import Any, Dict, List
 
 from gi.repository import Gdk, GLib, Gtk, Pango
 
-from .music import Players, colors, cover
+from .music import colors, cover, open_players
 
 COVER = 220
 REFRESH = 10  # half seconds
@@ -32,7 +33,7 @@ def battery_icon(percent: int, charging: bool) -> str:
 class MusicButton(Gtk.MenuButton):
     def __init__(self) -> None:
         super().__init__(icon_name="audio-x-generic-symbolic", tooltip_text="Music")
-        self.players = Players(self._changed)
+        self.players = open_players(self._changed)
         self.shown_cover = ""
         self.ids: List[str] = []
         self.filling = False
@@ -124,6 +125,8 @@ class MusicButton(Gtk.MenuButton):
         heading.add_css_class("title-4")
         nothing.append(heading)
         text = "Play something on this computer, or on a phone that is connected with KDE Connect."
+        if sys.platform == "win32":
+            text = "Play something on this computer, for example in Spotify or your browser."
         nothing.append(Gtk.Label(label=text, wrap=True, max_width_chars=30, justify=Gtk.Justification.CENTER))
         self.pages = Gtk.Stack(vhomogeneous=False, hhomogeneous=False)
         self.pages.add_named(nothing, "nothing")
@@ -133,12 +136,14 @@ class MusicButton(Gtk.MenuButton):
     # Showing
 
     def _opened(self) -> None:
+        self.players.look(True)
         self.players.refresh()
         self._show()
         if not self.timer:
             self.timer = GLib.timeout_add(500, self._tick)
 
     def _closed(self) -> None:
+        self.players.look(False)
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0

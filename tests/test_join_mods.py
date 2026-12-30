@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+ROOT = Path(__file__).resolve().parents[1]
 from pi_mc_launcher import hyper, pi_client, priority, world_mods  # noqa: E402
 from pi_mc_launcher.config import LauncherPaths, Profile  # noqa: E402
 
@@ -242,6 +243,71 @@ class WindowsPriorityTest(unittest.TestCase):
         ask = ctypes.windll.kernel32.GetPriorityClass
         ask.argtypes = [ctypes.c_void_p]
         self.assertEqual((ask(int(game._handle)), booster.about()), (0x80, "Highest"))
+
+    def test_hyper_drive_and_back(self) -> None:
+        from pi_mc_launcher import windows_power as power
+
+        balanced = "381b4222-f694-41f0-9685-ff5bb260df2e"
+        self.addCleanup(power._set_plan, power.plan())
+        self.assertTrue(power._set_plan(balanced))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        env = {**os.environ, "PI_MC_DIR": folder.name}
+        with mock.patch.dict(os.environ, env):
+            game = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            self.addCleanup(lambda: (game.kill(), game.wait()))
+            booster = priority.Booster(game.pid, "hyper")
+            self.assertEqual((booster.about(), power.plan()), ("Hyper Drive on, processor at full speed", power.HIGH_PERFORMANCE))
+            booster.set("high")
+            time.sleep(1)
+            self.assertEqual((booster.about(), power.plan()), ("High", balanced))
+            booster.set("hyper")
+            time.sleep(1)
+            self.assertEqual(power.plan(), power.HIGH_PERFORMANCE)
+            game.kill()
+            booster.thread.join(10)
+            self.assertEqual(power.plan(), balanced)
+            # A launcher that is killed
+            code = f"import sys, time; sys.path.insert(0, {str(ROOT / 'src')!r}); from pi_mc_launcher import windows_power as p; print(p.full_speed(), flush=True); time.sleep(60)"
+            other = subprocess.Popen([sys.executable, "-c", code], env=env, stdout=subprocess.PIPE, text=True)
+            self.assertEqual(other.stdout.readline().strip(), "True")
+            priority.put_back()
+            self.assertEqual(power.plan(), power.HIGH_PERFORMANCE)  # it still needs it
+            other.kill()
+            other.wait()
+            other.stdout.close()
+            priority.put_back()
+            self.assertEqual(power.plan(), balanced)
+
+    def test_graphics_chip(self) -> None:
+        import winreg
+
+        from pi_mc_launcher import windows_power as power
+
+        def _value() -> str:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, power.GPU_KEY) as key:
+                try:
+                    return winreg.QueryValueEx(key, java)[0]
+                except FileNotFoundError:
+                    return ""
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        java = str((Path(folder.name) / "java.exe").resolve())
+        Path(java).touch()
+        with mock.patch.dict(os.environ, PI_MC_DIR=folder.name):
+            power.choose_gpu(java, False)
+            power.choose_gpu(java, True)
+            self.assertEqual(_value(), "GpuPreference=2;")
+            power.choose_gpu(java, False)
+            self.assertEqual(_value(), "")
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, power.GPU_KEY) as key:
+                winreg.SetValueEx(key, java, 0, winreg.REG_SZ, "Other=1;GpuPreference=1;")
+                power.choose_gpu(java, False)
+                self.assertEqual(_value(), "Other=1;GpuPreference=1;")  # the player's own choice
+                power.choose_gpu(java, True)
+                self.assertEqual(_value(), "Other=1;GpuPreference=2;")
+                winreg.DeleteValue(key, java)
 
 
 if __name__ == "__main__":

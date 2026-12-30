@@ -220,6 +220,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.played: Optional[Profile] = None  # the profile of the running game
         self.visiting: Dict[str, str] = {}  # mods it only has this time, and their versions
         self.booster: Optional[priority.Booster] = None
+        priority.put_back()  # in case it was killed while a game had Hyper Drive
         self.listener: Optional[world_mods.Listener] = None
         self._session_start_ts: float = 0.0
         self._last_run_logs: List[str] = []
@@ -294,9 +295,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.top_acc_dd = Gtk.DropDown(model=self.top_acc_model, tooltip_text="Active Player")
         self.top_acc_dd.connect("notify::selected", self._on_top_account_changed)
         header.pack_end(self.top_acc_dd)
-        if sys.platform != "win32":  # Windows has no D-Bus, which this needs
-            self.music = MusicButton()
-            header.pack_end(self.music)
+        self.music = MusicButton()
+        header.pack_end(self.music)
 
         # Pages
         page_play = self._build_play_page()
@@ -495,6 +495,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             visible=priority.has_gamemode(),
         )
         grp_perf.add(self.ed_gamemode_row)
+
+        self.ed_gpu_row = Adw.SwitchRow(
+            title="Fast Graphics Chip",
+            subtitle=_esc("For laptops with two graphics chips: Windows gives Minecraft the faster one. Uses more battery"),
+            visible=sys.platform == "win32",
+        )
+        grp_perf.add(self.ed_gpu_row)
 
         self.ed_mesa_row = Adw.SwitchRow(
             title="Mesa OpenGL 4.5 Override",
@@ -1340,6 +1347,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.ed_wrapper_row.set_text(p.wrapper_command)
         self.ed_priority_row.set_selected(min(priority.LEVELS.index(p.priority), len(priority.names()) - 1))
         self.ed_gamemode_row.set_active(p.gamemode)
+        self.ed_gpu_row.set_active(p.fast_gpu)
         self._show_priority()
         self.ed_client_row.set_active(p.pi_client)
         self._refresh_client_row()
@@ -1920,6 +1928,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         prof.wrapper_command = self.ed_wrapper_row.get_text().strip()
         prof.priority = priority.LEVELS[self.ed_priority_row.get_selected()]
         prof.gamemode = self.ed_gamemode_row.get_active()
+        prof.fast_gpu = self.ed_gpu_row.get_active()
         prof.pi_client = self.ed_client_row.get_active()
         prof.env_vars = self.ed_env_row.get_text().strip()
 
@@ -2290,7 +2299,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         about = self.booster.about() if mine and self.booster else ""
         text = "How much of the computer Minecraft gets when other apps want it too"
         if priority.LEVELS[self.ed_priority_row.get_selected()] == "hyper":
-            text = "Everything for the game: the processor stays at full speed. Asks for your password at each start, and gets warmer"
+            text = "Everything for the game: the processor stays at full speed"
+            text += ", which gets warmer and uses more power" if sys.platform == "win32" else ". Asks for your password at each start, and gets warmer"
         self.ed_priority_row.set_subtitle(_esc(f"Now: {about}" if about else text))
 
     def _boost(self, profile: Profile, pid: int) -> None:

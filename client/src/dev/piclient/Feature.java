@@ -25,7 +25,7 @@ public enum Feature {
     HELD(Tab.HUD, "Item count", "How many of the held item you carry in total", false),
     SLOTS(Tab.HUD, "Free slots", "How many empty slots your inventory has", false),
     SATURATION(Tab.HUD, "Saturation", "How long until you get hungry again", false),
-    MUSIC(Tab.HUD, "Music", "What plays on your phone (KDE Connect) or this computer. Linux only", false),
+    MUSIC(Tab.HUD, "Music", "What plays on your phone (KDE Connect) or this computer", false),
 
     BLOOM(Tab.LOOK, "Bloom", "Bright things glow. Costs some FPS", false),
     HUD_BACK(Tab.LOOK, "HUD background", "A dark box behind each part of the HUD", true),

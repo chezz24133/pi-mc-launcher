@@ -18,6 +18,10 @@ from pi_mc_launcher.gui import launch_gui  # noqa: E402
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--yt-dlp"]:  # all that follows is for yt-dlp
+        from pi_mc_launcher.ytdlp import run
+
+        return run(sys.argv[2:])
     parser = argparse.ArgumentParser(prog="launcher.py", description="PiMC Launcher")
     parser.add_argument("--launch", metavar="PROFILE", default="", help="start this profile (id or name) right away")
     parser.add_argument("--background", action="store_true", help="start without a window, for friends and notifications")
@@ -37,8 +41,6 @@ def main() -> int:
 
         return play_for_game()
     if args.music:
-        if sys.platform == "win32":
-            return 0
         from pi_mc_launcher.music import for_game
 
         return for_game()

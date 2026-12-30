@@ -124,8 +124,10 @@ public final class MusicScreen extends BaseScreen {
         if (song == null) {
             Icons.NOTE.drawIn(g, x, y + 40, inner(), 20, theme.quietText());
             String[] lines = Music.possible()
-                    ? new String[] {"Nothing is playing", "Play something on this computer, or on a", "phone that is connected with KDE Connect"}
-                    : new String[] {"Not available", "This needs Linux, and a start with", "PiMC Launcher 1.17 or newer"};
+                    ? System.getProperty("os.name", "").startsWith("Windows")
+                            ? new String[] {"Nothing is playing", "Play something on this computer, for", "example in Spotify or your browser"}
+                            : new String[] {"Nothing is playing", "Play something on this computer, or on a", "phone that is connected with KDE Connect"}
+                    : new String[] {"Not available", "This needs a start with", "PiMC Launcher 1.19 or newer"};
             for (int i = 0; i < lines.length; i++) {
                 g.text(font, lines[i], x + (inner() - font.width(lines[i])) / 2, y + 70 + i * 12 + (i > 0 ? 4 : 0), i == 0 ? theme.text() : theme.quietText(), false);
             }

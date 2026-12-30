@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import array
+import errno
 import hashlib
 import json
 import math
@@ -12,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -97,6 +99,30 @@ class YtDlp(unittest.TestCase):
             os.utime(self.mine, (1, 1))
             self.assertIn(str(self.mine), ytdlp.command(lambda text: None))  # old, but there is no internet
             load.assert_called()
+
+    def test_a_full_disk(self) -> None:
+        full = OSError(errno.ENOSPC, "No space left on device")
+        with self.files(b"good", b"good"), mock.patch.object(Path, "write_bytes", side_effect=full):
+            with mock.patch.object(ytdlp.shutil, "which", return_value=None), self.assertRaisesRegex(ytdlp.NoVideo, "no space left"):
+                ytdlp.command(lambda text: None)
+
+    def test_in_the_windows_app(self) -> None:
+        old = self.mine.with_name("yt-dlp.exe")
+        old.parent.mkdir()
+        old.write_bytes(b"x")
+        temporary = Path(self.mine.parents[1])
+        for name in ("_MEI1/yt_dlp_ejs", "_MEI2/other"):
+            (temporary / name).mkdir(parents=True)
+        with mock.patch.object(ytdlp, "IS_WINDOWS", True), mock.patch.dict(os.environ, PIMC_BUNDLE="x"), self.files(b"good", b"good"), \
+                mock.patch.object(ytdlp.tempfile, "gettempdir", return_value=str(temporary)):  # fmt: skip
+            self.assertEqual(ytdlp.command(lambda text: None), [sys.executable, "--yt-dlp"])
+        self.assertFalse(old.exists())
+        self.assertEqual([p.name for p in temporary.glob("_MEI*")], ["_MEI2"])
+        with zipfile.ZipFile(self.mine, "w") as program:
+            program.writestr("__main__.py", "import sys; print(sys.argv[1:]); sys.exit(3)")
+        env = {**os.environ, "PI_MC_DIR": str(self.mine.parents[1])}
+        run = subprocess.run([sys.executable, ROOT / "launcher.py", "--yt-dlp", "-g", "--", "a b"], env=env, capture_output=True, text=True)
+        self.assertEqual((run.stdout.strip(), run.returncode), ("['-g', '--', 'a b']", 3), run.stderr)
 
     def test_find(self) -> None:
         def answer(out: str, err: str = "") -> object:

@@ -403,10 +403,8 @@ def player_flags(command: List[str]) -> List[str]:
     """Tells Pi Client how to start the player."""
     parts = [*command, "--play"]
     flags = [f"-Dpiclient.player={len(parts)}", *(f"-Dpiclient.player.{i}={part}" for i, part in enumerate(parts))]
-    if sys.platform != "win32":
-        parts[-1] = "--music"
-        flags += [f"-Dpiclient.music={len(parts)}", *(f"-Dpiclient.music.{i}={part}" for i, part in enumerate(parts))]
-    return flags
+    parts[-1] = "--music"
+    return [*flags, f"-Dpiclient.music={len(parts)}", *(f"-Dpiclient.music.{i}={part}" for i, part in enumerate(parts))]
 
 
 def webcam_source() -> Optional[Any]:

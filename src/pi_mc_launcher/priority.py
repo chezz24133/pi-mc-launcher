@@ -2,11 +2,12 @@
 
 On Linux without root: systemd gives the game a larger share of the processor than other apps, RealtimeKit lets the
 thread that draws go before the game's own helpers, and the disk serves the game first. On Windows it is the priority class.
-Hyper Drive is Highest and more, for which hyper.py runs as root.
+Hyper Drive is Highest and more, for which hyper.py runs as root on Linux. windows_power.py has the parts for Windows.
 """
 
 from __future__ import annotations
 
+import atexit
 import ctypes
 import json
 import os
@@ -18,7 +19,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import windows_power
 from .bundle import child_env
+from .system import NO_WINDOW
 
 LEVELS = ("low", "normal", "high", "highest", "hyper")
 NAMES = ("Low", "Normal", "High", "Highest", "Hyper Drive")
@@ -63,7 +66,7 @@ def has_gamemode() -> bool:
 
 def names() -> Tuple[str, ...]:
     """The levels that this computer can offer."""
-    hyper = sys.platform == "linux" and os.access(ROOT[0], os.X_OK) and os.access(PYTHON, os.X_OK)
+    hyper = sys.platform == "win32" or os.access(ROOT[0], os.X_OK) and os.access(PYTHON, os.X_OK)
     return NAMES if hyper else NAMES[:-1]
 
 
@@ -80,10 +83,15 @@ class Booster:
         self._changed = threading.Event()
         self._lock = threading.Lock()
         self._over = False
+        self._windows_level = ""
+        self._fast = False
+        if sys.platform == "win32":
+            atexit.register(self._hyper, False)
         if gamemode:
             self._gamemode()
         self._apply()
-        threading.Thread(target=self._watch, name="priority", daemon=True).start()
+        self.thread = threading.Thread(target=self._watch, name="priority", daemon=True)
+        self.thread.start()
 
     def set(self, level: str) -> None:
         self.level = level
@@ -109,7 +117,7 @@ class Booster:
 
     def _alive(self) -> bool:
         if sys.platform == "win32":
-            return True  # its owner calls stop()
+            return windows_power.alive(self.pid)
         try:
             return "\nState:\tZ" not in Path(f"/proc/{self.pid}/status").read_text()
         except OSError:
@@ -130,15 +138,15 @@ class Booster:
                 self._nice(level)
 
     def _windows(self, level: str) -> None:
-        if self.done.get("level") == NAMES[LEVELS.index(level)]:
+        if self._windows_level == level or not windows_power.prioritize(self.pid, WINDOWS[level], level == "hyper"):
             return
-        kernel = ctypes.windll.kernel32
-        kernel.OpenProcess.restype = ctypes.c_void_p
-        handle = kernel.OpenProcess(0x0200, False, self.pid)  # PROCESS_SET_INFORMATION
-        if handle:
-            if kernel.SetPriorityClass(ctypes.c_void_p(handle), WINDOWS[level]):
-                self.done["level"] = NAMES[LEVELS.index(level)]
-            kernel.CloseHandle(ctypes.c_void_p(handle))
+        self._windows_level = level
+        self.done["level"] = NAMES[LEVELS.index(level)]
+        if level == "hyper":
+            self._fast = windows_power.full_speed()
+            self.done["level"] += " on" + (", processor at full speed" if self._fast else "")
+        elif self._fast:
+            self._hyper(False)
 
     def _share(self, level: str) -> None:
         share = [("CPUWeight", _variant("t", SHARE[level]))]
@@ -189,6 +197,11 @@ class Booster:
             self.done.pop("nice", None)
 
     def _hyper(self, on: bool) -> None:
+        if sys.platform == "win32":  # only called to end it
+            if self._fast:
+                self._fast = False
+                windows_power.put_back()
+            return
         if not on:
             helper, self._root = self._root, None
             if helper is not None:
@@ -242,9 +255,14 @@ class Booster:
 def look_after(pid: int, level: str, gamemode: bool) -> int:
     """`launcher.py --priority`: for a game that outlives the launcher."""
     booster = Booster(pid, level, gamemode)
-    while booster._alive():
-        time.sleep(5)
+    booster.thread.join()
     return 0
+
+
+def put_back() -> None:
+    """What a killed launcher could not."""
+    if sys.platform == "win32":
+        windows_power.put_back()
 
 
 def helper_command(launcher: List[str], pid: int, level: str, gamemode: bool) -> List[str]:
@@ -254,10 +272,10 @@ def helper_command(launcher: List[str], pid: int, level: str, gamemode: bool) ->
 def start_helper(launcher: List[str], pid: int, level: str, gamemode: bool, env: Dict[str, str]) -> None:
     if level == "normal" and not gamemode:
         return
-    if sys.platform == "win32":
-        Booster(pid, level).stop()  # once is enough
+    if sys.platform == "win32" and level != "hyper":
+        windows_power.prioritize(pid, WINDOWS[level], False)  # once is enough
         return
     subprocess.Popen(
         helper_command(launcher, pid, level, gamemode),
-        env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, **NO_WINDOW,
     )  # fmt: skip

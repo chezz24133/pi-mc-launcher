@@ -26,6 +26,7 @@ from .config import (
 )
 from .mojang import PreparedLaunch, rules_allow
 from .system import IS_WINDOWS, NO_WINDOW, link
+from .windows_power import choose_gpu
 
 
 BOX64_JVM_FLAGS = (
@@ -280,6 +281,11 @@ def build_launch_command(
             raise FileNotFoundError(f"Wrapper command '{prefix[0]}' was not found. Install it or clear the field.")
         argv = [*prefix, *argv]
 
+    if IS_WINDOWS:
+        try:
+            choose_gpu(java_bin, profile.fast_gpu)
+        except OSError:
+            pass  # the game runs without it
     env = child_env()
     if profile.mesa_gl_override and not IS_WINDOWS:
         env.setdefault("MESA_GL_VERSION_OVERRIDE", "4.5")

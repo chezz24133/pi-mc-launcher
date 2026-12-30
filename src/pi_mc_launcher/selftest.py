@@ -54,6 +54,20 @@ def run() -> int:
                 failures.append("yt-dlp doesn't run")
         except (ytdlp.NoVideo, OSError, subprocess.TimeoutExpired) as exc:
             failures.append(f"yt-dlp: {exc}")
+    if os.environ.get("PIMC_BUNDLE") and sys.platform == "win32":  # what the game starts to show the music
+        from .bundle import child_env, launch_command
+        from .gui_gtk import LAUNCHER_PY as launcher
+
+        helper = subprocess.Popen([*launch_command(launcher), "--music"], env=child_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        first = helper.stdout.readline().decode(errors="replace").strip()
+        helper.stdin.close()
+        try:
+            print("Music:", first[:200], "exit", helper.wait(20))
+        except subprocess.TimeoutExpired:
+            helper.kill()
+            failures.append("the music helper doesn't end")
+        if '"now"' not in first:
+            failures.append("the music helper says nothing")
     if os.environ.get("PIMC_BUNDLE"):  # elsewhere these are packages of the system, which the player may leave out
         failures += silent
     pages: list[str] = []

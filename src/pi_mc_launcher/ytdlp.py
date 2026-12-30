@@ -1,17 +1,23 @@
 """yt-dlp finds the video in a page like YouTube. The launcher fetches the official program when it is first needed.
 
 YouTube changes often, so a copy that is a few days old is replaced. A yt-dlp that the player installed is only the fallback.
+
+It is the version for any Python, run by our own. The yt-dlp.exe for Windows unpacks itself into the temporary folder each time,
+which fails when the disk is full, and leaves everything there when it is stopped.
 """
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import http.client
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -20,10 +26,10 @@ from typing import Callable, List
 from . import USER_AGENT
 from .bundle import child_env
 from .config import default_data_dir
-from .system import IS_WINDOWS, NO_WINDOW
+from .system import IS_WINDOWS, NO_WINDOW, replace_file
 
 SOURCE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
-PROGRAM = "yt-dlp.exe" if IS_WINDOWS else "yt-dlp"  # the second one runs with any Python, also ours
+PROGRAM = "yt-dlp"
 KEEP = 4 * 24 * 3600  # seconds
 MOST = 80 << 20
 # Pictures and sound in one file where possible, and what computers without a video chip can still unpack
@@ -65,13 +71,16 @@ def fetch(to: Path) -> None:
     try:
         part.write_bytes(data)
         part.chmod(0o755)
-        os.replace(part, to)
+        replace_file(part, to)
     finally:
         part.unlink(missing_ok=True)
 
 
 def _python() -> List[str]:
     """How this program was started, without its own part. In the AppImage, Python only runs through the loader next to it."""
+    if IS_WINDOWS:
+        # PiMC-Launcher.exe always runs launcher.py
+        return [sys.executable, "--yt-dlp"] if os.environ.get("PIMC_BUNDLE") else [sys.executable]
     if os.environ.get("PIMC_BUNDLE"):
         parts = Path("/proc/self/cmdline").read_bytes().decode(errors="surrogateescape").split("\0")
         for i, part in enumerate(parts):
@@ -80,8 +89,19 @@ def _python() -> List[str]:
     return [sys.executable]
 
 
+def _tool() -> Path:
+    return default_data_dir() / "tools" / PROGRAM
+
+
+def run(options: List[str]) -> int:
+    """`PiMC-Launcher.exe --yt-dlp`"""
+    sys.argv = [str(_tool()), *options]
+    runpy.run_path(sys.argv[0], run_name="__main__")  # ends with SystemExit
+    return 0
+
+
 def command(note: Callable[[str], None]) -> List[str]:
-    mine = default_data_dir() / "tools" / PROGRAM
+    mine, full = _tool(), False
     try:
         old = time.time() - mine.stat().st_mtime > KEEP
     except OSError:
@@ -91,14 +111,36 @@ def command(note: Callable[[str], None]) -> List[str]:
             note("Getting yt-dlp, which finds videos in web pages…")
         try:
             fetch(mine)
-        except (OSError, http.client.HTTPException):
-            pass  # an old one is better than none
+        except (OSError, http.client.HTTPException) as exc:  # an old one is better than none
+            full = getattr(exc, "errno", 0) in (errno.ENOSPC, getattr(errno, "EDQUOT", 0) or errno.ENOSPC)
     if mine.is_file():
-        return [str(mine)] if IS_WINDOWS else [*_python(), str(mine)]
+        _forget_exe(mine.with_name("yt-dlp.exe"))
+        python = _python()
+        return python if python[-1] == "--yt-dlp" else [*python, str(mine)]
     program = shutil.which("yt-dlp")
+    if program is None and full:
+        raise NoVideo(f"There is no space left on the disk with {mine.parent}. Free some, then try again")
     if program is None:
         raise NoVideo("That is a web page. The program that finds the video in it (yt-dlp) could not be downloaded")
     return [program]
+
+
+def _forget_exe(old: Path) -> None:
+    """Launchers before 1.19 used it on Windows, and each time it was stopped, 30 MB stayed in the temporary folder."""
+    if not IS_WINDOWS or not old.exists():
+        return
+    try:
+        old.unlink()
+    except OSError:
+        return  # it still runs
+    for folder in Path(tempfile.gettempdir()).glob("_MEI*"):
+        if (folder / "yt_dlp_ejs").is_dir() or any(folder.glob("yt_dlp*")):  # other programs have such folders too
+            trash = folder.with_name(folder.name + "-old")
+            try:
+                folder.rename(trash)  # Windows says no while something in it is in use
+            except OSError:
+                continue
+            shutil.rmtree(trash, ignore_errors=True)
 
 
 def find(address: str, note: Callable[[str], None]) -> List[str]:
@@ -112,8 +154,10 @@ def find(address: str, note: Callable[[str], None]) -> List[str]:
     try:
         done = subprocess.run([*program, *options], capture_output=True, text=True, errors="replace", timeout=90, env=env,
                               stdin=subprocess.DEVNULL, **NO_WINDOW)  # fmt: skip
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
         raise NoVideo("Looking for the video took too long. Try again") from None
+    except OSError as exc:
+        raise NoVideo(f"yt-dlp could not start: {exc}"[:200]) from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("http")]
     if not lines:
         reason = next((line for line in reversed(done.stderr.splitlines()) if line.startswith("ERROR")), "")

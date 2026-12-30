@@ -103,23 +103,29 @@ Mods are programs, so the launcher never loads a file that a host or server send
 | Normal | the same | normal | Normal |
 | High | 4× | nice -5 | Above normal |
 | Highest | 20× | nice -11 | High |
-| Hyper Drive | 20× | nice -20, the rest of the game -5 | not available |
+| Hyper Drive | 20× | nice -20, the rest of the game -5 | High, and full speed |
 
 On Linux the disk also serves the game earlier or later. This uses systemd and RealtimeKit; what your system lacks is skipped. It helps when something else is busy, such as a browser or a download. A game that has the computer to itself does not get faster.
 
 **Hyper Drive** (Linux) is Highest plus what only root can do: the processor and, where possible, the graphics chip stay at full speed, the game's threads go before everything else in it, and if memory runs out, other programs are closed first. Your desktop asks for your password each time a game starts with it. Without the password you get Highest. A small helper ([hyper.py](src/pi_mc_launcher/hyper.py)) runs as root while you play and puts everything back when the game ends, when you pick another level, or when the launcher closes. It does not overclock, and the Pi still protects itself from heat, but it gets warmer: use a cooler. The game itself never runs as root.
 
+**Hyper Drive on Windows** needs no password. While you play, it switches to the High performance power plan (or the Best performance mode on laptops without that plan) and keeps Windows from slowing the game down to save power. Your own plan comes back when the game ends or the launcher closes. If the launcher is killed, the plan comes back the next time you open it.
+
+**Fast Graphics Chip** (Windows) is for laptops with two graphics chips: Windows then gives Minecraft the faster one. It is the same setting as in Windows Settings > Display > Graphics.
+
 **GameMode** asks [GameMode](https://github.com/FeralInteractive/gamemode) to run the processor at full speed while you play. The switch only shows if it is installed, and on some systems you have to be in the `gamemode` group.
 
 ## Music
 
-On Linux you can control music, videos and podcasts without leaving the launcher or the game: cover, title, seek bar, previous, pause, next, volume and mute. It works with your phone if it is connected with [KDE Connect](https://kdeconnect.kde.org) (allow its media controls, and notification access on the phone), and with programs on your computer such as Spotify, VLC or a browser. For a phone you also see its battery. Shuffle and repeat appear for players that offer them, which phones don't.
+You can control music, videos and podcasts without leaving the launcher or the game: cover, title, seek bar, previous, pause, next, volume and mute. On Linux it works with your phone if it is connected with [KDE Connect](https://kdeconnect.kde.org) (allow its media controls, and notification access on the phone), and with programs on your computer such as Spotify, VLC or a browser. For a phone you also see its battery. Shuffle and repeat appear for players that offer them, which phones don't.
 
 - **In the launcher:** press the music note at the top of the window. It is colored while something plays.
 - **In the game:** press J (comma if JourneyMap is installed), with [Pi Client](#pi-client). Space pauses, the left and right arrows skip, up, down and the mouse wheel change the volume, and M mutes. You can choose another key in the **Client** tab of the Pi Client menu.
 - **While you play:** turn on **Music** in the **HUD** tab to see the song on your screen. **Move HUD…** puts it anywhere.
 
-If more than one player is open, the one that started last is shown; you can pick another. Cover pictures come from the player itself, or from the web address it gives.
+On Windows it shows what Windows shows above its own volume slider, such as Spotify, Media Player or a video in your browser. Windows offers no volume there, so that slider is missing.
+
+If more than one player is open, the one that started last is shown; you can pick another. Cover pictures come from the player itself, from Windows, or from the web address it gives.
 
 ## Sign in with Microsoft
 
@@ -157,7 +163,7 @@ Friends is off until you turn it on, on the launcher's **Friends** page or with 
 - **Notifications:** the launcher tells you when a friend writes, calls, comes online, or sends a friend request or party invitation, and when a download is done. They appear on your desktop, and on Linux you can answer calls and requests right there. Choose what you want in the settings (the gear) under **Notifications**.
 - **In the background:** notifications need a running launcher. With **Keep Running in the Background** in the settings, closing the window only hides it; open the launcher again to bring it back. **Start at Login** starts it hidden with your computer. To end it, press **Quit** in the settings or Ctrl+Q, or run it with `--quit`. Closing the window hangs up a call.
 - **Videos on screens:** press N in the game, paste an address and press **Play**. It works with video files, live streams (HLS), web radio and many network cameras. It gets quieter as you walk away. During a call, **Video** shows it to the others too, wherever they are. This works without Friends as well.
-  - For YouTube and other video sites, the launcher downloads [yt-dlp](https://github.com/yt-dlp/yt-dlp) from its makers when you first need it (3 MB, 18 MB on Windows), checks it, and keeps it up to date. Finding the video takes a few seconds. Private videos and those with an age limit don't work. Follow the rules of the site.
+  - For YouTube and other video sites, the launcher downloads [yt-dlp](https://github.com/yt-dlp/yt-dlp) from its makers when you first need it (3 MB), checks it, and keeps it up to date. Finding the video takes a few seconds. Private videos and those with an age limit don't work. Follow the rules of the site.
   - Your computer loads the address directly, so the site sees your internet address. The others in a call get the pictures through the friends server.
 - **Watching together:** players with Pi Client and Friends on the same Minecraft server see each other's screens and cameras. The video on a screen plays for them too, at the same moment. Videos of friends, your party and players in your call start by themselves when you are near. For a stranger's video, press N and then **Watch**: your computer loads an address that they chose, so that site sees your internet address. What someone shows from a call is only visible to those in the call. **Shared screens** in the Pi Client menu turns all of this off, for both directions.
   - The .deb needs GStreamer for videos and launcher calls. `apt` installs it along with the launcher: `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad` and `gstreamer1.0-libav`. The AppImage and the Windows app bring it along.

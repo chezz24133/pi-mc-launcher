@@ -1,6 +1,7 @@
-"""What is playing, on a phone with KDE Connect or on this computer, and the buttons for it. Linux only.
+"""What is playing, on a phone with KDE Connect or on this computer, and the buttons for it.
 
 Programs that play something offer the same controls over D-Bus (MPRIS), and KDE Connect adds the ones of the phone.
+music_windows.py does the same on Windows.
 `launcher.py --music` is started by Pi Client: it writes what is playing as lines of JSON and reads orders the same way.
 """
 
@@ -29,6 +30,7 @@ REPEATS = ["None", "Playlist", "Track"]
 VOLUME_EVERY = 100  # milliseconds; a slider would send far more
 BIGGEST_COVER = 10_000_000  # bytes
 GAME_COVER = 96  # pixels
+PICTURES: Dict[str, bytes] = {}  # those without an address of their own, by the name they got here
 
 
 class Player:
@@ -95,7 +97,7 @@ class Player:
 class Players:
     """For the thread of the main loop only. `changed` is called when something else is worth showing."""
 
-    def __init__(self, changed: Callable[[], None], bus: Optional[Gio.DBusConnection] = None) -> None:
+    def __init__(self, changed: Callable[[], None], bus: Optional[Gio.DBusConnection] = None, connect: bool = True) -> None:
         self._changed = changed
         self.all: Dict[str, Player] = {}
         self.picked = ""
@@ -103,6 +105,8 @@ class Players:
         self._volume: Optional[float] = None
         self._volume_timer = 0
         self._bus = bus
+        if not connect:
+            return
         if bus is None:
             try:
                 self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -182,6 +186,9 @@ class Players:
             self._changed()
 
         self._call(player.name, PATH, PROPERTIES, "GetAll", GLib.Variant("(s)", (PLAYER,)), _done)
+
+    def look(self, on: bool) -> None:
+        """Someone looks at it, or no longer does."""
 
     def refresh(self) -> None:
         """Players don't tell where they are in a song, so ask now and then while someone looks."""
@@ -278,6 +285,15 @@ class Players:
         self._call(player.name, PATH, PROPERTIES, "Set", GLib.Variant("(ssv)", (PLAYER, name, value)), lambda _reply: None)
 
 
+def open_players(changed: Callable[[], None]) -> Players:
+    """The right ones for this system."""
+    if sys.platform == "win32":
+        from .music_windows import WindowsPlayers
+
+        return WindowsPlayers(changed)
+    return Players(changed)
+
+
 def cover(address: str, size: int) -> Optional[Any]:
     """The picture of a song as a square GdkPixbuf.Pixbuf. Takes a while, so not for the thread of a window."""
     import gi
@@ -289,7 +305,9 @@ def cover(address: str, size: int) -> Optional[Any]:
 
     try:
         parts = urllib.parse.urlsplit(address)
-        if parts.scheme == "file":
+        if parts.scheme == "memory":
+            data = PICTURES.get(address, b"")
+        elif parts.scheme == "file":
             with Path(GLib.filename_from_uri(address)[0]).open("rb") as file:
                 data = file.read(BIGGEST_COVER + 1)
         elif parts.scheme == "https":
@@ -367,7 +385,8 @@ def for_game() -> int:
             GLib.idle_add(lambda what=what, value=value: (players.refresh() if what == "refresh" else players.order(what, value), False)[1])
         GLib.idle_add(loop.quit)
 
-    players = Players(_changed)
+    players = open_players(_changed)
+    players.look(True)
     _changed()
     threading.Thread(target=_listen, daemon=True).start()
     loop.run()

@@ -103,6 +103,8 @@ public final class Friends {
     private static Thread keeper;
     private static String goTo = System.getProperty("piclient.join", "");
     private static String told = "";
+    private static World asked; // about its mods, before joining it
+    private static long askedAt;
 
     private Friends() {}
 
@@ -229,6 +231,21 @@ public final class Friends {
                 case "ringless" -> Call.ringless(text(message, "from"));
                 case "media" -> Call.begin(text(message, "ticket"));
                 case "call" -> Call.update(message);
+                case "mods" -> {
+                    if (asked != null && asked.host.equals(text(message, "id"))) {
+                        World world = asked;
+                        asked = null;
+                        JsonElement mods = message.get("mods");
+                        List<String> missing = mods.isJsonNull() ? List.of()
+                                : GameMods.missing(List.of(GSON.fromJson(mods, GameMods.Mod[].class)));
+                        if (missing.isEmpty()) {
+                            connect(mc, world);
+                        } else {
+                            LOG.info("Friends: that world needs {}", String.join(", ", missing));
+                            Compat.setScreen(mc, new MissingModsScreen(world, missing));
+                        }
+                    }
+                }
                 case "go" -> goTo = text(message, "id");
                 case "tunnel" -> {
                     IntegratedServer server = mc.getSingleplayerServer();
@@ -273,7 +290,7 @@ public final class Friends {
         }
     }
 
-    private static void notice(String text) {
+    static void notice(String text) {
         notice = text;
         noticeUntil = System.nanoTime() + 5_000_000_000L;
         PiClient.flash(text, 4);
@@ -318,9 +335,18 @@ public final class Friends {
             String order = order("host", "title", title, "version", version(), "players", server.getPlayerCount(),
                     "most", server.getMaxPlayers(), "public", open);
             if (!order.equals(told)) {
+                boolean fresh = told.isEmpty();
                 told = order;
                 now.send(order);
+                if (fresh) {
+                    Thread.ofVirtual().start(GameMods::tell);
+                }
             }
+        }
+        if (asked != null && System.nanoTime() - askedAt > 3_000_000_000L) { // an older server doesn't answer
+            World world = asked;
+            asked = null;
+            connect(mc, world);
         }
         if (!goTo.isEmpty() && canLeave(mc) && status.equals("Online")) {
             String host = goTo;
@@ -350,6 +376,12 @@ public final class Friends {
             notice("That world needs Minecraft " + world.version);
             return;
         }
+        asked = world;
+        askedAt = System.nanoTime();
+        send("wants", "id", world.host);
+    }
+
+    static void connect(Minecraft mc, World world) {
         try {
             String address = "127.0.0.1:" + Tunnel.openDoor(world.host);
             ServerData data = new ServerData(world.name + "'s world", address, ServerData.Type.OTHER);

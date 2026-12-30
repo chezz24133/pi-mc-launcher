@@ -37,6 +37,7 @@ PLAYER_ID = re.compile(r"[0-9a-f]{32}")
 DIMENSION = re.compile(r"[\w:./ \[\]-]{1,120}")
 WEB_ADDRESS = re.compile(r"(?:https?|rtsp)://[^\s\x00-\x1f]{1,2000}", re.I)
 EMOTE = re.compile(r"[a-z_]{1,24}")
+MOD_ID = re.compile(r"[a-z][a-z0-9_-]{1,63}")
 UNSEEN = re.compile(r"[\x00-\x1f\x7f-\x9f\u00a7\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 
 LOGIN_SECONDS = 20
@@ -56,6 +57,7 @@ MOST_PUBLIC = 50  # worlds in the list
 MOST_NEAR = 200  # players on the same Minecraft server
 MOST_SCREENS = 16  # of one player in a world
 MOST_VISITORS = 30  # tunnels into one world, a few for each player
+MOST_MODS = 300  # told about one world
 TICKET_SECONDS = 25
 TUNNEL_FRAME = 1 << 17
 MOST_IN_CALL = 8
@@ -198,6 +200,7 @@ class Connection:
         self.talk = Bucket(6, 1)
         self.dances = Bucket(6, 1)
         self.moves = Bucket(10, 1)
+        self.asks = Bucket(6, 1 / 5)  # for the mods of a world, a long answer
         self.props: Optional[tuple] = None  # screens, camera and video in the world, and since when
         self.near: Set[str] = set()  # who this game says is on the same Minecraft server
         self.here: Set[str] = set()  # those of them who say the same, as last told
@@ -218,6 +221,8 @@ class World:
         self.players = self.most = 1
         self.public = False
         self.tunnels = 0
+        self.mods: List[dict] = []
+        self.mods_told = False  # all of them
 
 
 class Party:
@@ -919,6 +924,40 @@ class FriendsServer:
         world.most = max(1, min(999, int(order.get("most") or 8)))
         world.public = order.get("public") is True
         self._touch_viewers(world, was_public)
+
+    def do_mods(self, me: Connection, order: dict) -> None:
+        """The mods of your hosted world, in pieces. Names and fingerprints only: the files come from Modrinth."""
+        world = self.worlds.get(me.player)
+        if world is None or world.host is not me or not isinstance(order.get("mods"), list):
+            return
+        if order.get("first") is True:
+            world.mods, world.mods_told = [], False
+        for mod in order["mods"][: MOST_MODS - len(world.mods)]:
+            if not isinstance(mod, dict) or not MOD_ID.fullmatch(str(mod.get("id"))):
+                continue
+            needs = mod.get("needs") if isinstance(mod.get("needs"), list) else []
+            fingerprint = str(mod.get("sha1"))
+            world.mods.append(
+                {
+                    "id": mod["id"],
+                    "name": clean(mod.get("name"), 48) or mod["id"],
+                    "version": clean(mod.get("version"), 64),
+                    "sha1": fingerprint if re.fullmatch(r"[0-9a-f]{40}", fingerprint) else "",
+                    "adds": mod.get("adds") is True,
+                    "needs": [n for n in needs[:40] if isinstance(n, str) and MOD_ID.fullmatch(n)],
+                }
+            )
+        world.mods_told = order.get("last") is True
+
+    def do_wants(self, me: Connection, order: dict) -> None:
+        """Someone who may join a world asks for its mods. None: its game didn't say."""
+        host = self._who(order)
+        world = self.worlds.get(host)
+        if world is None or not self._may_visit(me.player, world):
+            raise Refused("This world is not open any more.")
+        if not me.asks.take():
+            raise Refused("Slow down a little.")
+        me.send("mods", id=host, mods=world.mods if world.mods_told else None)
 
     def do_unhost(self, me: Connection, order: dict) -> None:
         world = self.worlds.get(me.player)

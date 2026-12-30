@@ -344,6 +344,8 @@ class Profile:
     env_vars: str = ""  # shell-style KEY=VALUE pairs
     wrapper_command: str = ""  # e.g. "gamemoderun" or "mangohud"
     pi_client: bool = False  # load the Pi Client mod
+    priority: str = "normal"  # see priority.py
+    gamemode: bool = False  # Feral GameMode
 
     @property
     def version_id(self) -> str:
@@ -505,6 +507,8 @@ def _parse_profile(item: Any) -> Optional[Profile]:
         env_vars=str(item.get("env_vars") or ""),
         wrapper_command=str(item.get("wrapper_command") or ""),
         pi_client=bool(item.get("pi_client", False)),
+        priority=str(item.get("priority")) if item.get("priority") in ("low", "normal", "high", "highest") else "normal",
+        gamemode=bool(item.get("gamemode", False)),
     )
 
 

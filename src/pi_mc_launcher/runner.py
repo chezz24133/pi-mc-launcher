@@ -257,6 +257,7 @@ def build_launch_command(
 
     pi_client.add_to_command(paths, profile, jvm_args)
     jvm_args.extend(extra_jvm)
+    pi_client.join_flags(jvm_args)
     if "-cp" not in jvm_args and "-classpath" not in jvm_args:
         jvm_args.extend(["-cp", classpath_str])
 

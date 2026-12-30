@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from gi.repository import Adw, GLib, Gtk, Pango
 
-from . import friends
+from . import friends, world_mods
 from .accounts import ensure_fresh_account
 from .call_panel import CallPanel
 from .config import Profile, save_config, unique_profile_id
@@ -35,6 +36,7 @@ class FriendsPage(Gtk.Stack):
         self.chat_ids: List[str] = []
         self.filling = False
         self.toast: Optional[Adw.Toast] = None
+        self.question: Optional[Tuple[str, Callable[[List[Dict[str, Any]]], None]]] = None  # about the mods of whose world
         self.tab: Optional[Adw.ViewStackPage] = None
         self.add_named(self._build_intro(), "off")
         self.add_named(self._build_main(), "on")
@@ -185,6 +187,10 @@ class FriendsPage(Gtk.Stack):
                 self.win.notifier.withdraw(f"{kind}-{who}")  # answered, here or in the game
             for kind, person in self.news.update(message, time.monotonic()):
                 self._tell(kind, person)
+        elif kind == "mods":
+            if self.question and self.question[0] == message["id"]:
+                then, self.question = self.question[1], None
+                then(message["mods"] or [])
         elif kind == "say":
             self._said(message)
         elif kind in ("note", "error"):
@@ -326,15 +332,33 @@ class FriendsPage(Gtk.Stack):
 
     # Joining
 
-    def _join(self, world: Dict[str, Any]) -> None:
+    def join_soon(self, host: str) -> None:
+        """Pi Client asks for this before it closes the game: join again, with the mods of that world."""
+        self._to_front()
+        until = time.monotonic() + 90
+
+        def _try() -> bool:
+            world = next((w for w in self.state.get("worlds", []) if w["host"] == host), None)
+            if world is not None and self.win.game_process is None and not self.win.is_busy:
+                self._join(world, sure=True)
+                return False
+            if time.monotonic() > until:
+                self.notice("That world is not open any more, or Minecraft is still running.")
+                return False
+            return True
+
+        GLib.timeout_add(500, _try)
+
+    def _join(self, world: Dict[str, Any], sure: bool = False) -> None:
+        """`sure`: the player saw the names of the mods and wants them."""
         win = self.win
         if win.game_process is not None:
-            self.do("go", id=world["host"])
+            self._ask_mods(world["host"], lambda mods: self._check_mods(win.played or win.cfg.active_profile(), world, mods, sure))
             return
         version = world["version"]
         profile = friends.profile_for(win.cfg, version)
         if profile is not None:
-            win.join_friend(profile, world["host"])
+            self._ask_mods(world["host"], lambda mods: self._check_mods(profile, world, mods, sure))
             return
         reason = unavailable_reason("fabric", version)
         if reason:
@@ -353,10 +377,89 @@ class FriendsPage(Gtk.Stack):
                 name = f"Friends {version}"
                 new = Profile(id=unique_profile_id(win.paths, win.cfg, name), name=name, mc_version=version, loader="fabric", pi_client=True)
                 win.cfg.profiles.append(new)
-                win.join_friend(new, world["host"])
+                self._ask_mods(world["host"], lambda mods: self._check_mods(new, world, mods, sure))
 
         dlg.connect("response", _on_response)
         dlg.present(win)
+
+    def _ask_mods(self, host: str, then: Callable[[List[Dict[str, Any]]], None]) -> None:
+        """An older game or friends server doesn't tell the mods. Then `then` gets none, and joining goes on without."""
+        question = self.question = (host, then)
+
+        def _late() -> bool:
+            if self.question is question:
+                self.question = None
+                then([])
+            return False
+
+        self.do("wants", id=host)
+        GLib.timeout_add(4000, _late)
+
+    def _check_mods(self, profile: Profile, world: Dict[str, Any], mods: List[Dict[str, Any]], sure: bool) -> None:
+        win = self.win
+        running = win.game_process is not None
+
+        def _go(flags: List[str]) -> None:
+            if win.game_process is not None:
+                self.do("go", id=world["host"])
+            else:
+                win.join_friend(profile, world["host"], flags)
+
+        if not mods:
+            _go([])
+            return
+        have = world_mods.installed(win.paths.game_dir(profile) / "mods") if profile.loader == "fabric" else {}
+        if running:
+            have.update(win.visiting)
+
+        def _look() -> None:
+            try:
+                plan = world_mods.plan(have, mods, world["version"])
+            except (OSError, ValueError, KeyError) as exc:
+                text = f"Could not look for the mods of that world: {exc}"
+                GLib.idle_add(lambda: (self.notice(text), False)[1])
+                return
+            GLib.idle_add(lambda: (_ask(plan), False)[1])
+
+        def _ask(plan: world_mods.Plan) -> None:
+            if not plan.get and not plan.unknown:
+                _go([])
+            elif sure and not plan.unknown:
+                _get(plan)
+            else:
+                win.ask_about_mods(
+                    f"{world['name']}'s World Needs Mods",
+                    "They are loaded for this visit only, your mods folder stays as it is. Mods are programs: only join people you trust.",
+                    plan.get,
+                    plan.unknown,
+                    "Restart Minecraft and Join" if running else "Get Mods and Join" if plan.get else "Join Anyway",
+                    lambda: _get(plan),
+                )
+
+        def _get(plan: world_mods.Plan) -> None:
+            def _download() -> None:
+                try:
+                    flags = world_mods.prepare(win.paths, profile, plan, win._set_progress)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    text = f"Could not get the mods: {exc}"
+                    GLib.idle_add(lambda: (self.notice(text), False)[1])
+                    return
+                GLib.idle_add(lambda: (_ready(flags), False)[1])
+
+            def _ready(flags: List[str]) -> None:
+                visiting = {mod.id: mod.version for mod in plan.get}
+                # what the host says is what Fabric will say, Modrinth's name for a version is often different
+                visiting.update({m["id"]: m["version"] for m in mods if m["id"] in visiting})
+
+                def _start() -> None:
+                    win.join_friend(profile, world["host"], flags, visiting)
+
+                win.when_game_is_over(_start)
+
+            threading.Thread(target=_download, daemon=True).start()
+
+        self.notice("Checking the mods of that world…")
+        threading.Thread(target=_look, daemon=True).start()
 
     # Chat
 

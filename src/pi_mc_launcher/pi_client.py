@@ -47,6 +47,14 @@ def add_to_command(paths: LauncherPaths, profile: Profile, jvm_args: List[str]) 
     jvm_args.append(f"{_ADD_MODS}{jar}")
 
 
+def join_flags(jvm_args: List[str]) -> None:
+    """Java only keeps the last one of several flags with the same name, so make it one with all mods."""
+    flags = [arg for arg in jvm_args if arg.startswith(_ADD_MODS)]
+    if len(flags) > 1:
+        jvm_args[:] = [arg for arg in jvm_args if arg not in flags]
+        jvm_args.append(_ADD_MODS + os.pathsep.join(arg[len(_ADD_MODS) :] for arg in flags))
+
+
 def _install(paths: LauncherPaths, name: str) -> Path:
     """Copy the jar to the data folder: the AppImage's own files vanish when the launcher closes, the game stays."""
     dest = paths.root / "pi-client" / name

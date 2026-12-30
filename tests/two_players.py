@@ -90,7 +90,7 @@ class Launcher:
 
 
 class Game:
-    def __init__(self, name: str, screen: int, mc: str, prepared: Any, join: str = "") -> None:
+    def __init__(self, name: str, screen: int, mc: str, prepared: Any, join: str = "", more: List[str] = []) -> None:
         self.display = f":{screen}"
         processes.append(subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1280x720x24"], stderr=subprocess.DEVNULL))
         profile = Profile(id=name.lower(), name=name, mc_version=mc, loader="fabric", ram_mb=1600, width=1280, height=720, pi_client=True)
@@ -101,7 +101,7 @@ class Game:
         (folder / "config/pi-client.json").write_text('{"features": {"MUSIC": true}}')
         profile.env_vars = f"DISPLAY={self.display} SDL_VIDEODRIVER=x11 SDL_VIDEO_FORCE_EGL=1 LP_NUM_THREADS=2 PIMC_TEST_LOCAL=1"
         cfg = LauncherConfig(friends=True, friends_server=URL)
-        flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true"]
+        flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true", *more]
         self.log = folder / "output.log"
         time.sleep(1)
         game = start_game(PATHS, profile, OfflineAccount(name, offline_uuid(name)), prepared, extra_jvm=flags)
@@ -143,6 +143,26 @@ def choose_creative(game: Game) -> None:
     """In the Create World screen. Witches and deep water ended some tests before."""
     for _ in range(2):  # Survival, Hardcore, Creative
         game.click(640, 210, 1)
+
+
+def open_world(host: Game, online: Callable[[], bool]) -> None:
+    """From the title screen to a world that friends can join."""
+    wait("host's game started", lambda: host.count(LOADED), 150)
+    wait("Ann is shown as playing", online, 30)
+    time.sleep(6)
+    host.shot("1-title")
+    host.click(640, 296, 8)
+    choose_creative(host)
+    host.shot("2-create")
+    host.click(440, 692)
+    wait("world created", lambda: "Ann joined the game" in host.text(), 180)
+    time.sleep(12)
+    host.key("Escape")
+    host.shot("3-pause")
+    host.click(236, 692)
+    host.click(870, 212)
+    host.click(486, 264, 3)
+    host.shot("4-hosting")
 
 
 def share_screens(host: Game, guest: Game) -> None:
@@ -210,40 +230,35 @@ def control_music(host: Game) -> None:
     host.shot("f-music-hud")
 
 
-def play(mc: str) -> None:
+def serve_friends() -> None:
     processes.append(subprocess.Popen([sys.executable, HERE / "fake_mojang.py", str(MOJANG)], stdout=subprocess.DEVNULL))
     session = f"http://127.0.0.1:{MOJANG}{fake_mojang.SESSION}hasJoined"
     server = [HERE.parent / "server/friends_server.py", "--port", SERVER, "--data", ROOT / "friends", "--session-url", session]
     processes.append(subprocess.Popen([sys.executable, *map(str, server)]))
-    serve_video()
-    play_music()
-    time.sleep(2)
-    ann, bob, cat = Launcher("Ann"), Launcher("Bob"), Launcher("Cat")
-    wait("three players online", lambda: ann.state and bob.state and cat.state, 20)
+
+
+def befriend(ann: Launcher, bob: Launcher) -> None:
     ann.client.do("add", name="Bob")
     wait("friend request", lambda: bob.state["requests"], 10)
     bob.client.do("accept", id=player_id("Ann"))
     wait("friends", lambda: ann.state["friends"], 10)
 
-    version = install_loader_version(PATHS, "fabric", mc, "")
-    prepared = install_and_prepare(PATHS, version)
+
+def install(mc: str) -> Any:
+    return install_and_prepare(PATHS, install_loader_version(PATHS, "fabric", mc, ""))
+
+
+def play(mc: str) -> None:
+    serve_friends()
+    serve_video()
+    play_music()
+    time.sleep(2)
+    ann, bob, cat = Launcher("Ann"), Launcher("Bob"), Launcher("Cat")
+    wait("three players online", lambda: ann.state and bob.state and cat.state, 20)
+    befriend(ann, bob)
+    prepared = install(mc)
     host = Game("Ann", 91, mc, prepared)
-    wait("host's game started", lambda: host.count(LOADED), 120)
-    wait("Ann is shown as playing", lambda: bob.state["friends"][0]["status"] == "game", 30)
-    time.sleep(6)
-    host.shot("1-title")
-    host.click(640, 296, 8)
-    choose_creative(host)
-    host.shot("2-create")
-    host.click(440, 692)
-    wait("world created", lambda: "Ann joined the game" in host.text(), 180)
-    time.sleep(12)
-    host.key("Escape")
-    host.shot("3-pause")
-    host.click(236, 692)
-    host.click(870, 212)
-    host.click(486, 264, 3)
-    host.shot("4-hosting")
+    open_world(host, lambda: bob.state["friends"][0]["status"] == "game")
     world = wait("Bob sees the world", bob.worlds, 20)[0]
     assert world["version"] == mc and not world["public"], world
     assert not cat.worlds(), "a stranger sees a world that is not public"
@@ -313,7 +328,8 @@ def play(mc: str) -> None:
     wait("Ann's game is offline, only her launcher is left", lambda: bob.state["friends"][0]["status"] == "launcher", 5)
 
 
-if __name__ == "__main__":
+def run(play: Callable[[str], None]) -> int:
+    global SHOTS, PATHS
     SHOTS = Path(sys.argv[2]).resolve()
     SHOTS.mkdir(parents=True, exist_ok=True)
     PATHS = LauncherPaths(ROOT)
@@ -333,4 +349,8 @@ if __name__ == "__main__":
             subprocess.run(shot, check=False, stderr=subprocess.DEVNULL)
         for process in reversed(processes):
             process.terminate()
-    raise SystemExit(code)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(run(play))

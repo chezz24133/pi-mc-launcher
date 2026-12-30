@@ -26,6 +26,8 @@ def main() -> int:
     parser.add_argument("--self-test", action="store_true", help="check that the window opens, then exit")
     parser.add_argument("--play", action="store_true", help=argparse.SUPPRESS)  # for the screens in Pi Client
     parser.add_argument("--music", action="store_true", help=argparse.SUPPRESS)  # for the music display in Pi Client
+    parser.add_argument("--join", metavar="PLAYER", default="", help=argparse.SUPPRESS)  # from Pi Client, to come back with mods
+    parser.add_argument("--priority", default="", help=argparse.SUPPRESS)  # for a game that outlives the launcher
     args = parser.parse_args()
     setup()
     if args.play:
@@ -38,11 +40,16 @@ def main() -> int:
         from pi_mc_launcher.music import for_game
 
         return for_game()
+    if args.priority:
+        from pi_mc_launcher.priority import look_after
+
+        pid, level, gamemode = args.priority.split(":")
+        return look_after(int(pid), level, gamemode == "1")
     if args.self_test:
         from pi_mc_launcher.selftest import run
 
         return run()
-    return launch_gui(launch_profile=args.launch, background=args.background, quit_running=args.quit)
+    return launch_gui(launch_profile=args.launch, background=args.background, quit_running=args.quit, join=args.join)
 
 
 def show_error(text: str) -> None:

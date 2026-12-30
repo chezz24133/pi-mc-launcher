@@ -12,7 +12,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import gi
 
@@ -31,7 +31,7 @@ from .accounts import (
     set_active_cape,
     upload_minecraft_skin,
 )
-from . import __version__, pi_client
+from . import __version__, pi_client, priority, world_mods
 from .browser_login import APP_ID_HELP, CLIENT_ID_RE, Cancelled, sign_in
 from .bundle import child_env, launch_command
 from .config import (
@@ -217,6 +217,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.installed_packs_cache: List[PackFile] = []
         self.mod_updates: dict[Path, ModUpdateInfo] = {}
         self.game_process: Optional[subprocess.Popen[str]] = None
+        self.played: Optional[Profile] = None  # the profile of the running game
+        self.visiting: Dict[str, str] = {}  # mods it only has this time, and their versions
+        self.booster: Optional[priority.Booster] = None
         self._session_start_ts: float = 0.0
         self._last_run_logs: List[str] = []
         self._servers_generation = 0
@@ -481,6 +484,16 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         tune_btn.connect("clicked", lambda _b: self._auto_tune_jvm_action())
         tune_row.add_suffix(tune_btn)
         grp_perf.add(tune_row)
+
+        self.ed_priority_row = Adw.ComboRow(title="System Priority", model=Gtk.StringList.new(list(priority.NAMES)))
+        self.ed_priority_row.connect("notify::selected", lambda *_a: self._on_priority_changed())
+        grp_perf.add(self.ed_priority_row)
+        self.ed_gamemode_row = Adw.SwitchRow(
+            title="GameMode",
+            subtitle=_esc("Ask GameMode to run the processor at full speed while you play. Uses more power"),
+            visible=priority.has_gamemode(),
+        )
+        grp_perf.add(self.ed_gamemode_row)
 
         self.ed_mesa_row = Adw.SwitchRow(
             title="Mesa OpenGL 4.5 Override",
@@ -1191,8 +1204,10 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         what = order.get("do")
         if what == "quit":
             self.quit_launcher()
-        elif what in ("show", "launch"):
+        elif what in ("show", "launch", "join"):
             self.come_back(str(order.get("token") or ""))
+            if what == "join":
+                self.friends_page.join_soon(str(order.get("player")))
             if what == "launch":
                 if self.is_busy or self.game_process is not None:
                     self._toast("Something is already running. Try again when it is done.")
@@ -1316,6 +1331,9 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.ed_res_row.set_selected(self.resolutions.index(res_str))
         self.ed_fullscreen_row.set_active(p.fullscreen)
         self.ed_wrapper_row.set_text(p.wrapper_command)
+        self.ed_priority_row.set_selected(priority.LEVELS.index(p.priority))
+        self.ed_gamemode_row.set_active(p.gamemode)
+        self._show_priority()
         self.ed_client_row.set_active(p.pi_client)
         self._refresh_client_row()
         self.ed_env_row.set_text(p.env_vars)
@@ -1893,6 +1911,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             prof.width, prof.height = int(w), int(h)
         prof.fullscreen = self.ed_fullscreen_row.get_active()
         prof.wrapper_command = self.ed_wrapper_row.get_text().strip()
+        prof.priority = priority.LEVELS[self.ed_priority_row.get_selected()]
+        prof.gamemode = self.ed_gamemode_row.get_active()
         prof.pi_client = self.ed_client_row.get_active()
         prof.env_vars = self.ed_env_row.get_text().strip()
 
@@ -2149,6 +2169,110 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self._toast("No crash reports found for this profile.")
             return
         self._xdg_open(reports[0])
+
+    def when_game_is_over(self, then: Callable[[], None]) -> None:
+        """Ends a running game first."""
+        if self.game_process is None:
+            then()
+            return
+        self._kill_game()
+
+        def _look() -> bool:
+            if self.game_process is not None or self.is_busy:
+                return True
+            then()
+            return False
+
+        GLib.timeout_add(300, _look)
+
+    def ask_about_mods(
+        self, heading: str, body: str, found: List[world_mods.Found], unknown: List[str], yes: str, then: Callable[[], None]
+    ) -> None:
+        dlg = Adw.AlertDialog(heading=heading, body=body)
+        rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        rows.add_css_class("boxed-list")
+        for mod in found:
+            row = Adw.ActionRow(title=mod.title, subtitle=f"{mod.version} • {format_size(mod.size)}", use_markup=False)
+            page = Gtk.LinkButton(uri=mod.page, label="Modrinth", valign=Gtk.Align.CENTER)
+            row.add_suffix(page)
+            rows.append(row)
+        for name in unknown:
+            row = Adw.ActionRow(title=name, subtitle="Not found on Modrinth. Ask for it and add it on the Mods page", use_markup=False)
+            row.add_prefix(Gtk.Image(icon_name="dialog-warning-symbolic"))
+            rows.append(row)
+        dlg.set_extra_child(
+            Gtk.ScrolledWindow(child=rows, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=320)
+        )
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("yes", yes)
+        dlg.set_response_appearance("yes", Adw.ResponseAppearance.SUGGESTED)
+        dlg.connect("response", lambda _d, answer: then() if answer == "yes" else None)
+        dlg.present(self)
+
+    def _server_needs_mods(self, profile: Profile, address: str, ids: List[str]) -> None:
+        """A server sent the player away because of these mods. On a background thread."""
+        try:
+            have = world_mods.installed(self.paths.game_dir(profile) / "mods")
+            found, unknown = world_mods.find_for_server(ids, profile.mc_version, have)
+        except (OSError, ValueError, KeyError) as exc:
+            self._log(f"Could not look for the mods of {address}: {exc}")
+            return
+        self._log(f"{address} needs mods: {', '.join([m.title for m in found] + unknown)}")
+
+        def _install() -> None:
+            for mod in found:
+                world_mods.download(self.paths, mod)  # makes sure that it is the right one
+                slug = mod.page.rsplit("/", 1)[-1]
+                install_modrinth_mod(slug, self.paths.game_dir(profile) / "mods", profile.mc_version, profile.loader, log=self._log)
+
+        def _again() -> None:
+            self._switch_profile(profile.id)
+            self._start_task("Getting mods…", _install, lambda _r: self._on_play_clicked(quick_play_server=address), download=True)
+
+        def _show() -> bool:
+            self.tell("downloads", "server-mods", f"{address} needs mods", ", ".join([m.title for m in found] + unknown), toast=False)
+            self.ask_about_mods(
+                f"{address} Needs Mods",
+                f"The server only says what is missing, not which version, so these are the newest ones for Minecraft {profile.mc_version}. "
+                f"They and what they need are added to {profile.name}.",
+                found,
+                unknown,
+                "Add Mods and Join Again" if found else "Join Again",
+                lambda: self.when_game_is_over(_again),
+            )
+            return False
+
+        GLib.idle_add(_show)
+
+    def _on_priority_changed(self) -> None:
+        if self._updating_ui:
+            return
+        if self.booster is not None and self.played is self.cfg.active_profile():
+            self.booster.set(priority.LEVELS[self.ed_priority_row.get_selected()])
+            GLib.timeout_add(800, lambda: (self._show_priority(), False)[1])
+
+    def _show_priority(self) -> None:
+        mine = self.booster is not None and self.played is self.cfg.active_profile()
+        about = self.booster.about() if mine and self.booster else ""
+        text = "How much of the computer Minecraft gets when other apps want it too"
+        self.ed_priority_row.set_subtitle(_esc(f"Now: {about}" if about else text))
+
+    def _boost(self, profile: Profile, pid: int) -> None:
+        """On a background thread, because it asks other programs."""
+        booster = priority.Booster(pid, profile.priority, profile.gamemode)
+
+        def _started() -> bool:
+            self.booster = booster
+            self._show_priority()
+            return False
+
+        def _again() -> bool:
+            if self.booster is booster:
+                self._show_priority()
+            return self.booster is booster
+
+        GLib.idle_add(_started)
+        GLib.timeout_add_seconds(10, _again)
 
     def _kill_game(self) -> None:
         if self.game_process is not None and self.game_process.poll() is None:
@@ -2873,7 +2997,14 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         install_native_java(self.paths, required, on_progress=self._set_progress, log=self._log)
         GLib.idle_add(lambda: (self._reload_java_list(), False)[1])
 
-    def _on_play_clicked(self, quick_play_server: str = "", quick_play_world: str = "", friend: str = "") -> None:
+    def _on_play_clicked(
+        self,
+        quick_play_server: str = "",
+        quick_play_world: str = "",
+        friend: str = "",
+        flags: Sequence[str] = (),
+        visiting: Optional[Dict[str, str]] = None,
+    ) -> None:
         if self.is_busy or self.game_process is not None:
             return
         self._save_current_profile(show_toast=False)
@@ -2889,7 +3020,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             qp_note = f" -> World: {quick_play_world}"
         self._log(f"--- Launching {prof.name} as {acc.username} [{acct_tag}] (UUID {acc.uuid_str}){qp_note} ---")
 
-        jvm_flags = launch_flags(self.cfg, friend)
+        jvm_flags = [*launch_flags(self.cfg, friend), *flags]
 
         def _work() -> None:
             try:
@@ -2958,7 +3089,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 prof.last_played = int(time.time())
                 save_config(self.paths, self.cfg)
                 if self.cfg.auto_close:
-                    launch_minecraft(
+                    detached = launch_minecraft(
                         self.paths,
                         prof,
                         acc,
@@ -2968,6 +3099,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                         quick_play_world=quick_play_world,
                         extra_jvm=jvm_flags,
                     )
+
+                    priority.start_helper(launch_command(LAUNCHER_PY), detached.pid, prof.priority, prof.gamemode, child_env())
 
                     def _quit_app() -> bool:
                         if self.cfg.background:
@@ -2991,7 +3124,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 self._log(f"Java: {proc.args[0]} | Main: {prepared.resolved_json.get('mainClass')}")
 
                 def _started() -> bool:
-                    self.game_process = proc
+                    self.game_process, self.played, self.visiting = proc, prof, visiting or {}
                     self.play_btn.set_label("Running…")
                     self.play_btn.set_sensitive(False)
                     self.stop_btn.set_visible(True)
@@ -3000,21 +3133,34 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
                 GLib.idle_add(_started)
 
+                self._run_bg(self._boost, prof, proc.pid)
+                listener = world_mods.Listener()
+
+                def _sent_away(count: int) -> bool:
+                    if len(listener.ids) == count:  # the last of many lines
+                        self._run_bg(self._server_needs_mods, prof, listener.address, list(listener.ids))
+                    return False
+
                 if proc.stdout is not None:
                     for line in proc.stdout:
                         clean = line.rstrip("\n")
+                        if prof.loader in ("fabric", "quilt") and listener.feed(clean) and not listener.is_friend:
+                            GLib.timeout_add(1500, _sent_away, len(listener.ids))
                         self._last_run_logs.append(clean)
                         if len(self._last_run_logs) > 1500:
                             self._last_run_logs = self._last_run_logs[-1200:]
                         self._log(clean)
                 rc = proc.wait()
+                if self.booster is not None:
+                    self.booster.stop()
                 elapsed = max(0, int(time.time() - self._session_start_ts))
                 if elapsed >= 5:
                     prof.playtime_seconds += elapsed
                     save_config(self.paths, self.cfg)
 
                 def _exited() -> bool:
-                    self.game_process = None
+                    self.game_process = self.booster = None
+                    self._show_priority()
                     self.play_btn.set_label("Play")
                     self.stop_btn.set_visible(False)
                     self._set_busy(False)
@@ -3579,13 +3725,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self._refresh_installed_mods()
         self._on_play_clicked(quick_play_server=addr)
 
-    def join_friend(self, profile: Profile, host: str) -> None:
+    def join_friend(self, profile: Profile, host: str, flags: Sequence[str] = (), visiting: Optional[Dict[str, str]] = None) -> None:
         """Start the game and let Pi Client join the world of this player."""
         if self.is_busy or self.game_process is not None:
             self._toast("Please wait for the current task to finish.")
             return
         self._switch_profile(profile.id)
-        self._on_play_clicked(friend=host)
+        self._on_play_clicked(friend=host, flags=flags, visiting=visiting)
 
     # ------------------------------------------------------------------
     # Dynamic RAM/JVM Tuner, Shared Assets, Snapshots, Mod Scanner, Crash Translator
@@ -4254,10 +4400,11 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 class PiMcLauncherApplication(Adw.Application):
     """Libadwaita application wrapper."""
 
-    def __init__(self, data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False) -> None:
+    def __init__(self, data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False, join: str = "") -> None:
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         self._data_dir = data_dir
         self._launch_profile = launch_profile
+        self._join = join
         self._background = background
         self._doorbell: Optional[Doorbell] = None
         self._win: Optional[PiMcLauncherWindow] = None
@@ -4267,6 +4414,8 @@ class PiMcLauncherApplication(Adw.Application):
             self._win = PiMcLauncherWindow(self, data_dir=self._data_dir, hidden=self._background)
             if self._launch_profile:
                 GLib.idle_add(self._win.launch_profile_by_id, self._launch_profile)
+            if self._join:
+                self._win.friends_page.join_soon(self._join)
             if self._background:
                 return
         self._win.present()
@@ -4292,8 +4441,8 @@ class PiMcLauncherApplication(Adw.Application):
         Adw.Application.do_shutdown(self)
 
 
-def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False) -> int:
+def launch_gui(data_dir: Optional[Path] = None, launch_profile: str = "", background: bool = False, join: str = "") -> int:
     """Start the native GTK4 + Libadwaita GUI."""
-    app = PiMcLauncherApplication(data_dir=data_dir, launch_profile=launch_profile, background=background)
+    app = PiMcLauncherApplication(data_dir=data_dir, launch_profile=launch_profile, background=background, join=join)
     app.listen()
     return app.run(None)

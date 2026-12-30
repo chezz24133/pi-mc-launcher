@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PiMC</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<body class="app">
+<aside id="side">
+  <header class="bar">
+    <button class="brand" id="home"><img src="/icon.svg" alt="" width="30" height="30">PiMC</button>
+    <button class="button quiet" id="out">Log out</button>
+  </header>
+  <p id="status" role="status">Connecting…</p>
+  <form id="add" class="row"><input name="name" maxlength="16" placeholder="Add by Minecraft name" aria-label="Add a friend by Minecraft name" autocomplete="off"><button class="button">Add</button></form>
+  <nav id="people" aria-label="Friends"></nav>
+</aside>
+<main id="main">
+  <section id="call" hidden aria-label="Call">
+    <p id="call-title"></p>
+    <div id="tiles"></div>
+    <p class="row">
+      <button class="button quiet" id="mic" aria-pressed="true">Mute</button>
+      <button class="button quiet" id="webcam" aria-pressed="false">Turn on webcam</button>
+      <button class="button quiet" id="screen" aria-pressed="false">Share screen</button>
+      <button class="button red" id="hangup">Hang up</button>
+    </p>
+  </section>
+  <section id="dash"></section>
+  <section id="chat" hidden>
+    <header class="row"><button class="button quiet" id="back" aria-label="Back">←</button><h2 id="with"></h2><span id="with-status"></span><button class="button" id="ring">Call</button><details id="more"><summary class="button quiet">More</summary><div><button class="button quiet" id="remove">Remove friend</button><button class="button red" id="block">Block</button></div></details></header>
+    <div id="log" role="log" tabindex="0"></div>
+    <form id="write" class="row"><input name="text" maxlength="256" placeholder="Write a message" aria-label="Message" autocomplete="off"><button class="button">Send</button></form>
+  </section>
+</main>
+<dialog id="calling"><h2></h2><p>They hear you as soon as you answer. They see you only if you turn on your webcam.</p><p class="row"><button class="button" id="yes">Answer</button><button class="button red" id="no">Decline</button></p></dialog>
+<p id="toast" role="alert" hidden></p>
+<script src="/adpcm.js"></script>
+<script src="/call.js"></script>
+<script src="/app.js"></script>
+</html>

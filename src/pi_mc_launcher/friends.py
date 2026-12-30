@@ -40,6 +40,10 @@ def prove_login(account: Account, proof: str, url: str = JOIN_URL) -> None:
         raise
 
 
+def is_web_page(url: str) -> bool:
+    return bool(re.fullmatch(r"https://[a-z0-9.-]+(:\d+)?(/[\w/?=&%.-]*)?", url))
+
+
 def launch_flags(cfg: LauncherConfig, join: str = "") -> List[str]:
     """What the game needs to know. Only Pi Client reads these."""
     if not cfg.friends:

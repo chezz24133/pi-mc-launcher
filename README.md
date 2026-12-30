@@ -32,6 +32,7 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 - Public parties that anyone can join. When the leader joins a server or world, the party goes along.
 - Your status on Discord, also with Legcord. See [Discord](#discord).
 - 59 emotes with music that other Pi Client players on your server see and hear.
+- [A website](#website) to write to and call your friends from any browser, with your Discord account.
 - Voice and video calls with friends, in the game and in the launcher: show your webcam, your game, a video, or what a camera in your world films, on screens you put anywhere.
 - Play YouTube, videos, live streams and web radio on a screen in your world, with sound. Others with Pi Client watch along on the same screen, at the same moment.
 
@@ -148,6 +149,15 @@ This works with Discord on Linux and Windows, and with programs that listen the 
 
 You don't see the button on your own status; Discord only shows it to others.
 
+## Website
+
+[chezz.party](https://chezz.party) is Friends in a browser: write to your friends, call them with your microphone, webcam or screen, and manage your party. Calls work with players in the game and in the launcher too.
+
+1. Turn on **Friends** in the launcher and press **Link Discord** on that page. Your browser opens `auth.chezz.party`, where you agree at Discord.
+2. Open [chezz.party](https://chezz.party) and press **Log in with Discord**. It stays logged in for 30 days on that device. Afterwards the address opens your dashboard directly.
+
+The server gets your Discord ID and name, nothing else, and stores them with your Minecraft account. Your friends don't see your Discord name. Without a linked Minecraft account there is nothing to log in to, so everyone there is still a real player. **Unlink** in the launcher removes the link and logs out every browser. Chats are kept in the browser until you log out. A message arrives at whichever of your launcher, game and website is open; if none is, it waits for the first one.
+
 ## Friends
 
 Friends is off until you turn it on, on the launcher's **Friends** page or with **Pi Friends** on the game's title screen and in the pause menu. You need a Microsoft account, and so does everyone you play with.
@@ -191,6 +201,8 @@ The launcher uses `wss://friends.chezz.net`. To run your own on Linux with Pytho
 ```bash
 server/install.sh
 ```
+
+For the website, set `SITE`, `AUTH` and `DISCORD_APP` in front of that command to your own addresses and Discord application, add `https://your.auth.address/discord/callback` as a redirect in the Discord Developer Portal, and run `python3 ~/.local/share/pimc-friends/friends_server.py discord-secret` to enter the client secret.
 
 It listens on `127.0.0.1:8790` and has to be reached through a [Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/): add a public hostname with the service `http://127.0.0.1:8790`. Then set `friends_server` in the launcher's `config.json` to `wss://your.hostname`. Players on different servers don't see each other. Ban someone with:
 

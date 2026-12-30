@@ -4,7 +4,8 @@
 Everyone proves who they are through Mojang, the same way Minecraft servers check their players. The server never sees a
 login token. It listens on this computer only; a Cloudflare tunnel makes it reachable.
 
-Usage: friends_server.py [--port 8790] [--data FOLDER]
+Usage: friends_server.py [--port 8790] [--data FOLDER] [--site ADDRESS] [--auth ADDRESS] [--discord-app ID]
+       friends_server.py discord-secret      asks for the client secret of the Discord application, for the website
        friends_server.py ban NAME | unban NAME | list
 """
 
@@ -12,10 +13,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import html
 import ipaddress
 import json
 import math
+import os
 import re
 import secrets
 import signal
@@ -31,6 +34,7 @@ from typing import Any, Dict, List, Optional, Set
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "src" / "pi_mc_launcher")]
+import website  # noqa: E402
 import websocket as ws  # noqa: E402  (next to this file when installed)
 
 SESSION_URL = "https://sessionserver.mojang.com/session/minecraft/hasJoined"
@@ -72,6 +76,12 @@ MEDIA_RATE = (500_000, 240_000)  # bytes from one player: at once, then per seco
 ALL_MEDIA_RATE = (3_000_000, 2_000_000)  # bytes to everyone together, or the internet connection here is full
 SOUND, PICTURE, VIDEO_SOUND = 1, 2, 3  # the first byte of what a player sends in a call
 SHOWS = ("", "webcam", "game", "world", "video")
+PAGE_VIEWS = (60, 2)  # for one address: at once, then per second
+# What the website may ask for. The rest needs a game, or a player who proved it through Mojang
+WEB_ORDERS = {
+    "add", "accept", "decline", "remove", "block", "unblock", "say", "invite", "enter", "party", "join", "refuse", "leave", "kick",
+    "call", "answer", "reject", "hangup", "show", "signout",
+}  # fmt: skip
 
 
 PARTY_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Join a party</title>
@@ -233,7 +243,8 @@ class Connection:
 
     def __init__(self, socket: Socket, player: str, name: str, kind: str, calls: bool) -> None:
         self.socket, self.player, self.name, self.kind = socket, player, name, kind
-        self.calls = calls or kind == "game"
+        self.calls = calls or kind != "launcher"
+        self.cookie = ""  # of the website
         self.orders = Bucket(30, 5)
         self.talk = Bucket(6, 1)
         self.dances = Bucket(6, 1)
@@ -305,8 +316,12 @@ class Ticket:
 
 
 class FriendsServer:
-    def __init__(self, folder: Path, session_url: str = SESSION_URL) -> None:
+    def __init__(self, folder: Path, session_url: str = SESSION_URL, **addresses: str) -> None:
         self.store = Store(folder)
+        self.web = website.Website(self.store, folder, **addresses)
+        self.web.on_link = self._linked
+        self.web.on_unlink = self._unlinked
+        self.views: Dict[str, Bucket] = {}
         self.session_url = session_url
         self.online: Dict[str, List[Connection]] = defaultdict(list)
         self.worlds: Dict[str, World] = {}
@@ -347,12 +362,12 @@ class FriendsServer:
                 )
                 await writer.drain()
                 return
-            if path not in ("/ws", "/tunnel", "/media") or not key or crowded:
-                status = "503 Busy" if crowded else "200 OK" if path == "/" else "404 Not Found"
-                body = b"PiMC friends server\n"
-                writer.write(
-                    f"HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body
-                )
+            busy = crowded or address != "local" and not self.views.setdefault(address, Bucket(*PAGE_VIEWS)).take()
+            if path not in ("/ws", "/web", "/tunnel", "/media") or not key or busy:
+                if busy:
+                    writer.write(b"HTTP/1.1 503 Busy\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nBusy\n")
+                else:
+                    writer.write(await self.web.answer(path, headers))
                 await writer.drain()
                 return
             writer.write(
@@ -365,6 +380,8 @@ class FriendsServer:
                     await socket.receive(LOGIN_SECONDS)  # closing with something unread could cut off the reason
                     return socket.close("Too many sign-ins. Wait a minute.")
                 await self._player(socket)
+            elif path == "/web":
+                await self._visitor(Socket(reader, writer, 1 << 13), headers)
             elif path == "/media":
                 await self._media(Socket(reader, writer, MEDIA_FRAME))
             else:
@@ -393,6 +410,19 @@ class FriendsServer:
             return socket.close("Mojang doesn't know this login. Sign in with your Microsoft account.")
         me = Connection(socket, player["id"], player["name"], "game" if hello.get("kind") == "game" else "launcher", hello.get("calls") is True)
         self.store.seen(me.player, me.name)
+        await self._listen(me)
+
+    async def _visitor(self, socket: Socket, headers: Dict[str, str]) -> None:
+        """A page of the website. The cookie tells who it is."""
+        found = self.web.visitor(headers) if self.web.from_here(headers) else None
+        if found is None:
+            return socket.close("Sign in")
+        me = Connection(socket, found[0], self.store.name(found[0]), "web", True)
+        me.cookie = found[1]
+        await self._listen(me)
+
+    async def _listen(self, me: Connection) -> None:
+        socket = me.socket
         if self.store.banned(me.player):
             return socket.close("You are banned from this server.")
         if len(self.online[me.player]) >= MOST_PER_PLAYER:
@@ -411,7 +441,8 @@ class FriendsServer:
                     await asyncio.sleep(1)
                     continue
                 order = json.loads(data)
-                act = getattr(self, "do_" + str(order.get("t")), None) if isinstance(order, dict) else None
+                kind = str(order.get("t")) if isinstance(order, dict) else ""
+                act = getattr(self, "do_" + kind, None) if me.kind != "web" or kind in WEB_ORDERS else None
                 try:
                     if act:
                         act(me, order)
@@ -466,6 +497,8 @@ class FriendsServer:
                     if caller.media:
                         caller.media.send(ws.PING, b"")
             self.sign_ins = {a: b for a, b in self.sign_ins.items() if time.monotonic() - b.at < b.burst / b.rate}
+            self.views = {a: b for a, b in self.views.items() if time.monotonic() - b.at < b.burst / b.rate}
+            self.web.clean_up()
             self.store.db.execute("DELETE FROM waiting WHERE at<?", (int(time.time()) - KEEP_WAITING,))
 
     # What everyone sees
@@ -501,14 +534,18 @@ class FriendsServer:
         if player in self.worlds:
             return "hosting"
         kinds = {c.kind for c in self.online.get(player, ())}
-        return "game" if "game" in kinds else "launcher" if kinds else "offline"
+        return "game" if "game" in kinds else "launcher" if kinds else "offline"  # older launchers don't know another one for the website
+
+    def _on_the_web(self, player: str) -> bool:
+        """And nowhere else."""
+        return {c.kind for c in self.online.get(player, ())} == {"web"}
 
     def _state(self, player: str, public: List[World]) -> Dict[str, Any]:
         def people(ids: Any) -> List[dict]:
             return [{"id": i, "name": self.store.name(i)} for i in ids]
 
         friends = self.store.friends(player)
-        shown = [{**p, "status": self._status(p["id"])} for p in people(friends)]
+        shown = [{**p, "status": self._status(p["id"]), "web": self._on_the_web(p["id"])} for p in people(friends)]
         shown.sort(key=lambda p: (p["status"] == "offline", p["name"].lower()))
         party = self.parties.get(player)
         close = friends | {i for i in (party.members if party else ()) if self._trusts(player, i)}
@@ -516,6 +553,7 @@ class FriendsServer:
         blocks = self.store.ids("SELECT b FROM blocks WHERE a=? UNION SELECT a FROM blocks WHERE b=?", player, player)
         far = [w for w in public if w not in near and w.host.player not in blocks][:MOST_PUBLIC]
         return {
+            "web": {"site": self.web.site, "discord": self.web.linked(player)} if self.web.ready else None,
             "friends": shown,
             "requests": people(self.store.ids("SELECT sender FROM requests WHERE receiver=?", player)),
             "sent": people(self.store.ids("SELECT receiver FROM requests WHERE sender=?", player)),
@@ -550,6 +588,40 @@ class FriendsServer:
         for c in self.online.get(player, ()):
             c.send(kind, **data)
         return player in self.online
+
+    # The website
+
+    def do_link(self, me: Connection, order: dict) -> None:
+        """An address where this player can link a Discord account. Whoever opens it links theirs, so only the player gets it."""
+        if not self.web.ready:
+            raise Refused("Signing in with Discord is not set up on this server yet.")
+        if not me.asks.take():
+            raise Refused("Wait a moment before you try again.")
+        try:
+            me.send("link", url=f"{self.web.auth}/launcher?code={self.web.links.add(me.player)}")
+        except website.Refused as no:
+            raise Refused(str(no)) from None
+
+    def do_unlink(self, me: Connection, order: dict) -> None:
+        self.web.unlink(me.player)
+        me.send("note", text="Discord is not linked any more")
+
+    def _linked(self, player: str, text: str) -> None:
+        self._tell(player, "note", text=text)
+        self._touch(player)
+
+    def _unlinked(self, player: str) -> None:
+        for c in list(self.online.get(player, ())):
+            if c.kind == "web":
+                c.socket.close("Sign in")
+        self._touch(player)
+
+    def do_signout(self, me: Connection, order: dict) -> None:
+        if me.cookie:
+            self.web.sign_out(me.cookie)
+            for c in list(self.online[me.player]):
+                if c.cookie == me.cookie:  # other tabs of the same browser too
+                    c.socket.close("Sign in")
 
     # Friends
 
@@ -1200,8 +1272,8 @@ class FriendsServer:
             ticket.over.set()
 
 
-async def run(folder: Path, port: int, session_url: str) -> None:
-    server = await FriendsServer(folder, session_url).serve(port)
+async def run(folder: Path, port: int, session_url: str, addresses: Dict[str, str]) -> None:
+    server = await FriendsServer(folder, session_url, **addresses).serve(port)
     stop = asyncio.Event()
     for number in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(number, stop.set)
@@ -1212,14 +1284,29 @@ async def run(folder: Path, port: int, session_url: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Friends server for PiMC Launcher and Pi Client")
-    parser.add_argument("action", nargs="?", choices=["serve", "ban", "unban", "list"], default="serve")
+    parser.add_argument("action", nargs="?", choices=["serve", "ban", "unban", "list", "discord-secret"], default="serve")
     parser.add_argument("name", nargs="?", default="")
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--data", type=Path, default=Path.home() / ".local/share/pimc-friends")
     parser.add_argument("--session-url", default=SESSION_URL, help="for tests: another place to check logins")
+    parser.add_argument("--site", default=website.SITE, help="where the website is reached")
+    parser.add_argument("--auth", default=website.AUTH, help="where people sign in; Discord comes back to /discord/callback there")
+    parser.add_argument("--discord-app", default=website.DISCORD_APP, help="the ID of the Discord application")
+    parser.add_argument("--discord", default=website.DISCORD, help="for tests: another place instead of Discord")
     args = parser.parse_args()
     if args.action == "serve":
-        asyncio.run(run(args.data, args.port, args.session_url))
+        addresses = {"site": args.site, "auth": args.auth, "app": args.discord_app, "discord": args.discord}
+        asyncio.run(run(args.data, args.port, args.session_url, addresses))
+        return 0
+    if args.action == "discord-secret":
+        secret = getpass.getpass("Client secret of the Discord application (it stays hidden while you paste it): ").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", secret):
+            print("That doesn't look like a client secret. Nothing changed.")
+            return 1
+        args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with open(os.open(args.data / "discord_secret", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+            file.write(secret)
+        print("Saved. Signing in with Discord works from now on, no restart needed.")
         return 0
     store = Store(args.data)
     if args.action == "list":

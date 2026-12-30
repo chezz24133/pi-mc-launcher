@@ -6,7 +6,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
-from gi.repository import Adw, GLib, Gtk, Pango
+from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
 from . import discord_status, friends, world_mods
 from .accounts import ensure_fresh_account
@@ -53,7 +53,7 @@ class FriendsPage(Gtk.Stack):
                 "See who is online, chat, make a party and join each other's single-player worlds.\n\n"
                 f"This connects you to {GLib.markup_escape_text(host)}. It checks your Minecraft name with Mojang and stores "
                 "your friends. It never gets your login. Friends can see when you play. While you play, it learns who is on the same "
-                "server, so that Pi Client players there see each other and their emotes. Calls pass through it, and it never keeps sound or pictures."
+                "server, so that Pi Client players there see each other and their emotes. Calls pass through it, and it never keeps sound or pictures. Afterwards you can link Discord here to use the website too."
             ),
         )
         button = Gtk.Button(label="Turn On Friends", halign=Gtk.Align.CENTER)
@@ -199,6 +199,8 @@ class FriendsPage(Gtk.Stack):
             self.notice(message["text"])
         elif kind == "follow":
             self._leader_went(message)
+        elif kind == "link":
+            self._open_page(message["url"])
         else:
             self.call.on_message(message)
 
@@ -291,7 +293,7 @@ class FriendsPage(Gtk.Stack):
             if p["status"] != "offline" and not self.call.busy(p["id"]):
                 actions.append(("Call", lambda who=p["id"]: self.call.call(who)))
             actions.append(("Chat", lambda who=p["id"]: self._open_chat(who)))
-            row = self._row(people, p["name"], STATUS.get(p["status"], ""), *actions)
+            row = self._row(people, p["name"], "On the website" if p.get("web") else STATUS.get(p["status"], ""), *actions)
             row.add_suffix(self._more(p))
         for p in state.get("sent", []):
             self._row(people, p["name"], "Hasn't answered yet", _order("Take Back", "decline", p))
@@ -299,6 +301,8 @@ class FriendsPage(Gtk.Stack):
             self._row(people, p["name"], "Blocked", _order("Unblock", "unblock", p))
         if people.get_row_at_index(0) is None:
             self._row(people, "No friends yet" if state else "Not connected", "Add someone by their Minecraft name" if state else "")
+        if state.get("web"):
+            people.append(self._website_row(state["web"]))
 
         for w in state.get("worlds", []):
             if w["host"] != self.me:
@@ -322,6 +326,35 @@ class FriendsPage(Gtk.Stack):
             row.add_suffix(button)
         box.append(row)
         return row
+
+    def _website_row(self, web: Dict[str, Any]) -> Adw.ActionRow:
+        """Sign up for the website: a Discord account that belongs to this player."""
+        name, host = web["discord"], web["site"].split("//")[-1]
+        row = Adw.ActionRow(
+            title="Website and Discord",
+            subtitle=f"{name} signs in as you on {host}" if name else f"Link Discord to write and call from {host}",
+            use_markup=False,
+        )
+        buttons = [("Open", lambda: self._open_page(web["site"])), ("Unlink", lambda: self.do("unlink"))]
+        for label, click in buttons if name else [("Link Discord", lambda: self.do("link"))]:
+            button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+            button.connect("clicked", lambda _b, click=click: click())
+            row.add_suffix(button)
+        return row
+
+    def _open_page(self, url: str) -> None:
+        """In the browser. The address comes from the friends server, so it must really be a web page."""
+        if not friends.is_web_page(url):
+            self.notice("The friends server sent a strange address.")
+            return
+
+        def _opened(launcher: Gtk.UriLauncher, result: Gio.AsyncResult) -> None:
+            try:
+                launcher.launch_finish(result)
+            except GLib.Error as exc:
+                self.notice(f"Could not open the browser: {exc.message}")
+
+        Gtk.UriLauncher.new(url).launch(self.win, None, _opened)
 
     def _party_switch(self, group: Dict[str, Any]) -> Adw.ActionRow:
         public, most = bool(group.get("public")), int(group.get("most", 4))

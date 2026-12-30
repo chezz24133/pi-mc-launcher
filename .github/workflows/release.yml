@@ -283,6 +283,22 @@ jobs:
           name: ${{ matrix.what }}-${{ matrix.mc }}
           path: shots
 
+  website:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gstreamer-1.0
+          /usr/bin/python3 -u tests/website_in_browser.py shots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: website
+          path: shots
+
   test:
     needs: build
     runs-on: ${{ matrix.arch == 'x86_64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}

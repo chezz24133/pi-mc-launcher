@@ -10,7 +10,7 @@ import ssl
 import struct
 import threading
 import urllib.parse
-from typing import Callable, Optional, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
 TEXT, BINARY, CLOSE, PING, PONG = 1, 2, 8, 9, 10
 MAX_MESSAGE = 1 << 20
@@ -75,12 +75,13 @@ class Joiner:
 class WebSocketClient:
     """A blocking connection. One thread reads; any thread may send."""
 
-    def __init__(self, url: str, agent: str, timeout: float = 15) -> None:
+    def __init__(self, url: str, agent: str, timeout: float = 15, headers: Optional[Dict[str, str]] = None) -> None:
         parts = urllib.parse.urlsplit(url)
         secure = parts.scheme == "wss"
         host = parts.hostname or ""
         self._lock = threading.Lock()
         self._joiner = Joiner()
+        more = "".join(f"{k}: {v}\r\n" for k, v in (headers or {}).items())
         self._sock = socket.create_connection((host, parts.port or (443 if secure else 80)), timeout)
         try:
             if secure:
@@ -90,16 +91,16 @@ class WebSocketClient:
                 (
                     f"GET {parts.path or '/'} HTTP/1.1\r\nHost: {parts.netloc}\r\nUpgrade: websocket\r\n"
                     f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
-                    f"User-Agent: {agent}\r\n\r\n"
+                    f"User-Agent: {agent}\r\n{more}\r\n"
                 ).encode()
             )
             self._file = self._sock.makefile("rb")
             status = self._file.readline(4096).split()
-            headers = {}
+            answer = {}
             while (line := self._file.readline(4096)) not in (b"\r\n", b"\n", b""):
                 name, _, value = line.decode("latin-1").partition(":")
-                headers[name.strip().lower()] = value.strip()
-            if len(status) < 2 or status[1] != b"101" or headers.get("sec-websocket-accept") != accept_key(key):
+                answer[name.strip().lower()] = value.strip()
+            if len(status) < 2 or status[1] != b"101" or answer.get("sec-websocket-accept") != accept_key(key):
                 raise Closed(f"The server answered {b' '.join(status[1:]).decode('latin-1') or 'nothing'}")
         except BaseException:
             self._sock.close()

@@ -1,4 +1,4 @@
-"""Notifications of the desktop: the standard service on Linux, the notification area on Windows.
+"""Notifications of the desktop: the standard service on Linux, the ones with buttons on Windows.
 
 Gio.Notification is not used, because GNOME drops it for apps without an installed menu entry (the AppImage), and
 it does nothing on Windows.
@@ -32,16 +32,24 @@ class Notifier:
         self._tokens: Dict[int, str] = {}
         self._markup = False
         self._signals = 0
-        self._tray: Any = None
+        self._tray: Any = None  # for a Windows without the newer ones
+        self._toasts: Any = None
         self._tried = False
 
     def _connect(self) -> bool:
         if self._tried:
-            return bool(self._bus or self._tray)
+            return bool(self._bus or self._tray or self._toasts)
         self._tried = True
         if sys.platform == "win32":
+            from .windows_toast import Toasts, register
             from .windows_tray import Tray
 
+            try:
+                register(self._app_id, self._icon)
+                self._toasts = Toasts(self._app_id, self._toast_clicked, self._toast_gone)
+                return True
+            except (OSError, AttributeError):
+                pass
             try:
                 self._tray = Tray(self._tray_clicked)
             except OSError:
@@ -86,6 +94,13 @@ class Notifier:
         """`urgent` stays until it is answered; `brief` doesn't stay in the desktop's list."""
         if not self._connect():
             return
+        if self._toasts:
+            self._shown[key] = _Shown(click)
+            try:
+                self._toasts.show(key, title, body, buttons, sound, urgent)
+            except OSError:
+                del self._shown[key]
+            return
         if self._tray:
             self._shown = {key: _Shown(click)}  # there is room for one
             self._tray.show(title, body)
@@ -127,7 +142,9 @@ class Notifier:
 
     def withdraw(self, key: str) -> None:
         shown = self._shown.pop(key, None)
-        if shown and self._tray:
+        if shown and self._toasts:
+            self._toasts.hide(key)
+        elif shown and self._tray:
             self._tray.hide()
         elif shown and shown.number and not shown.sending:
             self._close(shown.number)
@@ -147,7 +164,7 @@ class Notifier:
                 self._bus.flush_sync(None)
             except GLib.Error:
                 pass
-        self._tried, self._bus, self._tray, self._signals = True, None, None, 0
+        self._tried, self._bus, self._tray, self._toasts, self._signals = True, None, None, None, 0
 
     def _on_signal(self, _bus: Any, _sender: str, _path: str, _interface: str, name: str, args: GLib.Variant) -> None:
         number, *rest = args.unpack()
@@ -167,6 +184,19 @@ class Notifier:
                 self._shown[key].number = 0
             else:
                 del self._shown[key]
+
+    def _toast_clicked(self, key: str, button: str) -> None:
+        def _click() -> bool:
+            shown = self._shown.get(key)
+            self.withdraw(key)
+            if shown and shown.click:
+                shown.click(button, "")
+            return False
+
+        GLib.idle_add(_click)
+
+    def _toast_gone(self, _key: str) -> None:
+        """Only from the screen: it can still be clicked in the notification center."""
 
     def _tray_clicked(self) -> None:
         shown, self._shown = self._shown, {}

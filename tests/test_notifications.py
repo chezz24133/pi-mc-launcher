@@ -123,6 +123,67 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(self.desktop.titles(), [])
 
 
+WATCHER = """<node><interface name="org.kde.StatusNotifierWatcher"><method name="RegisterStatusNotifierItem">
+<arg type="s" direction="in"/></method></interface></node>"""
+
+
+@unittest.skipIf(GLib is None or sys.platform == "win32", "needs GLib and D-Bus")
+class StatusIconTest(unittest.TestCase):
+    def test_in_the_bar_with_a_menu(self) -> None:
+        from fake_desktop import peers, settle
+        from gi.repository import Gio
+        from pi_mc_launcher import status_icon
+
+        came: list[str] = []
+        done: list[tuple[str, str]] = []
+
+        def _serve(end: Gio.DBusConnection) -> None:
+            about = Gio.DBusNodeInfo.new_for_xml(WATCHER).interfaces[0]
+            end.register_object("/StatusNotifierWatcher", about, lambda *a: (came.append(a[5].unpack()[0]), a[6].return_value(None)), None, None)
+
+        ours, desktop, self.server = peers(_serve)
+        file = str(ROOT / "packaging/dev.local.PiMcLauncher.svg")
+        choices = [("Open", lambda token: done.append(("open", token))), ("Quit", lambda token: done.append(("quit", token)))]
+        icon = status_icon.LinuxIcon("dev.test", file, choices, ours)
+
+        def _ask(path: str, interface: str, method: str, args: object = None) -> object:
+            answers: list[object] = []
+            desktop.call(None, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 3000, None,
+                         lambda bus, result: answers.append(bus.call_finish(result).unpack()))  # fmt: skip
+            for _ in range(20):
+                settle(100)
+                if answers:
+                    return answers[0]
+            raise AssertionError(f"no answer from {method}")
+
+        icon.show()
+        settle()
+        self.assertEqual(came, ["/StatusNotifierItem"])
+        facts = _ask(came[0], "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", (status_icon.ITEM,)))[0]
+        self.assertEqual((facts["Status"], facts["Title"], facts["Menu"]), ("Active", "PiMC Launcher", status_icon.MENU_PATH))
+        self.assertEqual([(w, h, len(raw)) for w, h, raw in facts["IconPixmap"]], [(s, s, s * s * 4) for s in status_icon.SIZES])
+        _version, (_number, _facts, lines) = _ask(facts["Menu"], status_icon.MENU, "GetLayout", GLib.Variant("(iias)", (0, -1, [])))
+        self.assertEqual([(line[0], line[1]["label"]) for line in lines], [(1, "Open"), (2, "Quit")])
+        _ask(came[0], status_icon.ITEM, "ProvideXdgActivationToken", GLib.Variant("(s)", ("word",)))
+        _ask(came[0], status_icon.ITEM, "Activate", GLib.Variant("(ii)", (0, 0)))
+        _ask(facts["Menu"], status_icon.MENU, "Event", GLib.Variant("(isvu)", (2, "clicked", GLib.Variant("s", ""), 0)))
+        self.assertEqual(done, [("open", "word"), ("quit", "")])
+        icon.close()
+
+
+class ToastTest(unittest.TestCase):
+    def test_what_players_write_can_not_break_it(self) -> None:
+        import xml.dom.minidom
+
+        from pi_mc_launcher.windows_toast import content
+
+        text = content('Ann "<b>"', "a & b\x00\x1b\ud800 </text>", (("yes", "Answer & go"),), "", True)
+        toast = xml.dom.minidom.parseString(text)
+        self.assertEqual([t.firstChild.data for t in toast.getElementsByTagName("text")], ['Ann "<b>"', "a & b </text>"])
+        self.assertEqual(toast.getElementsByTagName("action")[0].getAttribute("content"), "Answer & go")
+        self.assertEqual(toast.documentElement.getAttribute("scenario"), "reminder")
+
+
 @unittest.skipUnless(sys.platform == "win32", "Windows only")
 class WindowsTest(unittest.TestCase):
     def test_the_icon_and_its_clicks(self) -> None:
@@ -141,6 +202,60 @@ class WindowsTest(unittest.TestCase):
         send(tray._window, windows_tray.MESSAGE, 1, windows_tray.CLICKED)
         self.assertEqual(clicks, [1])
         tray.close()
+
+    def test_the_icon_that_stays(self) -> None:
+        from fake_desktop import settle
+        from pi_mc_launcher import status_icon, windows_tray
+
+        done: list[str] = []
+        icon = status_icon.WindowsIcon([("Open", lambda _t: done.append("open")), ("Quit", lambda _t: done.append("quit"))])
+        icon.show()
+        tray = icon._tray
+        self.assertTrue(tray._there)
+        send = tray._user.SendMessageW
+        send.argtypes = tray._user.DefWindowProcW.argtypes
+        send(tray._window, windows_tray.MESSAGE, 1, windows_tray.RELEASED)
+        send(tray._window, tray._bar_is_new, 0, 0)  # Explorer started again
+        tray._chosen(1)
+        settle()
+        self.assertEqual((done, tray._there), (["open", "quit"], True))
+        icon.hide()
+        self.assertFalse(tray._there)
+        icon.close()
+
+    def test_real_notifications(self) -> None:
+        import os
+        import subprocess
+        import time
+
+        from fake_desktop import settle
+        from pi_mc_launcher.notifications import Notifier
+
+        clicks: list[tuple[str, str]] = []
+        icon = ROOT / "tests/toast.png"
+        notifier = Notifier("dev.local.PiMcLauncher.Test", str(icon) if icon.is_file() else "")
+        self.addCleanup(notifier.close)
+        notifier.show("call", "Ann is calling", "", lambda *click: clicks.append(click), (("yes", "Answer"), ("no", "Decline")), urgent=True)
+        self.assertIsNotNone(notifier._toasts, "only the old kind works")
+        self.assertIn("call", notifier._shown)
+        settle(2500)
+        folder = os.environ.get("TOAST_PICTURES")
+        if folder:
+            take = (
+                "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds;"
+                "$p = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($p);"
+                f"$g.CopyFromScreen(0, 0, 0, 0, $p.Size); $p.Save('{folder}\\toast.png')"
+            )
+            subprocess.run(["powershell", "-NoProfile", "-Command", take], check=False)
+        notifier.show("call", "Ann is calling", "Again", lambda *click: clicks.append(click), (("yes", "Answer"),), "message-new-instant")
+        settle(500)
+        # Windows calls us with an object of its own, so without a hand on the mouse only the way from there on can be tried
+        listener = notifier._toasts._shown["call"][1][0]
+        listener._told(0)
+        time.sleep(0.1)
+        settle()
+        self.assertEqual(clicks, [("default", "")])
+        self.assertNotIn("call", notifier._shown)
 
 
 if __name__ == "__main__":

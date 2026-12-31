@@ -31,7 +31,7 @@ from .accounts import (
     set_active_cape,
     upload_minecraft_skin,
 )
-from . import __version__, discord_status, pi_client, priority, webcam, world_mods
+from . import __version__, discord_status, pi_client, priority, status_icon, webcam, world_mods
 from .browser_login import APP_ID_HELP, CLIENT_ID_RE, Cancelled, sign_in
 from .bundle import child_env, launch_command
 from .config import (
@@ -181,7 +181,10 @@ def _set_image_from_file(img: Gtk.Image, path: str, size: int = 32) -> None:
 
 
 def _icon_file() -> str:
-    """The launcher's icon, if the desktop may not know it (AppImage)."""
+    """The launcher's icon, if the desktop may not know it (AppImage, Windows)."""
+    if sys.platform == "win32":
+        file = LAUNCHER_PY.parent / "icon.ico"
+        return str(file) if file.is_file() else ""
     theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
     if not theme.has_icon(APP_ID):
         return ""
@@ -234,6 +237,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self._server_statuses: dict[str, ServerStatus] = {}
         self.is_busy = False
         self.notifier = Notifier(APP_ID, _icon_file())
+        self.status_icon = status_icon.make(APP_ID, _icon_file(), [("Open PiMC Launcher", self.come_back), ("Quit", lambda _token: self.quit_launcher())])
         self._updating_ui = False
         self._stop_requested = False
         self._loader_generation = 0
@@ -1202,7 +1206,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             def _click(button: str, token: str) -> None:
                 self.quit_launcher() if button == "quit" else self.come_back(token)
 
-            text = "It tells you about friends and downloads. To end it, press Quit in its settings."
+            text = "It tells you about friends and downloads. Its icon in the bar opens and quits it."
             self.notifier.show("hidden", "PiMC Launcher keeps running", text, _click, (("quit", "Quit"),), brief=True)
 
     def come_back(self, token: str = "") -> None:
@@ -3499,7 +3503,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
         sw_bg = Adw.SwitchRow(
             title="Keep Running in the Background",
-            subtitle="Closing the window only hides it, so you still get notifications. Open the launcher again to bring it back.",
+            subtitle="Closing the window only hides it, so you still get notifications. An icon in the bar shows that it runs.",
             active=self.cfg.background,
         )
         grp.add(sw_bg)
@@ -4592,6 +4596,10 @@ class PiMcLauncherApplication(Adw.Application):
             self._win = PiMcLauncherWindow(self, data_dir=self._data_dir, hidden=self._background)
             if self.on_discord:
                 self._win.start_discord()
+                self._win.connect("hide", lambda win: win.status_icon.show() if win.cfg.background else None)
+                self._win.connect("show", lambda win: win.status_icon.hide())
+                if self._background:
+                    self._win.status_icon.show()
                 if self._win.cfg.friends:
                     self._win.handle_links()
             if self._launch_profile:
@@ -4620,6 +4628,7 @@ class PiMcLauncherApplication(Adw.Application):
         self.stop_listening()
         if self._win is not None:
             self._win.notifier.close()
+            self._win.status_icon.close()
             self._win.stop_discord()
         Adw.Application.do_shutdown(self)
 

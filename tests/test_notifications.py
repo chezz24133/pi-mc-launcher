@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ctypes
+import os
+import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -184,6 +187,27 @@ class ToastTest(unittest.TestCase):
         self.assertEqual(toast.documentElement.getAttribute("scenario"), "reminder")
 
 
+PICTURES = os.environ.get("TOAST_PICTURES", "")  # a folder. Then the tests also use the mouse and the keyboard
+
+
+def picture(name: str) -> None:
+    take = (
+        "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds;"
+        "$p = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($p);"
+        f"$g.CopyFromScreen(0, 0, 0, 0, $p.Size); $p.Save('{PICTURES}\\{name}.png')"
+    )
+    subprocess.run(["powershell", "-NoProfile", "-Command", take], check=False)
+
+
+def press(x: int, y: int) -> None:
+    user = ctypes.windll.user32
+    user.SetCursorPos(x, y)
+    time.sleep(0.3)
+    user.mouse_event(2, 0, 0, 0, 0)
+    time.sleep(0.1)
+    user.mouse_event(4, 0, 0, 0, 0)
+
+
 @unittest.skipUnless(sys.platform == "win32", "Windows only")
 class WindowsTest(unittest.TestCase):
     def test_the_icon_and_its_clicks(self) -> None:
@@ -219,15 +243,30 @@ class WindowsTest(unittest.TestCase):
         tray._chosen(1)
         settle()
         self.assertEqual((done, tray._there), (["open", "quit"], True))
+        if PICTURES:
+            import threading
+
+            def _hand() -> None:
+                time.sleep(1.5)
+                picture("menu")
+                for key in (0x28, 0x28, 0x0D):  # down, down, enter
+                    ctypes.windll.user32.keybd_event(key, 0, 0, 0)
+                    ctypes.windll.user32.keybd_event(key, 0, 2, 0)
+                    time.sleep(0.3)
+
+            done.clear()
+            ctypes.windll.user32.SetCursorPos(700, 500)
+            hand = threading.Thread(target=_hand)
+            hand.start()
+            send(tray._window, windows_tray.MESSAGE, 1, windows_tray.RIGHT_RELEASED)
+            hand.join()
+            settle()
+            self.assertEqual(done, ["quit"])
         icon.hide()
         self.assertFalse(tray._there)
         icon.close()
 
     def test_real_notifications(self) -> None:
-        import os
-        import subprocess
-        import time
-
         from fake_desktop import settle
         from pi_mc_launcher.notifications import Notifier
 
@@ -239,14 +278,12 @@ class WindowsTest(unittest.TestCase):
         self.assertIsNotNone(notifier._toasts, "only the old kind works")
         self.assertIn("call", notifier._shown)
         settle(2500)
-        folder = os.environ.get("TOAST_PICTURES")
-        if folder:
-            take = (
-                "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds;"
-                "$p = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($p);"
-                f"$g.CopyFromScreen(0, 0, 0, 0, $p.Size); $p.Save('{folder}\\toast.png')"
-            )
-            subprocess.run(["powershell", "-NoProfile", "-Command", take], check=False)
+        if PICTURES:  # only where nobody sits in front of it
+            picture("toast")
+            press(741, 675)  # Answer
+            settle(1500)
+            self.assertEqual(clicks, [("yes", "")])
+            clicks.clear()
         notifier.show("call", "Ann is calling", "Again", lambda *click: clicks.append(click), (("yes", "Answer"),), "message-new-instant")
         settle(500)
         # Windows calls us with an object of its own, so without a hand on the mouse only the way from there on can be tried

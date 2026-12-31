@@ -71,6 +71,7 @@ class Tray:
         shell.ExtractIconExW.argtypes = [w.LPCWSTR, ctypes.c_int, ctypes.POINTER(w.HICON), ctypes.POINTER(w.HICON), w.UINT]
         shell.Shell_NotifyIconW.argtypes, shell.Shell_NotifyIconW.restype = [w.DWORD, ctypes.POINTER(IconData)], w.BOOL
 
+        self._bar_is_new = user.RegisterWindowMessageW("TaskbarCreated")
         self._here = kernel.GetModuleHandleW(None)
         self._proc = WINDOW_PROC(self._on_message)  # kept: Windows calls it as long as the window exists
         self._name = name
@@ -88,7 +89,6 @@ class Tray:
         plain = user.LoadIconW(None, 32512)
         self._large, self._small = large.value or plain, small.value or plain
         self._there = False
-        self._bar_is_new = user.RegisterWindowMessageW("TaskbarCreated")
 
     def _data(self, flags: int) -> IconData:
         return IconData(size=ctypes.sizeof(IconData), window=self._window, id=1, flags=flags)
@@ -125,6 +125,7 @@ class Tray:
 
     def _on_message(self, window: int, message: int, first: int, second: int) -> int:
         if message == self._bar_is_new and self._stays:  # Explorer crashed, or came later than the launcher
+            self._shell.Shell_NotifyIconW(DELETE, ctypes.byref(self._data(0)))
             self._there = False
             self._add()
         if message != MESSAGE:

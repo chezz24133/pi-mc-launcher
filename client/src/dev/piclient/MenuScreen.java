@@ -313,7 +313,7 @@ public final class MenuScreen extends BaseScreen {
         int top = (height - h) / 2;
         Theme theme = Settings.theme;
         if (minecraft.level == null) {
-            g.fill(0, 0, width, height, 0xFF000000 | theme.button());
+            g.fill(0, 0, width, height, 0x70000000);
         }
         g.fill(left, top, left + w, top + h, theme.panel());
         g.outline(left, top, w, h, theme.border());

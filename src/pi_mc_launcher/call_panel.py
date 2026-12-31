@@ -205,7 +205,7 @@ class CallPanel(Gtk.Box):
             if line:
                 threading.Thread(target=line.close, daemon=True).start()
         self.set_visible(bool(self.members))
-        self.title.set_text(f"Call • {len(self.members)}" + (f" • ringing {', '.join(p['name'] for p in self.ringing)}" if self.ringing else ""))
+        self.title.set_text(("Party voice chat" if message.get("party") else "Call") + f" • {len(self.members)}" + (f" • ringing {', '.join(p['name'] for p in self.ringing)}" if self.ringing else ""))
         known = {m["id"] for m in self.members}
         for who in [w for w in self.tiles if w not in known]:
             self.grid.remove(self.tiles.pop(who)["child"])

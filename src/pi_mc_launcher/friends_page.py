@@ -276,13 +276,16 @@ class FriendsPage(Gtk.Stack):
         group = state.get("group") or {}
         if "parties" in state and (not party or party[0]["id"] == self.me):
             people.append(self._party_switch(group))
+        voice = group.get("voice", [])
+        if "voice" in group:
+            self._voice_row(voice, {p["id"]: p["name"] for p in party})
         for i, p in enumerate(party):
             mine = p["id"] == self.me
             leads = party[0]["id"] == self.me
             actions = [_order("Leave", "leave", p)] if mine else [_order("Remove", "kick", p)] if leads else []
             if not mine and not group.get("public") and not self.call.busy(p["id"]) and all(f["id"] != p["id"] for f in state.get("friends", [])):
                 actions.insert(0, ("Call", lambda who=p["id"]: self.call.call(who)))
-            self._row(people, p["name"], "Party" + (" leader" if i == 0 else ""), *actions)
+            self._row(people, p["name"], "Party" + (" leader" if i == 0 else "") + (" • in voice" if p["id"] in voice else ""), *actions)
         members = {p["id"] for p in party}
         for p in state.get("friends", []):
             actions = []
@@ -355,6 +358,17 @@ class FriendsPage(Gtk.Stack):
                 self.notice(f"Could not open the browser: {exc.message}")
 
         Gtk.UriLauncher.new(url).launch(self.win, None, _opened)
+
+    def _voice_row(self, voice: List[str], names: Dict[str, str]) -> None:
+        about = ", ".join("You" if i == self.me else names.get(i, "?") for i in voice) or "Everyone in the party can join and talk"
+        actions = []
+        if self.me not in voice:
+            actions.append(("Join", lambda: self.do("voice", on=True)))
+        elif self.call.busy(self.me):
+            actions.append(("Leave", self.call.hang_up))
+        else:
+            about += " • Yours is in the game"
+        self._row(self.people, "Party Voice Chat", about, *actions)
 
     def _party_switch(self, group: Dict[str, Any]) -> Adw.ActionRow:
         public, most = bool(group.get("public")), int(group.get("most", 4))

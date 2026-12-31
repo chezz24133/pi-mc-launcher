@@ -130,9 +130,11 @@ public final class Face {
             }
         }
         int lips = Math.min(row + 2, 7);
-        double dark = 0;
+        // Two rows below the eyes is where most skins have it, also those with a darker beard under it
+        double dark = Math.min(far(skin[lips * SIZE + 3], tone), far(skin[lips * SIZE + 4], tone));
+        dark = dark > 30 ? 999 : dark;
         for (int y = row + 1; y < SIZE; y++) {
-            double here = Math.min(far(skin[y * SIZE + 3], tone), far(skin[y * SIZE + 4], tone)) + (y == row + 2 ? 60 : 0);
+            double here = Math.min(far(skin[y * SIZE + 3], tone), far(skin[y * SIZE + 4], tone));
             if (here > dark + 1) {
                 dark = here;
                 lips = y;

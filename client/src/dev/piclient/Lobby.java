@@ -2,6 +2,7 @@ package dev.piclient;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.piclient.mixin.ScreenAccessor;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -38,7 +39,6 @@ public final class Lobby {
     private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
     private static final boolean TEST = Boolean.getBoolean("piclient.test");
     private static final int EDGE = 8;
-    private static final int SIDE = 92; // width of the column on the left
     private static final int BIG_W = 132;
     private static final int BIG_H = 26;
     private static final int SMALL = 15;
@@ -97,8 +97,10 @@ public final class Lobby {
     private static net.minecraft.client.gui.components.Button mic;
     private static net.minecraft.client.gui.components.Button friends;
     private static List<GuiEventListener> arranged = List.of();
+    private static int side = 92; // width of the column on the left, as wide as its longest text
     private static int modsAt; // where the column of the other mods begins, or 0
     private static boolean broken;
+    private static WeakReference<Screen> cleaned; // of Essential's player
     private static long drawnAt;
     private static boolean came;
 
@@ -145,6 +147,7 @@ public final class Lobby {
     public static List<net.minecraft.client.gui.components.Button> buttons(Minecraft mc) {
         List<net.minecraft.client.gui.components.Button> list = new ArrayList<>();
         CHIPS.clear();
+        arranged = List.of();
         list.add(friends = button("Friends", () -> Compat.setScreen(mc, new FriendsScreen())));
         list.add(button("Emotes", () -> Compat.setScreen(mc, new EmoteScreen())));
         list.add(button("Face", () -> Compat.setScreen(mc, new FaceScreen(null))));
@@ -227,17 +230,19 @@ public final class Lobby {
             }
         }
         side.sort((a, b) -> Integer.compare(order(a), order(b)));
+        Font font = Minecraft.getInstance().font;
+        int longest = side.stream().mapToInt(b -> font.width(label(b))).max().orElse(0) + 12;
+        Lobby.side = Math.clamp(longest, 84, Math.max(84, w / 4));
         int y = 40;
         for (AbstractWidget widget : side) {
-            put(widget, EDGE, y, SIDE, SMALL, Look.SMALL, drawn);
+            put(widget, EDGE, y, Lobby.side, SMALL, Look.SMALL, drawn);
             y += SMALL + 2;
         }
         int right = w - EDGE;
         int topY = EDGE;
-        Font font = Minecraft.getInstance().font;
         for (AbstractWidget widget : top) {
             int width = Math.max(font.width(widget.getMessage()), widget == voice ? font.width("Leave voice") : widget == mic ? font.width("Unmute") : 0) + 14;
-            if (right - width < EDGE + SIDE + 20) {
+            if (right - width < EDGE + Lobby.side + 20) {
                 right = w - EDGE;
                 topY += SMALL + 4;
             }
@@ -247,15 +252,19 @@ public final class Lobby {
         }
         mods(mods, y + 14, h - 14);
         modsAt = mods.isEmpty() ? 0 : y + 4;
-        int chipX = EDGE + SIDE + 10;
+        int chipX = EDGE + Lobby.side + 10;
         int free = w - EDGE - BIG_W - 10 - chipX;
-        int fit = Math.min(CHIPS.size(), (free + 4) / 60);
+        int fit = 0;
+        int used = -4;
+        while (fit < CHIPS.size() && used + 4 + chip(font, CHIPS.get(fit)) <= free) {
+            used += 4 + chip(font, CHIPS.get(fit++));
+        }
+        int chipAt = chipX + (free - used) / 2;
         for (int i = 0; i < CHIPS.size(); i++) {
-            boolean shown = i < fit;
-            int width = fit == 0 ? 56 : Math.min(76, (free + 4) / fit - 4);
-            int start = chipX + (free - fit * (width + 4) + 4) / 2;
-            put(CHIPS.get(i), shown ? start + i * (width + 4) : -200, h - 14 - SMALL - 2, width, SMALL + 2, Look.CHIP, drawn);
-            CHIPS.get(i).active = shown; // or the keyboard would find it out there
+            int width = chip(font, CHIPS.get(i));
+            put(CHIPS.get(i), i < fit ? chipAt : -200, h - 14 - SMALL - 2, width, SMALL + 2, Look.CHIP, drawn);
+            CHIPS.get(i).active = i < fit; // or the keyboard would find it out there
+            chipAt += width + 4;
         }
         drawn.addFirst(LAYER); // behind the buttons of other mods
         arranged = List.copyOf(screen.children());
@@ -264,6 +273,63 @@ public final class Lobby {
                     p.widget.getY() + p.widget.getHeight() / 2));
             mods.forEach(m -> LOG.info("Lobby mod button: {} {} {}", m.getMessage().getString(), m.getX() + m.getWidth() / 2, m.getY() + m.getHeight() / 2));
         }
+    }
+
+    private static int chip(Font font, AbstractWidget emote) {
+        return Math.max(44, font.width(emote.getMessage()) + 12);
+    }
+
+    private static String label(AbstractWidget widget) {
+        return widget.getMessage().getString().replaceAll("(\\.\\.\\.|\u2026)$", "");
+    }
+
+    /**
+     * Right before the title screen is drawn. Not earlier: other mods look for the game's buttons while the screen
+     * is made, and add theirs next to them.
+     */
+    public static void ready(Screen screen) {
+        if (on() && !screen.children().equals(arranged)) {
+            arrange(screen);
+        }
+    }
+
+    /** Takes Essential's own player and its button for the wardrobe away. That button is there twice. */
+    public static void essential(Object menu) {
+        if (!open() || cleaned != null && cleaned.get() == Compat.screen(Minecraft.getInstance())) {
+            return;
+        }
+        try {
+            java.lang.reflect.Field field = menu.getClass().getDeclaredField("layer");
+            field.setAccessible(true);
+            Object layer = field.get(menu);
+            if (layer == null) {
+                return; // not made yet
+            }
+            java.lang.reflect.Method window = Class.forName("gg.essential.gui.overlay.Layer", false, menu.getClass().getClassLoader()).getMethod("getWindow");
+            window.setAccessible(true);
+            Class<?> part = Class.forName("gg.essential.elementa.UIComponent", false, menu.getClass().getClassLoader());
+            cleaned = new WeakReference<>(Compat.screen(Minecraft.getInstance()));
+            boolean found = without(window.invoke(layer), part);
+            if (TEST) {
+                LOG.info("Lobby: Essential's player is {}", found ? "gone" : "not there");
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            cleaned = new WeakReference<>(Compat.screen(Minecraft.getInstance()));
+            LOG.info("Lobby: Essential's player stays: {}", e.toString());
+        }
+    }
+
+    private static boolean without(Object from, Class<?> part) throws ReflectiveOperationException {
+        for (Object child : List.copyOf((List<?>) part.getMethod("getChildren").invoke(from))) {
+            if (child.getClass().getSimpleName().equals("LeftSideBar")) {
+                part.getMethod("removeChild", part).invoke(from, child);
+                return true;
+            }
+            if (without(child, part)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int order(AbstractWidget widget) {
@@ -283,16 +349,16 @@ public final class Lobby {
         int column = EDGE;
         int row = 0;
         for (AbstractWidget widget : mods) {
-            if (widget.getWidth() > SIDE) {
-                widget.setWidth(SIDE);
+            if (widget.getWidth() > side) {
+                widget.setWidth(side);
             }
-            if (x > column && x + widget.getWidth() > column + SIDE) {
+            if (x > column && x + widget.getWidth() > column + side) {
                 x = column;
                 y += row + 2;
                 row = 0;
             }
             if (y + widget.getHeight() > bottom && y > top) { // the next column
-                column += SIDE + 4;
+                column += side + 4;
                 x = column;
                 y = top;
                 row = 0;
@@ -359,10 +425,6 @@ public final class Lobby {
             turning = null;
             return;
         }
-        Screen screen = Compat.screen(mc);
-        if (!screen.children().equals(arranged)) {
-            arrange(screen);
-        }
         cast(mc);
         if (friends != null) {
             int waiting = Friends.waiting();
@@ -377,7 +439,7 @@ public final class Lobby {
     /** Pixels for a block. */
     private static float scale(int w, int h) {
         double widest = (FIGURES.size() / 2) * APART + 0.5;
-        return (float) Math.min((floor(h) - 30) / 2.45, (w / 2.0 - SIDE - EDGE) / Math.max(widest, 0.8));
+        return (float) Math.min((floor(h) - 30) / 2.45, (w / 2.0 - side - EDGE) / Math.max(widest, 0.8));
     }
 
     private static int floor(int h) {
@@ -429,6 +491,9 @@ public final class Lobby {
             failed(e);
         }
         for (Figure figure : FIGURES.values()) {
+            if (figure.doll.loose()) {
+                continue; // nobody can read it then
+            }
             tag(g, font, theme, figure, (int) (w / 2.0 + figure.doll.x * scale), (int) (floor - (figure.doll.y + Doll.TALL / 2 + 0.16) * scale));
         }
         words(g, font, theme, w, floor);
@@ -542,7 +607,7 @@ public final class Lobby {
         if (x < 0) {
             return;
         }
-        String text = b.getMessage().getString().replaceAll("(\\.\\.\\.|\u2026)$", "");
+        String text = label(b);
         int color = !b.active ? 0xFF808080 : 0xFFFFFFFF;
         switch (place.look) {
             case BIGGEST, BIG -> {

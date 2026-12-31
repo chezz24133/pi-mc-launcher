@@ -32,6 +32,7 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 - Public parties that anyone can join. When the leader joins a server or world, the party goes along.
 - Your status on Discord, also with Legcord. See [Discord](#discord).
 - 59 emotes with music that other Pi Client players on your server see and hear.
+- A title screen with you on it: grab your player, throw it, dance, and your party stands next to you. Your faces talk and blink in calls.
 - [A website](#website) to write to and call your friends from any browser, with your Discord account.
 - Voice and video calls with friends, in the game and in the launcher: show your webcam, your game, a video, or what a camera in your world films, on screens you put anywhere.
 - Play YouTube, videos, live streams and web radio on a screen in your world, with sound. Others with Pi Client watch along on the same screen, at the same moment.
@@ -166,10 +167,13 @@ Friends is off until you turn it on, on the launcher's **Friends** page or with 
 - **Party:** up to 8 players with their own chat. They can join each other's worlds without being friends.
 - **Public party:** switch on **Public Party** on the **Friends** page, or in the game under pause menu > **Pi Friends** > **Party**, and choose how many can be in it. Everyone who uses Friends sees it and can join. Strangers in it can't call you, and only the leader's world opens to the party. Someone the leader removes can't come back without an invitation.
 - **Following the leader:** when the leader's game joins a server or a world in Friends, the games of the others go there too after 6 seconds, unless they press **Stay here**. If your game isn't running, the launcher offers to start it. Everyone needs the same Minecraft version. Pi Client tells the friends server which server the leader is on, and the party sees it. That server sees your internet address, as always when you join one, so think about whom you follow. Turn it off with **Follow the leader** in the Party tab. A public party is never taken to addresses in a home network.
+- **Party voice:** press **Party voice** on the title screen, **Voice** under **Pi Friends** > **Party**, or **Join** next to **Party Voice Chat** in the launcher and on the website. It stays open while the party lasts, also when only one is in it.
 - **Host a world:** open a single-player world, then pause menu > **Pi Friends** > **Worlds** > **Host this world**. Friends and your party can join, up to 8 players in all. Guests can't use commands.
 - **Public:** while this switch is on, everyone who uses Friends sees your world and can join it. It is off each time you start hosting. You can kick or block guests.
 - **Multiplayer screen:** worlds you can join are listed there too, below your saved servers.
 - **Emotes:** press B in the game and pick one of 59 dances, tricks and moods, or press B and then a number for a favorite. Right-click an emote to add it to your favorites. Move to stop. The moves and the music are Pi Client's own.
+- **Title screen:** your player and your party stand on it. Click one to make it hop, drag it to pick it up and throw it, and drag with the right button to turn it. The number keys start your favorite emotes, and the party sees them. **Singleplayer** and **Multiplayer** are at the bottom right, everything else is on the left. Buttons that other mods add, such as Mod Menu's, are listed there under **Mods**. For the usual title screen, turn off **Lobby title screen** in the Pi Client menu.
+- **Talking faces:** players blink, and during a call their mouth and eyebrows move while they talk. Pi Client looks for the eyes and mouth on the skin. If it is wrong or you want another look, press **Face** on the title screen or **My face** in a call and paint them yourself. Your friends and party see your face as you made it. Turn it off with **Talking faces**.
 - **Calls:** press N in the game and pick a friend or someone from your party, up to 8 in one call. Everyone starts with voice only. These buttons choose what the others see, and you can change it at any time:
   - **Webcam:** you. Needs Minecraft 26.3 or newer.
   - **My game:** what you see in the world, without your chat and menus.

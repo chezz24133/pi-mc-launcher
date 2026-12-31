@@ -161,9 +161,11 @@ function drawDash() {
   card("Online now", ...(online.length ? online.map((p) => person(p, about(p), [
     inParty.has(p.id) ? null : button("Party", () => order("invite", { id: p.id }), "quiet"),
     busy(p.id) ? null : button("Call", () => call(p.id)), button("Text", () => open(p.id), "quiet")])) : [make("p", {}, "None of your friends is online.")]));
-  card("Your party", ...(party.length ? party.map((p, i) => person(p, i ? "Member" : "Leader", [
+  card("Your party", ...(party.length ? party.map((p, i) => person(p, (i ? "Member" : "Leader") + (group.voice?.includes(p.id) ? ", in voice" : ""), [
     p.id === me.id ? button("Leave", () => order("leave"), "quiet") : leads ? button("Remove", () => order("kick", { id: p.id }), "quiet") : null]))
     : [make("p", {}, "You are not in a party. Invite a friend who is online, or open one for everybody.")]),
+    party.length ? button(group.voice?.includes(me.id) ? "Leave the voice chat" : "Join the voice chat",
+      () => order("voice", { on: !group.voice?.includes(me.id) })) : null,
     !party.length || leads ? button(group.public ? "Make the party private" : "Make the party public",
       () => order("party", { public: !group.public, most: group.most || 4 }), "quiet") : null);
   const parties = state.parties || [];

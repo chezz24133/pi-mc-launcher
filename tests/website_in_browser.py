@@ -244,6 +244,14 @@ def main() -> None:
 
         a.do("Page.navigate", url=url)
         a.wait("document.getElementById('status')?.textContent === 'Online as Ann'")
+        a.click("Make the party public")
+        a.wait("[...document.querySelectorAll('button')].some(b => b.textContent === 'Join the voice chat')")
+        a.click("Join the voice chat")
+        a.wait("document.querySelectorAll('.tile').length === 1")  # alone, and it stays open
+        a.shot("party-voice")
+        a.click("Leave the voice chat")
+        a.wait("document.getElementById('call').hidden")
+        print("The voice chat of a party opens and closes", flush=True)
         a.click("Bob", "#people")
         a.wait("document.getElementById('log').innerText.includes('hi Ann')")
         a.click("Log out")

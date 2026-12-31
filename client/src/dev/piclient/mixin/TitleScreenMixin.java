@@ -31,13 +31,17 @@ abstract class TitleScreenMixin extends Screen {
         if (Lobby.on()) {
             splash = null;
             Lobby.buttons(minecraft).forEach(this::addRenderableWidget);
-            Lobby.arrange(this);
             return;
         }
         Button button = Button.builder(Component.literal("Pi Friends"), b -> Compat.setScreen(minecraft, new FriendsScreen())).build();
         button.setWidth(70);
         button.setPosition(4, 4);
         addRenderableWidget(button);
+    }
+
+    @Inject(method = {"render", "extractRenderState"}, at = @At("HEAD"))
+    private void piclient$arrange(CallbackInfo ci) {
+        Lobby.ready(this);
     }
 
     /** The marks next to the Realms button. It is somewhere else now. */

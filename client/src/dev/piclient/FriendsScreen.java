@@ -310,7 +310,7 @@ public final class FriendsScreen extends BaseScreen {
     protected void draw(Canvas g, int mx, int my) {
         Theme theme = Settings.theme;
         if (minecraft.level == null) {
-            g.fill(0, 0, width, height, 0xFF000000 | theme.button());
+            g.fill(0, 0, width, height, 0x70000000);
         }
         int x = left();
         int w = inner();

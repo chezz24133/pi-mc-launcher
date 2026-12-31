@@ -134,6 +134,7 @@ def play(mc: str) -> None:
     started(third)
     time.sleep(15)
     third.shot("a-with-essential")
+    assert third.count("Essential's player is gone"), "there are two of Cat"
     for game in (first, third):
         assert not game.count("Lobby: can't draw"), f"{game.name}'s lobby is broken"
         print(game.name, "\n".join(re.findall(r".*(?:Mixin|mixin).*piclient.*", game.text())[:10]))

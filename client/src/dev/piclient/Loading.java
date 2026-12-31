@@ -14,11 +14,11 @@ public final class Loading {
     private static final int EDGE = 16;
     private static final int STEP = 8; // the corners of the bar are stairs of this size
     private static final int BLOCK = 40;
-    /** The logo turns twice, and when it is upright again it jumps twice. Then all over again. In seconds. */
-    private static final double SPIN = 0.85;
-    private static final double JUMP = 0.36;
-    private static final double SMALL_JUMP = 0.22;
-    private static final double AGAIN = 1.65;
+    /** The logo turns twice, swings back and forth until it is upright, and all over again. In seconds. */
+    private static final double SPIN = 0.75;
+    private static final double AGAIN = 1.7;
+    private static final double SWING = 2 * Math.PI / 0.42;
+    private static final double TOO_FAR = Math.toRadians(32);
     private static final Identifier LOGO = texture("logo");
     private static final Identifier TITLE = texture("title");
     /** Bars that are lit in each digit: top, upper left, upper right, middle, lower left, lower right, bottom. */
@@ -46,25 +46,13 @@ public final class Loading {
 
     private static void logo(Canvas g, double time) {
         double part = Math.min(1, time / SPIN);
-        double jumping = time - SPIN;
-        double high = jump(jumping, JUMP, 46) + jump(jumping - JUMP, SMALL_JUMP, 15);
-        double flat = landing(jumping, 0.1) + landing(jumping - JUMP, 0.16) + landing(jumping - JUMP - SMALL_JUMP, 0.07);
-        int wide = (int) Math.round(256 * (1 + flat));
-        int tall = (int) Math.round(256 * (1 - flat));
-        // Its lowest corner, 122 below the middle, stays on the ground while it is flat
-        g.push(720, (float) (220 - high + 122 * flat), 1, (float) (4 * Math.PI * part * part * (3 - 2 * part)));
-        g.picture(LOGO, -wide / 2, -tall / 2, wide, tall);
+        double swinging = Math.max(0, time - SPIN);
+        // It arrives with just the speed that the swinging begins with
+        double angle = 4 * Math.PI * part * part * (3 - 2 * part) + TOO_FAR * SWING * SPIN * part * part * (part - 1)
+                + TOO_FAR * Math.exp(-5 * swinging) * Math.sin(SWING * swinging);
+        g.push(720, 220, 1, (float) angle);
+        g.picture(LOGO, -128, -128, 256, 256);
         g.pop();
-    }
-
-    private static double jump(double time, double length, double height) {
-        double part = Math.clamp(time / length, 0, 1);
-        return 4 * height * part * (1 - part);
-    }
-
-    /** It is flattest at the moment it lands. */
-    private static double landing(double time, double most) {
-        return most * Math.max(0, 1 - Math.abs(time) / 0.07);
     }
 
     private static void bar(Canvas g, float progress) {

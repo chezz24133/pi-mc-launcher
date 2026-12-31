@@ -40,7 +40,7 @@ public final class Lobby {
     static final Logger LOG = LoggerFactory.getLogger("Pi Client");
     private static final boolean TEST = Boolean.getBoolean("piclient.test");
     private static final boolean NAKED = TEST && Boolean.getBoolean("piclient.test.naked"); // to see what the body underneath is good for
-    private static final boolean APART = TEST && Boolean.getBoolean("piclient.test.apart"); // the same for how both keep together
+    private static final boolean UNLIKE = TEST && Boolean.getBoolean("piclient.test.apart"); // the same for how both keep together
     private static final int EDGE = 8;
     private static final int BIG_W = 132;
     private static final int BIG_H = 26;
@@ -554,7 +554,7 @@ public final class Lobby {
         ((Emotes.Holder) s).piclient$look(((Emotes.Holder) of).piclient$look());
         ((Emotes.Holder) s).piclient$solid(true);
         Emotes.Twin twin = new Emotes.Twin();
-        if (APART) {
+        if (UNLIKE) {
             return s;
         }
         ((Emotes.Holder) s).piclient$twin(twin);

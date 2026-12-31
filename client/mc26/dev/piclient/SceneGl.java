@@ -209,12 +209,12 @@ final class SceneGl {
         throw new NoSuchMethodException(kind.getSimpleName());
     }
 
-    static void draw(Minecraft mc, Matrix4f view) throws ReflectiveOperationException {
+    static void draw(Minecraft mc, Matrix4f view, float fov) throws ReflectiveOperationException {
         if (pipeline == null) {
             prepare();
         }
         RenderTarget target = Compat.mainTarget(mc);
-        projection.setupPerspective(0.1f, 1000, Scene.FOV, target.width, target.height);
+        projection.setupPerspective(0.1f, 1000, fov, target.width, target.height);
         RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(projection), ProjectionType.PERSPECTIVE);
         GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(view, new Vector4f(1, 1, 1, 1));
         RenderSystem.AutoStorageIndexBuffer indexes = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);

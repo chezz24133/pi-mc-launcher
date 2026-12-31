@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.PlainTextButton;
@@ -50,6 +51,8 @@ public final class Lobby {
     private static final List<String> USUAL = List.of("wave", "pixel_bounce", "backflip", "disco_miner", "clap", "jelly_legs");
     private static final boolean METEOR = FabricLoader.getInstance().isModLoaded("meteor-client"); // writes at the top right
     private static final double APART = 0.95; // blocks between two players
+    private static final double BACK = 0.6; // and between two rows
+    private static final double NEAREST = 0.75; // blocks from the camera
     /** The game's own buttons for the column, in this order. */
     private static final List<String> SIDE_KEYS = List.of("menu.options", "menu.online", "options.language", "options.accessibility",
             "accessibility.onboarding.accessibility.button", "gui.friends", "menu.resetdemo", "menu.quit");
@@ -100,6 +103,7 @@ public final class Lobby {
             Lobby.draw(g, mouseX, mouseY);
         }
     };
+    private static net.minecraft.client.gui.components.Button play; // the place itself, if it is in one of your worlds
     private static net.minecraft.client.gui.components.Button voice;
     private static net.minecraft.client.gui.components.Button mic;
     private static net.minecraft.client.gui.components.Button friends;
@@ -110,8 +114,13 @@ public final class Lobby {
     private static boolean broken;
     private static long drawnAt;
     private static boolean came;
+    private static boolean playable;
+    private static Place3d.Home checked;
+    private static boolean found;
 
     // The mouse
+    private static double realX; // also over a menu of Essential, which tells everyone else that the mouse is far away
+    private static double realY;
     private static Figure held;
     private static Figure turning;
     private static long pressedAt;
@@ -155,6 +164,8 @@ public final class Lobby {
         List<net.minecraft.client.gui.components.Button> list = new ArrayList<>();
         CHIPS.clear();
         arranged = List.of();
+        checked = null;
+        list.add(play = button("Play here", () -> Enter.start(mc)));
         list.add(friends = button("Friends", () -> Compat.setScreen(mc, new FriendsScreen())));
         list.add(button("Emotes", () -> Compat.setScreen(mc, new EmoteScreen())));
         list.add(button("Face", () -> Compat.setScreen(mc, new FaceScreen(null))));
@@ -220,8 +231,10 @@ public final class Lobby {
             }
             String key = key(widget);
             String text = widget.getMessage().getString();
-            if (key.equals("menu.singleplayer") || key.equals("menu.playdemo")) {
-                put(widget, w - EDGE - BIG_W, bigY, BIG_W, BIG_H, Look.BIGGEST, drawn);
+            if (widget == play) {
+                put(widget, playable ? w - EDGE - BIG_W : -200, bigY - BIG_H - 4, BIG_W, BIG_H, Look.BIGGEST, drawn);
+            } else if (key.equals("menu.singleplayer") || key.equals("menu.playdemo")) {
+                put(widget, w - EDGE - BIG_W, bigY, BIG_W, BIG_H, playable ? Look.BIG : Look.BIGGEST, drawn);
             } else if (key.equals("menu.multiplayer")) {
                 put(widget, w - EDGE - BIG_W, bigY + BIG_H + 4, BIG_W, BIG_H, Look.BIG, drawn);
             } else if (SIDE_KEYS.stream().anyMatch(key::startsWith)) {
@@ -324,13 +337,39 @@ public final class Lobby {
      * is made, and add theirs next to them.
      */
     public static void ready(Screen screen) {
-        if (on() && !screen.children().equals(arranged)) {
+        boolean can = playable();
+        if (play != null) {
+            play.active = can;
+        }
+        if (Enter.on()) {
+            for (GuiEventListener child : screen.children()) {
+                if (child instanceof AbstractWidget widget) {
+                    widget.setAlpha((float) Math.max(0.02, Enter.menu())); // also those of other mods
+                    if (Enter.menu() < 0.05) {
+                        ((WidgetAccessor) widget).piclient$visible(false);
+                    }
+                }
+            }
+            return;
+        }
+        if (on() && (can != playable || !screen.children().equals(arranged))) {
+            playable = can;
             essential = null;
             arrange(screen);
         }
         if (on() && essential != null && EssentialBar.remove(essential) && TEST) { // it can come later than its stand-ins
             LOG.info("Lobby: Essential's left side is gone");
         }
+    }
+
+    /** The world of this place is still there. */
+    private static boolean playable() {
+        Place3d.Home home = Scene.home();
+        if (home != checked) {
+            checked = home;
+            found = home != null && Backstage.exists(Minecraft.getInstance(), home.world());
+        }
+        return found;
     }
 
     private static int order(AbstractWidget widget) {
@@ -418,7 +457,7 @@ public final class Lobby {
     }
 
     static void tick(Minecraft mc) {
-        if (!open()) {
+        if (!open() || Enter.on()) {
             if (held != null) {
                 held.doll.drop();
                 held = null;
@@ -447,9 +486,31 @@ public final class Lobby {
         return h - Math.max(46, h / 5);
     }
 
-    private static void draw(Canvas g, int mx, int my) {
+    /** Without the title screen, on the way into the world. */
+    static void enter(Canvas g) {
+        draw(g, g.width() / 2, g.height() / 2);
+    }
+
+    /** Where everyone belongs: how far to the right, and how far back. */
+    static Map<UUID, double[]> places() {
+        Map<UUID, double[]> places = new LinkedHashMap<>();
+        FIGURES.values().forEach(f -> places.put(f.uuid, new double[] {f.doll.home, f.row * BACK}));
+        return places;
+    }
+
+    static boolean settled() {
+        return FIGURES.values().stream().allMatch(f -> f.doll.settled());
+    }
+
+    private static void draw(Canvas whole, int seenX, int seenY) {
         Minecraft mc = Minecraft.getInstance();
         Font font = mc.font;
+        boolean away = seenX < -10_000;
+        int mx = away ? (int) MouseHandler.getScaledXPos(mc.getWindow(), realX) : seenX;
+        int my = away ? (int) MouseHandler.getScaledYPos(mc.getWindow(), realY) : seenY;
+        boolean entering = Enter.on();
+        double turn = Enter.around();
+        Canvas g = whole.fading(Enter.menu());
         Theme theme = Settings.theme;
         int w = g.width();
         int h = g.height();
@@ -460,16 +521,23 @@ public final class Lobby {
         int floor = floor(h);
         double toX = (mx - w / 2.0) / scale;
         double toY = (floor - my) / scale;
+        if (entering && held != null) {
+            held.doll.drop();
+            held = null;
+        }
         mouse(mx, my);
         long now = System.nanoTime();
         double passed = drawnAt == 0 ? 0 : (now - drawnAt) / 1e9;
         drawnAt = now;
         for (Figure figure : FIGURES.values()) {
+            figure.doll.hurry = entering;
             figure.doll.wide = w / 2.0 / scale;
             figure.doll.high = floor / scale;
             figure.doll.move(passed, toX, toY);
         }
-        Scene.aim(scale, floor, w, h, mx);
+        Scene.View view = Scene.aim(scale, floor, w, h, mx);
+        scale = (float) view.scale();
+        floor = (int) Math.round(view.floor());
         boolean ground = Scene.shown();
         g.gradient(0, 0, w, h / 3, ground ? 0x40000000 : 0x70000000, 0);
         g.gradient(0, h / 2, w, h, 0, ground ? 0x40000000 : 0xB0000000);
@@ -477,25 +545,31 @@ public final class Lobby {
             stage(g, w / 2, floor, (int) (scale * Math.max(1.35, (FIGURES.size() / 2) * APART + 0.8)), theme);
         }
         List<Actor> actors = new ArrayList<>();
-        float middle = (floor - h / 2f) / scale; // the floor, seen from the middle of the screen
+        float middle = (float) (view.floor() - h / 2.0) / scale; // the floor, seen from the middle of the screen
         for (Figure figure : FIGURES.values()) {
             Doll doll = figure.doll;
+            if (entering && view.far() < NEAREST) {
+                break; // the camera is in your head
+            }
             int x = (int) (w / 2.0 + doll.x * scale);
             double high = Math.max(0, doll.y - Doll.MIDDLE);
             oval(g, x, floor, (int) (scale * Math.max(0.12, 0.38 - high * 0.12)), Math.max(2, (int) (scale * 0.07)), (int) Math.max(30, 110 - high * 50) << 24);
-            dress(figure, toX, toY, now);
+            dress(figure, toX, toY, now, turn);
             // On a big screen it would otherwise reach out of the space that a menu has for it, and be cut off
             float most = 400 / (scale * mc.getWindow().getGuiScale());
-            float back = figure == held ? -Math.min(1.1f, most) : Math.min(figure.row * 0.6f, most);
+            float back = figure == held ? -Math.min(1.1f, most) : Math.min(figure.row * (float) BACK, most);
             actors.add(new Actor(figure.state, NAKED ? null : under(figure.under, figure.state), (float) doll.x, (float) doll.y - middle, back, (float) Doll.MIDDLE));
         }
-        AvatarRenderState all = new AvatarRenderState();
-        all.entityType = Compat.playerType();
-        ((Emotes.Holder) all).piclient$cast(actors);
-        try {
-            g.players(all, scale, 0, 0, w, h);
-        } catch (RuntimeException e) {
-            failed(e);
+        if (!actors.isEmpty()) {
+            players(g, actors, scale, w, h);
+        }
+        if (Enter.slow()) {
+            String line = "Your world is loading" + ".".repeat((int) (now / 400_000_000 % 4));
+            whole.text(font, line, w / 2 - font.width("Your world is loading") / 2, h - 24, 0xFFFFFFFF, true);
+            return;
+        }
+        if (g.seen() <= 0) {
+            return;
         }
         for (Figure figure : FIGURES.values()) {
             if (figure.doll.loose()) {
@@ -505,7 +579,18 @@ public final class Lobby {
         }
         words(g, font, theme, w, floor);
         for (Place place : PLACES) {
-            draw(g, font, theme, place, place.widget.active && place.widget.isMouseOver(mx, my) && held == null);
+            draw(g, font, theme, place, !entering && place.widget.active && place.widget.isMouseOver(seenX, seenY) && held == null);
+        }
+    }
+
+    private static void players(Canvas g, List<Actor> actors, float scale, int w, int h) {
+        AvatarRenderState all = new AvatarRenderState();
+        all.entityType = Compat.playerType();
+        ((Emotes.Holder) all).piclient$cast(actors);
+        try {
+            g.players(all, scale, 0, 0, w, h);
+        } catch (RuntimeException e) {
+            failed(e);
         }
     }
 
@@ -573,7 +658,7 @@ public final class Lobby {
     }
 
     /** Puts everything the game wants to know about a player into its state. */
-    private static void dress(Figure figure, double toX, double toY, long now) {
+    private static void dress(Figure figure, double toX, double toY, long now, double turn) {
         AvatarRenderState s = figure.state;
         Doll doll = figure.doll;
         stand(s, figure.skin(), now / 1e9 + (figure.uuid.hashCode() & 63));
@@ -582,10 +667,10 @@ public final class Lobby {
         s.walkAnimationSpeed = (float) doll.pace();
         // Everyone looks at the mouse, you a bit more than the others. Whoever is held looks at you
         boolean me = Emotes.isMe(figure.uuid);
-        double much = doll.sees() * (me ? 1 : 0.55);
+        double much = doll.sees() * (me ? 1 : 0.55) * (1 - turn);
         double side = Math.atan((toX - doll.x) / 1.6) * much;
         double up = Math.atan((toY - doll.y - 0.7) / 1.6) * much;
-        s.bodyRot = doll.limp() ? 180 : (float) (180 - doll.facing() * 65 - side * 18 + Math.toDegrees(doll.turned()));
+        s.bodyRot = doll.limp() ? 180 : (float) (180 - doll.facing() * 65 - side * 18 + Math.toDegrees(doll.turned()) + 180 * turn);
         s.yRot = doll.limp() ? 0 : (float) (-side * 28 + doll.facing() * 30);
         s.xRot = (float) (-up * 24);
         Emotes.Holder holder = (Emotes.Holder) s;
@@ -689,6 +774,9 @@ public final class Lobby {
     }
 
     public static boolean clicked(Screen screen, double mx, double my, int button) {
+        if (Enter.on()) {
+            return true; // nobody is picked up any more
+        }
         for (GuiEventListener child : screen.children()) {
             if (child.isMouseOver(mx, my)) {
                 return false;
@@ -724,6 +812,12 @@ public final class Lobby {
         }
     }
 
+    /** In pixels of the window. */
+    public static void moved(double x, double y) {
+        realX = x;
+        realY = y;
+    }
+
     private static void mouse(int mx, int my) {
         if (held != null) {
             farthest = Math.max(farthest, Math.hypot(mx - pressedX, my - pressedY));
@@ -750,6 +844,9 @@ public final class Lobby {
 
     /** Returns true if the key press was used up. */
     static boolean key(Minecraft mc, int key, boolean repeat) {
+        if (Enter.on()) {
+            return true;
+        }
         if (key == Settings.menuKey || key == Settings.emoteKey || key == Settings.callKey) {
             if (!repeat) {
                 Compat.setScreen(mc, key == Settings.menuKey ? new MenuScreen() : key == Settings.emoteKey ? new EmoteScreen() : new CallScreen());

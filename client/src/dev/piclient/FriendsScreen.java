@@ -71,7 +71,7 @@ public final class FriendsScreen extends BaseScreen {
 
     /** Where the list starts, below the tabs and what is above it. */
     private int listY() {
-        boolean switches = tab == Tab.FRIENDS || tab == Tab.PARTY || tab == Tab.WORLDS && minecraft.getSingleplayerServer() != null;
+        boolean switches = tab == Tab.FRIENDS || tab == Tab.PARTY || tab == Tab.WORLDS && minecraft.level != null && minecraft.getSingleplayerServer() != null;
         return top() + 48 + (switches ? ROW + 6 : 0);
     }
 
@@ -253,7 +253,7 @@ public final class FriendsScreen extends BaseScreen {
                         "Go along when the leader joins a server or world", () -> Feature.FOLLOW.set(!Feature.FOLLOW.on())));
             }
         }
-        if (tab == Tab.WORLDS && minecraft.getSingleplayerServer() != null) {
+        if (tab == Tab.WORLDS && minecraft.level != null && minecraft.getSingleplayerServer() != null) {
             int half = (w - GAP) / 2;
             list.add(new Button(x, top() + 48, half, ROW, Friends.hosting ? "Stop hosting" : "Host this world", Friends.hosting,
                     Friends.hosting ? "Everyone else has to leave" : "Friends and your party can join", () -> {

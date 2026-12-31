@@ -28,6 +28,7 @@ public final class Places {
     static final int LONGEST_NAME = 24;
     private static final int[] COLORS = {0xFFFF8A3D, 0xFF3DB2FF, 0xFF5FCB64, 0xFFF2C230, 0xFFB07CFF, 0xFFF0467A, 0xFFFFFFFF};
     private static final int DEATH_COLOR = 5;
+    private static final String LEFT = "Where you left";
     private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("pi-client-places.json");
@@ -85,10 +86,14 @@ public final class Places {
     private static String world(Minecraft mc) {
         IntegratedServer own = mc.getSingleplayerServer();
         if (own != null) {
-            return "world " + own.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName();
+            return "world " + folder(own);
         }
         ServerData server = mc.getCurrentServer();
         return server == null ? "other" : "server " + server.ip.toLowerCase(Locale.ROOT);
+    }
+
+    static String folder(IntegratedServer own) {
+        return own.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
     }
 
     private static String dimension(Minecraft mc) {
@@ -109,6 +114,21 @@ public final class Places {
 
     private static boolean taken(String name) {
         return here.stream().anyMatch(p -> p.name.equals(name));
+    }
+
+    /** Where you were before you came from the title screen to another place. The next time moves it, unless it was renamed. */
+    static void left(Minecraft mc, String dimension, Vec3 at) {
+        tick(mc);
+        here.removeIf(p -> p.name.equals(LEFT));
+        Place place = new Place();
+        place.name = LEFT;
+        place.color = 1;
+        place.dimension = dimension;
+        place.x = (int) Math.floor(at.x);
+        place.y = (int) Math.floor(at.y);
+        place.z = (int) Math.floor(at.z);
+        here.addFirst(place);
+        save();
     }
 
     static void died(Minecraft mc) {

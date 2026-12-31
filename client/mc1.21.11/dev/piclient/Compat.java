@@ -1,5 +1,9 @@
 package dev.piclient;
 
+import com.mojang.serialization.Dynamic;
+import net.minecraft.server.WorldStem;
+import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
 import net.minecraft.world.entity.EntityType;
 import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
@@ -140,5 +144,18 @@ public final class Compat {
     /** For a skin of which every pixel is there or not. */
     public static RenderType solid(Identifier texture) {
         return RenderTypes.entityCutoutNoCull(texture);
+    }
+
+    /** Null: opening it would ask something first. On a thread of its own. */
+    static WorldStem readWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs) throws Exception {
+        Dynamic<?> data = access.getDataTag();
+        if (!Backstage.plain(access.getSummary(data))) {
+            return null;
+        }
+        return Backstage.plain(mc.createWorldOpenFlows().loadWorldStem(data, false, packs), WorldStem::worldData);
+    }
+
+    static void openWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs, WorldStem stem) {
+        mc.doWorldLoad(access, packs, stem, false);
     }
 }

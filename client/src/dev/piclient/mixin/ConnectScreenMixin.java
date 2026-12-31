@@ -1,5 +1,6 @@
 package dev.piclient.mixin;
 
+import dev.piclient.Backstage;
 import dev.piclient.ServerMods;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -17,6 +18,7 @@ abstract class ConnectScreenMixin {
     @Inject(method = "startConnecting", at = @At("HEAD"))
     private static void piclient$remember(Screen parent, Minecraft mc, ServerAddress address, ServerData data, boolean quickPlay,
             TransferState transfer, CallbackInfo ci) {
+        Backstage.leave(mc, true);
         ServerMods.connecting(data.ip);
     }
 }

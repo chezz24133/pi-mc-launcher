@@ -496,8 +496,8 @@ public final class Friends {
     /** Not while a world is loading, saving or being connected to. */
     private static boolean canLeave(Minecraft mc) {
         Screen screen = Compat.screen(mc);
-        return mc.player != null || !Compat.loading(mc) && (screen instanceof TitleScreen || screen instanceof FriendsScreen || screen instanceof FollowScreen
-                || screen instanceof DisconnectedScreen || screen instanceof JoinMultiplayerScreen);
+        return !Enter.on() && (mc.player != null || !Compat.loading(mc) && (screen instanceof TitleScreen || screen instanceof FriendsScreen || screen instanceof FollowScreen
+                || screen instanceof DisconnectedScreen || screen instanceof JoinMultiplayerScreen));
     }
 
     /** Worlds you can join with this version of the game, those of friends first. */

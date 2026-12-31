@@ -116,7 +116,7 @@ final class SceneGl {
         }
     }
 
-    static void draw(Minecraft mc, Matrix4f view) throws ReflectiveOperationException {
+    static void draw(Minecraft mc, Matrix4f view, float fov) throws ReflectiveOperationException {
         if (pipeline == null) {
             Identifier shader = Identifier.fromNamespaceAndPath(Bloom.NAMESPACE, "post/scene");
             projection = new CachedPerspectiveProjectionMatrixBuffer("pi client place", 0.1f, 1000);
@@ -128,7 +128,7 @@ final class SceneGl {
                     .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS).build();
         }
         RenderTarget target = Compat.mainTarget(mc);
-        RenderSystem.setProjectionMatrix(projection.getBuffer(target.width, target.height, Scene.FOV), ProjectionType.PERSPECTIVE);
+        RenderSystem.setProjectionMatrix(projection.getBuffer(target.width, target.height, fov), ProjectionType.PERSPECTIVE);
         GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(view, new Vector4f(1, 1, 1, 1), new Vector3f(), new Matrix4f());
         RenderSystem.AutoStorageIndexBuffer indexes = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
         int most = count / 4 * 6;

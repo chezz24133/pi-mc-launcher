@@ -42,6 +42,9 @@ public final class PiClient {
         Emotes.tick(mc);
         Lobby.tick(mc);
         Scene.tick(mc);
+        Backstage.tick(mc);
+        Enter.tick(mc);
+        Enter.remember(mc);
         Capture.tick(mc);
         Props.tick(mc);
         Call.tick(mc);

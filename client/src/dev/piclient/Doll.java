@@ -33,6 +33,8 @@ final class Doll {
     private double facing;
     private double turned; // by the player, around its own axis
     private double sees = 1;
+    /** Has to stand at home soon, looking to the front. */
+    boolean hurry;
     /** Half the width of the stage, and its height. */
     double wide = 3;
     double high = 3;
@@ -64,6 +66,10 @@ final class Doll {
     /** From 0 to 1: how much it looks at things. */
     double sees() {
         return sees;
+    }
+
+    boolean settled() {
+        return state == State.STANDS && Math.abs(home - x) < 0.02 && Math.abs(turned) < 0.03;
     }
 
     double steps() {
@@ -155,10 +161,13 @@ final class Doll {
             y = body.y() - CHEST;
             limpFor = held() ? 0 : limpFor + time;
             sees = 0;
-            if (!held() && (body.calm() || limpFor > 6)) {
-                rise(0.8);
+            if (!held() && (body.calm() || limpFor > (hurry ? 0.7 : 6))) {
+                rise(hurry ? 0.45 : 0.8);
             }
             return;
+        }
+        if (hurry) {
+            turned -= turned * Math.min(1, time * 6);
         }
         left += time;
         while (left >= STEP) {

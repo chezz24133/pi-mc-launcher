@@ -40,6 +40,11 @@ public final class Scene {
     private static double way = USUAL_WAY;
     private static double height = USUAL_HEIGHT;
     private static double lookX;
+    private static double fly; // from 0 to 1, see Enter
+    private static float wide = FOV;
+
+    /** Pixels for a block at the feet, where those are on the screen, and how far away. */
+    record View(double scale, double floor, double far) {}
 
     private Scene() {}
 
@@ -50,6 +55,11 @@ public final class Scene {
     /** The place is on the screen, with its own ground under the players. */
     static boolean shown() {
         return on() && place != null;
+    }
+
+    /** Where the place is in one of your worlds, or null. */
+    static Place3d.Home home() {
+        return shown() && place.home != null && Settings.scene.equals(wanted) ? place.home : null;
     }
 
     static String problem() {
@@ -122,18 +132,30 @@ public final class Scene {
     }
 
     /** So that the ground is where the players of the lobby stand. scale: pixels for a block. floor and h: also in pixels. */
-    static void aim(double scale, double floor, double w, double h, double mx) {
+    static View aim(double scale, double floor, double w, double h, double mx) {
         double far = h / (2 * SLOPE * scale);
         double below = (floor / h * 2 - 1) * SLOPE;
         way = far * (Math.cos(DOWN) - below * Math.sin(DOWN));
         height = far * (Math.sin(DOWN) + below * Math.cos(DOWN));
         lookX += (Math.clamp(mx / w * 2 - 1, -1, 1) - lookX) * 0.04;
+        fly = Enter.way();
+        wide = FOV;
+        if (fly == 0) {
+            return new View(scale, floor, way);
+        }
+        way *= 1 - fly;
+        height += (Enter.EYES - height) * fly;
+        wide = (float) (FOV + (Minecraft.getInstance().options.fov().get() - FOV) * fly);
+        double down = DOWN * (1 - fly);
+        double deep = Math.max(0.2, way * Math.cos(down) + height * Math.sin(down));
+        double focus = h / 2 / Math.tan(Math.toRadians(wide / 2));
+        return new View(focus / deep, h / 2 - (way * Math.sin(down) - height * Math.cos(down)) / deep * focus, way);
     }
 
     /** Instead of the picture behind menus. Returns false if that should be drawn. */
     public static boolean draw() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level != null || !on()) {
+        if (mc.level != null && !Enter.on() || !on()) {
             return false;
         }
         try {
@@ -151,6 +173,7 @@ public final class Scene {
                     place.y = built.place.y;
                     place.z = built.place.z;
                     place.yaw = built.place.yaw;
+                    place.home = built.place.home;
                     if (TEST) {
                         Lobby.LOG.info("Lobby: place with {} faces", built.corners.limit() / Mesh3d.CORNER / 4);
                     }
@@ -160,10 +183,10 @@ public final class Scene {
                 return false;
             }
             double time = System.nanoTime() / 1e9;
-            double turn = Math.toRadians(place.yaw + 2.6 * Math.sin(time / 9) + 2 * lookX);
-            Matrix4f view = new Matrix4f().rotateX((float) DOWN).rotateY((float) (turn + Math.PI))
+            double turn = Math.toRadians(place.yaw + (2.6 * Math.sin(time / 9) + 2 * lookX) * (1 - fly));
+            Matrix4f view = new Matrix4f().rotateX((float) (DOWN * (1 - fly))).rotateY((float) (turn + Math.PI))
                     .translate((float) -(place.x + Math.sin(turn) * way), (float) -(place.y + height), (float) -(place.z - Math.cos(turn) * way));
-            SceneGl.draw(mc, view);
+            SceneGl.draw(mc, view, wide);
             return true;
         } catch (ReflectiveOperationException | RuntimeException e) {
             broken = true;

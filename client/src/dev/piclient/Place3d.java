@@ -46,6 +46,12 @@ final class Place3d {
 
     enum Sky { OPEN, NETHER, END }
 
+    /** The own world this was captured in, and the feet in there. */
+    record Home(String world, String dimension, double x, double y, double z, float yaw) {}
+
+    /** Null: captured on a server, or before this was saved. */
+    Home home;
+
     Place3d(int w, int h, int d) {
         if (w < 1 || h < 1 || d < 1 || (long) w * h * d > MOST_BLOCKS) {
             throw new IllegalArgumentException("A place of " + w + "x" + h + "x" + d);
@@ -171,6 +177,13 @@ final class Place3d {
         all.putInt("time", time);
         all.putString("sky", sky.name());
         all.putIntArray("spot", new int[] {(int) Math.round(x * 100), (int) Math.round(y * 100), (int) Math.round(z * 100), (int) Math.round(yaw * 100)});
+        if (home != null) {
+            all.putString("world", home.world);
+            all.putString("dimension", home.dimension);
+            all.putDouble("x", home.x);
+            all.putDouble("y", home.y);
+            all.putDouble("z", home.z);
+        }
         ListTag names = new ListTag();
         palette.forEach(state -> names.add(StringTag.valueOf(name(state))));
         all.put("palette", names);
@@ -223,6 +236,11 @@ final class Place3d {
             place.yaw = spot[3] / 100.0;
             place.time = Math.floorMod(all.getIntOr("time", 5000), 24000);
             place.sky = Sky.valueOf(all.getStringOr("sky", "OPEN"));
+            String world = all.getStringOr("world", "");
+            if (!world.isEmpty()) {
+                place.home = new Home(world, all.getStringOr("dimension", "minecraft:overworld"), all.getDoubleOr("x", 0), all.getDoubleOr("y", 0),
+                        all.getDoubleOr("z", 0), (float) place.yaw);
+            }
             return place;
         } catch (IllegalArgumentException e) {
             throw new IOException("Not a place: " + file.getFileName(), e);

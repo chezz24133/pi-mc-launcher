@@ -51,7 +51,8 @@ public final class ScenesScreen extends BaseScreen {
         scroll = Math.clamp(scroll, 0, Math.max(0, names.size() - rows()));
         g.fill(0, 0, WIDE + 16, height, theme.panel());
         g.text(font, "Behind the title screen", 8, 12, theme.accent(), false);
-        String about = Scene.problem().isEmpty() ? "" : Scene.problem();
+        String about = Scene.problem().isEmpty() && saved.contains(Settings.scene) && Scene.shown() && Scene.home() == null
+                ? "To play it from the title screen, capture it again in your own world" : Scene.problem();
         for (int i = scroll; i < Math.min(names.size(), scroll + rows()); i++) {
             Button b = button(names.get(i), i);
             boolean hover = b.has(mx, my);

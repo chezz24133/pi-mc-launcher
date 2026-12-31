@@ -1,5 +1,11 @@
 package dev.piclient;
 
+import com.mojang.serialization.Dynamic;
+import net.minecraft.server.WorldStem;
+import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
+import java.util.Optional;
+import net.minecraft.world.level.storage.LevelSummary;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -160,5 +166,19 @@ public final class Compat {
     /** For a skin of which every pixel is there or not. */
     public static RenderType solid(Identifier texture) {
         return RenderTypes.entityCutout(texture);
+    }
+
+    /** Null: opening it would ask something first. On a thread of its own. */
+    static WorldStem readWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs) throws Exception {
+        Dynamic<?> data = access.getUnfixedDataTag(false);
+        LevelSummary about = access.fixAndGetSummaryFromTag(data);
+        if (about.requiresFileFixing() || !Backstage.plain(about)) {
+            return null;
+        }
+        return Backstage.plain(mc.createWorldOpenFlows().loadWorldStem(access, data, false, packs), s -> s.worldDataAndGenSettings().data());
+    }
+
+    static void openWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs, WorldStem stem) {
+        mc.doWorldLoad(access, packs, stem, Optional.empty(), false);
     }
 }

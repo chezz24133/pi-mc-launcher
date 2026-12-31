@@ -11,7 +11,20 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /** The few drawing calls Pi Client needs, under one name for every Minecraft version. */
-public record Canvas(GuiGraphics g) implements Loading.Paper {
+public record Canvas(GuiGraphics g, double seen) implements Loading.Paper {
+    public Canvas(GuiGraphics g) {
+        this(g, 1);
+    }
+
+    /** The same, but everything except for pictures is partly gone. */
+    Canvas fading(double seen) {
+        return new Canvas(g, seen);
+    }
+
+    private int color(int color) {
+        return seen >= 1 ? color : (int) ((color >>> 24) * seen) << 24 | color & 0xFFFFFF;
+    }
+
     public int width() {
         return g.guiWidth();
     }
@@ -21,15 +34,17 @@ public record Canvas(GuiGraphics g) implements Loading.Paper {
     }
 
     public void fill(int x1, int y1, int x2, int y2, int color) {
-        g.fill(x1, y1, x2, y2, color);
+        g.fill(x1, y1, x2, y2, color(color));
     }
 
     public void outline(int x, int y, int w, int h, int color) {
-        g.renderOutline(x, y, w, h, color);
+        g.renderOutline(x, y, w, h, color(color));
     }
 
     public void text(Font font, String text, int x, int y, int color, boolean shadow) {
-        g.drawString(font, text, x, y, color, shadow);
+        if (seen > 0.05) { // nearly nothing would count as all of it
+            g.drawString(font, text, x, y, color(color), shadow);
+        }
     }
 
     /** The picture of a player in a call. */
@@ -47,7 +62,7 @@ public record Canvas(GuiGraphics g) implements Loading.Paper {
     }
 
     public void gradient(int x1, int y1, int x2, int y2, int top, int bottom) {
-        g.fillGradient(x1, y1, x2, y2, top, bottom);
+        g.fillGradient(x1, y1, x2, y2, color(top), color(bottom));
     }
 
     /** Draw at (0, 0) in the given place and size until {@link #pop}. */

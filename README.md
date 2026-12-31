@@ -150,6 +150,8 @@ While the launcher or a game it started is open, Discord shows it: whether you a
 
 This works with Discord on Linux and Windows, and with programs that listen the same way, such as Legcord and Vesktop. Nothing has to be set up. Minecraft's own entry stays away, because the launcher starts the game without the text that Discord looks for. To turn it all off, use **Discord Status** in the settings (the gear). Then Discord finds Minecraft by itself again.
 
+**Overlay on Linux, also Raspberry Pi:** Discord's new app can draw its overlay over the game. Legcord and Vesktop have none. Open Discord before you press Play, and turn the overlay on in Discord's own settings. The launcher then starts the game so that Discord can find it and its window, through X11 if Discord uses that. Discord may show Minecraft as a second status; to avoid that, turn off **Discord Overlay** in the launcher's settings.
+
 You don't see the button on your own status; Discord only shows it to others.
 
 ## Website

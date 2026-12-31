@@ -384,6 +384,7 @@ class LauncherConfig:
     notify_off: List[str] = field(default_factory=list)  # kinds of notifications the player switched off
     background: bool = False  # closing the window only hides it
     discord: bool = True  # show on Discord what you play
+    discord_overlay: bool = True  # let Discord draw over the game, on Linux
     friends: bool = False  # connect to the friends server
     friends_server: str = FRIENDS_SERVER
     microsoft_app_id: str = ""  # your own app at Microsoft, for signing in through the browser
@@ -613,6 +614,7 @@ def load_config(paths: LauncherPaths) -> LauncherConfig:
         notify_off=[str(kind) for kind in off] if isinstance(off := raw.get("notify_off"), list) else [],
         background=bool(raw.get("background", False)),
         discord=bool(raw.get("discord", True)),
+        discord_overlay=bool(raw.get("discord_overlay", True)),
         friends=bool(raw.get("friends", False)),
         microsoft_app_id=str(raw.get("microsoft_app_id") or ""),
         friends_server=server if re.fullmatch(r"wss?://[^/\s]+", server) else FRIENDS_SERVER,
@@ -642,6 +644,7 @@ def save_config(paths: LauncherPaths, cfg: LauncherConfig) -> None:
         "notify_off": cfg.notify_off,
         "background": cfg.background,
         "discord": cfg.discord,
+        "discord_overlay": cfg.discord_overlay,
         "friends": cfg.friends,
         "friends_server": cfg.friends_server,
         "microsoft_app_id": cfg.microsoft_app_id,

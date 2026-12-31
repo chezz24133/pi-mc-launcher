@@ -55,6 +55,28 @@ def hide_game(jvm_args: List[str], main_class: str) -> str:
     return main_class.replace(".", "/") if main_class == MAIN_CLASS else main_class
 
 
+def overlay(proc: Path = Path("/proc")) -> str:
+    """How a running Discord draws over games on Linux: "x11", "wayland", or "" without a Discord that can. Only its own newer app can."""
+    if not sys.platform.startswith("linux"):
+        return ""
+    for process in proc.glob("[0-9]*"):
+        try:
+            if (process / "comm").read_text().strip() != "discord-phoenix":
+                continue
+            own = (process / "environ").read_bytes().split(b"\0")
+        except OSError:  # over by now, or someone else's
+            continue
+        return "wayland" if any(entry.startswith(b"WAYLAND_DISPLAY=") and entry[16:] for entry in own) else "x11"
+    return ""
+
+
+def show_window_to_x11(env: Dict[str, str]) -> None:
+    """A Discord that runs with X11 can't find a game's Wayland window, and so can't draw over it."""
+    if env.get("DISPLAY"):
+        env.pop("WAYLAND_DISPLAY", None)
+        env.update(XDG_SESSION_TYPE="x11", SDL_VIDEO_DRIVER="x11", SDL_VIDEODRIVER="x11")  # GLFW reads the first, SDL the others
+
+
 class Place:
     """Where the player is, from what the game writes."""
 
@@ -137,9 +159,9 @@ class _Line:
             elif kind == FRAME and isinstance(message, dict) and right(message):
                 return message
 
-    def show(self, what: Optional[Activity]) -> None:
+    def show(self, what: Optional[Activity], pid: int = 0) -> None:
         nonce = str(uuid.uuid4())
-        args: Dict[str, Any] = {"pid": os.getpid()}
+        args: Dict[str, Any] = {"pid": pid or os.getpid()}
         if what:
             args["activity"] = what
         self._send(FRAME, {"cmd": "SET_ACTIVITY", "args": args, "nonce": nonce})
@@ -158,14 +180,16 @@ class DiscordStatus:
     def __init__(self, slowest: float = SLOWEST) -> None:
         self._slowest = slowest
         self._wanted: Optional[Activity] = None
+        self._pid = 0
         self._changed = threading.Event()
         self._over = threading.Event()
         self._thread = threading.Thread(target=self._run, name="discord", daemon=True)
         self._thread.start()
 
-    def show(self, what: Optional[Activity]) -> None:
-        if what != self._wanted:
-            self._wanted = what
+    def show(self, what: Optional[Activity], pid: int = 0) -> None:
+        """`pid`: of the game, for Discord's overlay. Without one it is the launcher."""
+        if (what, pid) != (self._wanted, self._pid):
+            self._wanted, self._pid = what, pid
             self._changed.set()
 
     def close(self) -> None:
@@ -188,7 +212,7 @@ class DiscordStatus:
                             pass
             for door, line in list(lines.items()):
                 try:
-                    line.show(wanted)
+                    line.show(wanted, self._pid)
                 except (OSError, ValueError):
                     line.close()
                     del lines[door]
@@ -239,7 +263,7 @@ def look_after(order: str, log: str) -> int:
     """`launcher.py --discord`"""
     pid, since, version = order.split(":", 2)
     status = DiscordStatus()
-    follow(int(pid), Path(log), alive, lambda place: status.show(activity(int(since), version, place)))
+    follow(int(pid), Path(log), alive, lambda place: status.show(activity(int(since), version, place), int(pid)))
     status.close()
     return 0
 

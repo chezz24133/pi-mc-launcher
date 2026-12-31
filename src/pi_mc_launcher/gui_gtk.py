@@ -204,6 +204,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.discord_since = time.time()
         self.game_place = discord_status.Place()
         self.left_alone = ""  # the version of a game that runs without the launcher's window
+        self.left_alone_pid = 0
         self._told_hidden = hidden
         self.set_default_size(1100, 700)
         self.set_size_request(760, 480)
@@ -1233,10 +1234,12 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 return True
             if self.discord is None:
                 self.discord = discord_status.DiscordStatus()
-            version = self.played.mc_version if self.game_process is not None and self.played else self.left_alone
+            game = self.game_process
+            version = self.played.mc_version if game is not None and self.played else self.left_alone
+            pid = (game.pid if game is not None else self.left_alone_pid) if version else 0
             if version or self.get_visible():
                 busy = self.is_busy or self.is_active()
-                self.discord.show(discord_status.activity(self.discord_since, version, self.game_place.now, busy, self.friends_page.public_party()))
+                self.discord.show(discord_status.activity(self.discord_since, version, self.game_place.now, busy, self.friends_page.public_party()), pid)
             else:
                 self.discord.show(None)  # in the background all day is not playing
             return True
@@ -3201,6 +3204,10 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     jvm_flags.extend(self._known_mods(prof, quick_play_server))
                 prof.last_played = int(time.time())
                 save_config(self.paths, self.cfg)
+                overlay = discord_status.overlay() if self.cfg.discord_overlay else ""
+                if overlay:
+                    self._log("Discord is running and can show its overlay in the game.")
+                hide_game, x11 = self.cfg.discord and not overlay, overlay == "x11"
                 if self.cfg.auto_close:
                     detached = launch_minecraft(
                         self.paths,
@@ -3211,7 +3218,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                         quick_play_server=quick_play_server,
                         quick_play_world=quick_play_world,
                         extra_jvm=jvm_flags,
-                        hide_game=self.cfg.discord,
+                        hide_game=hide_game,
+                        x11=x11,
                     )
 
                     priority.start_helper(launch_command(LAUNCHER_PY), detached.pid, prof.priority, prof.gamemode, child_env())
@@ -3241,7 +3249,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     return
 
                 self._session_start_ts = time.time()
-                proc = start_game(self.paths, prof, acc, prepared, quick_play_server, quick_play_world, jvm_flags, self.cfg.discord)
+                proc = start_game(self.paths, prof, acc, prepared, quick_play_server, quick_play_world, jvm_flags, hide_game, x11)
                 loading = LoadingWindow(launch_command(LAUNCHER_PY), proc.pid, child_env()) if self.cfg.loading_window else None
                 self._log(f"Java: {proc.args[0]} | Main: {prepared.resolved_json.get('mainClass')}")
 
@@ -3320,7 +3328,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
     def _watch_game(self, pid: int, version: str, log: Path) -> None:
         """A game that was started on its own, for Discord."""
-        self.left_alone = version
+        self.left_alone_pid, self.left_alone = pid, version
 
         def _at(place: str) -> None:
             self.game_place.now = place
@@ -3575,6 +3583,14 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         )
         grp.add(sw_dc)
 
+        sw_do = Adw.SwitchRow(
+            title="Discord Overlay",
+            subtitle="Discord's own overlay shows in the game. Needs Discord's new app, open before the game starts. Discord may then also show Minecraft as a second status.",
+            active=self.cfg.discord_overlay,
+        )
+        if sys.platform.startswith("linux"):
+            grp.add(sw_do)
+
         sw_sb = Adw.SwitchRow(
             title="Server Browser",
             subtitle="Show public Minecraft server browser alongside your bookmarked servers",
@@ -3659,6 +3675,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.cfg.check_updates = sw_up.get_active()
             self.cfg.background = sw_bg.get_active()
             self.cfg.discord = sw_dc.get_active()
+            self.cfg.discord_overlay = sw_do.get_active()
             login = self.cfg.background and sw_login.get_active()
             if login != at_login:
                 try:

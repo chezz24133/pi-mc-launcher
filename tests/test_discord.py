@@ -22,6 +22,7 @@ PARTY = {"id": "p", "members": 2, "most": 4, "link": "https://friends.example/pa
 class FakeDiscord:
     def __init__(self, folder: str, number: int = 0) -> None:
         self.shown: list = []
+        self.pids: list = []
         self.hello: dict = {}
         self.server = socket.socket(socket.AF_UNIX)
         self.server.bind(f"{folder}/discord-ipc-{number}")
@@ -42,6 +43,7 @@ class FakeDiscord:
                         self._say(3, {"ping": 1})
                         self._say(1, {"cmd": "DISPATCH", "evt": "READY", "data": {}})
                     elif kind == 1:
+                        self.pids.append(message["args"]["pid"])
                         self.shown.append(message["args"].get("activity"))
                         self._say(1, {"evt": "SOMETHING_ELSE"})
                         self._say(1, {"cmd": message["cmd"], "nonce": message["nonce"], "data": None})
@@ -103,6 +105,33 @@ class DiscordTest(unittest.TestCase):
         self.assertEqual(args, ["-Xmx1G"])
         self.assertEqual(ds.hide_game(args, ds.MAIN_CLASS), "net/minecraft/client/main/Main")
 
+    def test_overlay(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            proc = Path(folder)
+
+            def running(pid: str, name: str, env: bytes) -> None:
+                (proc / pid).mkdir(exist_ok=True)
+                (proc / pid / "comm").write_text(name + "\n")
+                (proc / pid / "environ").write_bytes(env)
+
+            with mock.patch.object(ds.sys, "platform", "linux"):
+                running("7", "legcord", b"DISPLAY=:0\0")
+                (proc / "8").mkdir()  # just ended
+                self.assertEqual(ds.overlay(proc), "")
+                running("9", "discord-phoenix", b"DISPLAY=:0\0XDG_SESSION_TYPE=x11\0")
+                self.assertEqual(ds.overlay(proc), "x11")
+                running("9", "discord-phoenix", b"DISPLAY=:0\0WAYLAND_DISPLAY=wayland-0\0")
+                self.assertEqual(ds.overlay(proc), "wayland")
+            with mock.patch.object(ds.sys, "platform", "win32"):
+                self.assertEqual(ds.overlay(proc), "")
+
+        env = {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0", "XDG_SESSION_TYPE": "wayland"}
+        ds.show_window_to_x11(env)
+        self.assertEqual(env, {"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11", "SDL_VIDEO_DRIVER": "x11", "SDL_VIDEODRIVER": "x11"})
+        only_wayland = {"WAYLAND_DISPLAY": "wayland-0"}
+        ds.show_window_to_x11(only_wayland)
+        self.assertEqual(only_wayland, {"WAYLAND_DISPLAY": "wayland-0"})
+
     def test_links(self) -> None:
         self.assertEqual(ds.party_link("wss://friends.example", "abcdefghijkl"), PARTY["link"])
         self.assertEqual(ds.link_order("pimc://party/abc_efgh-jkl"), {"do": "party", "code": "abc_efgh-jkl"})
@@ -134,6 +163,9 @@ class DiscordTest(unittest.TestCase):
                 wait(lambda: one.shown and two.shown)
                 self.assertEqual(one.hello, {"v": 1, "client_id": "1467575385255448630"})
                 self.assertEqual(one.shown[0], ds.activity(5))
+                self.assertEqual(one.pids[0], os.getpid())
+                status.show(ds.activity(5), 4321)  # the same, but now it is the game
+                wait(lambda: one.pids[-1] == 4321)
                 one.close()
                 os.unlink(f"{folder}/discord-ipc-0")
                 one = FakeDiscord(folder)  # it started again

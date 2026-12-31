@@ -113,8 +113,10 @@ def build_launch_command(
     quick_play_world: str = "",
     extra_jvm: Sequence[str] = (),
     hide_game: bool = False,
+    x11: bool = False,
 ) -> Tuple[List[str], Dict[str, str]]:
-    """Construct (argv, env) for launching Minecraft with this profile. `hide_game`: Discord shows the launcher's status, not another one."""
+    """Construct (argv, env) for launching Minecraft with this profile. `hide_game`: Discord shows the launcher's status, not another one.
+    `x11`: the game's window has to be one of X11, also on Wayland."""
     os_name, arch, _ = detect_arch()
     wrapper_kind: Optional[str] = None
     wrapper_bin: Optional[str] = None
@@ -291,6 +293,8 @@ def build_launch_command(
         except OSError:
             pass  # the game runs without it
     env = child_env()
+    if x11:
+        discord_status.show_window_to_x11(env)
     if profile.mesa_gl_override and not IS_WINDOWS:
         env.setdefault("MESA_GL_VERSION_OVERRIDE", "4.5")
         env.setdefault("MESA_GLSL_VERSION_OVERRIDE", "450")
@@ -332,10 +336,11 @@ def start_game(
     quick_play_world: str = "",
     extra_jvm: Sequence[str] = (),
     hide_game: bool = False,
+    x11: bool = False,
 ) -> subprocess.Popen[str]:
     """Start Minecraft with its output on a pipe, for the caller to read."""
     argv, env = build_launch_command(
-        paths, profile, account, prepared, quick_play_server=quick_play_server, quick_play_world=quick_play_world, extra_jvm=extra_jvm, hide_game=hide_game
+        paths, profile, account, prepared, quick_play_server=quick_play_server, quick_play_world=quick_play_world, extra_jvm=extra_jvm, hide_game=hide_game, x11=x11
     )
     game_dir = paths.game_dir(profile)
     _link_legacy_resources(prepared, game_dir)
@@ -364,17 +369,18 @@ def launch_minecraft(
     quick_play_world: str = "",
     extra_jvm: Sequence[str] = (),
     hide_game: bool = False,
+    x11: bool = False,
 ) -> subprocess.Popen[str]:
     """Spawn the Minecraft JVM process and optionally stream output lines."""
     if not detach:
-        proc = start_game(paths, profile, account, prepared, quick_play_server, quick_play_world, extra_jvm, hide_game)
+        proc = start_game(paths, profile, account, prepared, quick_play_server, quick_play_world, extra_jvm, hide_game, x11)
         if on_output and proc.stdout is not None:
             for line in proc.stdout:
                 on_output(line.rstrip("\n"))
         return proc
 
     argv, env = build_launch_command(
-        paths, profile, account, prepared, quick_play_server=quick_play_server, quick_play_world=quick_play_world, extra_jvm=extra_jvm, hide_game=hide_game
+        paths, profile, account, prepared, quick_play_server=quick_play_server, quick_play_world=quick_play_world, extra_jvm=extra_jvm, hide_game=hide_game, x11=x11
     )
     game_dir = paths.game_dir(profile)
     _link_legacy_resources(prepared, game_dir)

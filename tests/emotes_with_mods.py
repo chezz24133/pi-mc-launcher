@@ -39,7 +39,10 @@ def add_mods(names: list, mc: str, folder: Path, seen: set) -> None:
             packs = folder.parent / "resourcepacks"
             packs.mkdir(exist_ok=True)
             (packs / "pack.zip").write_bytes(get(file["url"]))
-            two.OPTIONS += 'resourcePacks:["vanilla","file/pack.zip"]\nincompatibleResourcePacks:["file/pack.zip"]\n'
+            if "resourcePacks:" in two.OPTIONS:
+                two.OPTIONS = two.OPTIONS.replace('"file/skin.zip"', '"file/skin.zip","file/pack.zip"')
+            else:
+                two.OPTIONS += 'resourcePacks:["vanilla","file/pack.zip"]\nincompatibleResourcePacks:["file/pack.zip"]\n'
             print("pack", file["filename"], flush=True)
             continue
         if name.endswith(".jar"):

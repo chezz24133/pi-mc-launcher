@@ -51,7 +51,8 @@ public final class FaceLayer extends RenderLayer<AvatarRenderState, PlayerModel>
         stack.pushPose();
         getParentModel().root().translateAndRotate(stack);
         getParentModel().head.translateAndRotate(stack);
-        out.submitCustomGeometry(stack, RenderTypes.entityCutout(Compat.pictureTexture(-1)), (pose, to) -> new Pen(pose, to, light, look, hat).draw());
+        // Before the player, so that a see-through hat colors the face instead of hiding it
+        out.order(-1).submitCustomGeometry(stack, RenderTypes.entityCutout(Compat.pictureTexture(-1)), (pose, to) -> new Pen(pose, to, light, look, hat).draw());
         stack.popPose();
     }
 
@@ -117,16 +118,15 @@ public final class FaceLayer extends RenderLayer<AvatarRenderState, PlayerModel>
             }
         }
 
-        /** Is there any hat where this part of the face goes? Then it is drawn in front of that, or the hat would hide some of it. */
+        /** Is this part of the face painted on the hat? Then it moves there. A see-through hat is only something in front of it. */
         private boolean on(Face.Box box) {
-            for (int y = Math.max(0, box.y1() - 1); y < Math.min(Face.SIZE, box.y2() + 1); y++) {
+            int covered = 0;
+            for (int y = box.y1(); y < box.y2(); y++) {
                 for (int x = box.x1(); x < box.x2(); x++) {
-                    if (showsHat && look.hat()[y * Face.SIZE + x] >>> 24 > 25) {
-                        return true;
-                    }
+                    covered += look.hat()[y * Face.SIZE + x] >>> 24 > 200 ? 1 : 0;
                 }
             }
-            return false;
+            return showsHat && covered > 0 && covered * 2 >= box.w() * box.h();
         }
 
         /** y1 and y2 are for the left side, the right side is lower by the given amounts. */

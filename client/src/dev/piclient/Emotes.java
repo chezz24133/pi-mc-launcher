@@ -55,6 +55,61 @@ public final class Emotes {
     public record Look(Pose pose, float weight) {}
 
     /** Every state that a player is drawn from carries one of these, see AvatarRenderStateMixin. */
+    /** Whoever is drawn first with this decides how both stand. Other mods may move a player a bit further each time. */
+    public static final class Twin {
+        private static Method getRoot;
+        private static Method setVariant;
+        private static boolean noOtherBodies;
+        private float[][] stands;
+
+        /** Before the pose. A resource pack can give players another body, which would only be animated in one of the two. */
+        public void usualBody(HumanoidModel<?> model) {
+            if (noOtherBodies) {
+                return;
+            }
+            try {
+                if (getRoot == null) {
+                    getRoot = Class.forName("traben.entity_model_features.models.IEMFModel").getMethod("emf$getEMFRootModel");
+                    setVariant = Class.forName("traben.entity_model_features.models.parts.EMFModelPartRoot").getMethod("setVariantStateTo", int.class);
+                }
+                Object root = getRoot.invoke(model);
+                if (root != null) {
+                    setVariant.invoke(root, 0);
+                    if (TEST && TOLD.add("usual body")) {
+                        LOG.info("Lobby: the usual body instead of that of a resource pack");
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                noOtherBodies = true; // not installed, or another version of it
+            }
+        }
+
+        public void same(HumanoidModel<?> model) {
+            ModelPart[] parts = {model.root(), model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg};
+            boolean first = stands == null;
+            if (first) {
+                stands = new float[parts.length][];
+            }
+            for (int i = 0; i < parts.length; i++) {
+                ModelPart part = parts[i];
+                if (first) {
+                    stands[i] = new float[] {part.x, part.y, part.z, part.xRot, part.yRot, part.zRot, part.xScale, part.yScale, part.zScale};
+                    continue;
+                }
+                float[] to = stands[i];
+                part.x = to[0];
+                part.y = to[1];
+                part.z = to[2];
+                part.xRot = to[3];
+                part.yRot = to[4];
+                part.zRot = to[5];
+                part.xScale = to[6];
+                part.yScale = to[7];
+                part.zScale = to[8];
+            }
+        }
+    }
+
     public interface Holder {
         Look piclient$look();
 
@@ -68,6 +123,11 @@ public final class Emotes {
         List<Lobby.Actor> piclient$cast();
 
         void piclient$cast(List<Lobby.Actor> cast);
+
+        /** Not null: drawn twice, and this keeps both the same. */
+        Twin piclient$twin();
+
+        void piclient$twin(Twin twin);
 
         /** Drawn without anything see-through. */
         boolean piclient$solid();

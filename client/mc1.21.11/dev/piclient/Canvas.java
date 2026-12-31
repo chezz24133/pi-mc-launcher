@@ -9,7 +9,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /** The few drawing calls Pi Client needs, under one name for every Minecraft version. */
-public record Canvas(GuiGraphics g) {
+public record Canvas(GuiGraphics g) implements Loading.Paper {
     public int width() {
         return g.guiWidth();
     }
@@ -65,14 +65,6 @@ public record Canvas(GuiGraphics g) {
 
     public void picture(Identifier texture, int x, int y, int w, int h) {
         g.blit(texture, x, y, x + w, y + h, 0, 1, 0, 1);
-    }
-
-    /** A white box with a hole. */
-    public void outlined(int x, int y, int w, int h, int thick) {
-        g.fill(x, y, x + w, y + thick, -1);
-        g.fill(x, y + h - thick, x + w, y + h, -1);
-        g.fill(x, y + thick, x + thick, y + h - thick, -1);
-        g.fill(x + w - thick, y + thick, x + w, y + h - thick, -1);
     }
 
     public void pop() {

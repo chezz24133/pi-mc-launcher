@@ -1,5 +1,6 @@
 package dev.piclient;
 
+import java.util.function.DoubleSupplier;
 import net.minecraft.resources.Identifier;
 
 /** Pi Client's own loading screen. All places are those of its drawing, which is 1440 wide and 810 high. */
@@ -19,10 +20,29 @@ public final class Loading {
     private static final double AGAIN = 1.86;
     /** How long each bounce takes, and how many degrees it goes back. */
     private static final double[][] BOUNCES = {{0.42, 55}, {0.3, 28}, {0.2, 12}, {0.12, 4}};
-    private static final Identifier LOGO = texture("logo");
-    private static final Identifier TITLE = texture("title");
+    static final Identifier LOGO = texture("logo");
+    static final Identifier TITLE = texture("title");
     /** Bars that are lit in each digit: top, upper left, upper right, middle, lower left, lower right, bottom. */
     private static final int[] DIGITS = {0b1110111, 0, 0b1011101, 0b1011011, 0b0111010, 0b1101011, 0b1101111, 0b1010010, 0b1111111, 0b1111011};
+
+    /** How far the game says it is, from 0 to 1. */
+    public static volatile DoubleSupplier progress = () -> 0;
+
+    /** What it is drawn on: the game's own screen, or a thread's. */
+    public interface Paper {
+        int width();
+
+        int height();
+
+        /** Turned by an angle to the right. */
+        void push(float x, float y, float scale, float angle);
+
+        void pop();
+
+        void fill(int x1, int y1, int x2, int y2, int color);
+
+        void picture(Identifier texture, int x, int y, int w, int h);
+    }
 
     private Loading() {}
 
@@ -31,7 +51,7 @@ public final class Loading {
     }
 
     /** seen: from 0 to 1, how far it has faded in or not yet faded out. */
-    public static void draw(Canvas g, float progress, float seen) {
+    public static void draw(Paper g, float progress, float seen) {
         float scale = Math.min(g.width() / (float) WIDE, g.height() / (float) HIGH);
         g.push((g.width() - WIDE * scale) / 2, (g.height() - HIGH * scale) / 2, scale, 0);
         logo(g, System.nanoTime() / 1e9 % AGAIN);
@@ -44,7 +64,7 @@ public final class Loading {
         }
     }
 
-    private static void logo(Canvas g, double time) {
+    private static void logo(Paper g, double time) {
         double part = Math.min(1, time / SPIN);
         double degrees = 720 * part * part;
         double since = time - SPIN;
@@ -58,7 +78,7 @@ public final class Loading {
         g.pop();
     }
 
-    private static void bar(Canvas g, float progress) {
+    private static void bar(Paper g, float progress) {
         stairs(g, LEFT, TOP, RIGHT, BOTTOM, 0xFF000000, RIGHT);
         int left = LEFT + EDGE;
         int right = RIGHT - EDGE;
@@ -76,7 +96,7 @@ public final class Loading {
     }
 
     /** A box with stairs for corners, of which only what is left of the end is drawn. */
-    private static void stairs(Canvas g, int x1, int y1, int x2, int y2, int color, int end) {
+    private static void stairs(Paper g, int x1, int y1, int x2, int y2, int color, int end) {
         for (int i = 2; i >= 0; i--) {
             int in = i * STEP;
             int down = i == 0 ? 2 * STEP : i == 1 ? STEP : 0;
@@ -90,7 +110,7 @@ public final class Loading {
         }
     }
 
-    private static void percent(Canvas g, int percent) {
+    private static void percent(Paper g, int percent) {
         String digits = String.valueOf(percent);
         int width = 38;
         for (char c : digits.toCharArray()) {
@@ -101,14 +121,22 @@ public final class Loading {
             digit(g, c - '0', x, 592);
             x += c == '1' ? 16 : 40;
         }
-        g.outlined(x, 592, 16, 16, 5);
-        g.outlined(x + 21, 625, 16, 16, 5);
+        hollow(g, x, 592);
+        hollow(g, x + 21, 625);
         for (int i = 0; i < 6; i++) {
             g.fill(x + 26 - i * 5, 592 + i * 8, x + 37 - i * 5, 600 + i * 8 + (i == 5 ? 1 : 0), 0xFFFFFFFF);
         }
     }
 
-    private static void digit(Canvas g, int digit, int x, int y) {
+    /** A white box with a hole. */
+    private static void hollow(Paper g, int x, int y) {
+        g.fill(x, y, x + 16, y + 5, -1);
+        g.fill(x, y + 11, x + 16, y + 16, -1);
+        g.fill(x, y + 5, x + 5, y + 11, -1);
+        g.fill(x + 11, y + 5, x + 16, y + 11, -1);
+    }
+
+    private static void digit(Paper g, int digit, int x, int y) {
         int white = 0xFFFFFFFF;
         if (digit == 1) {
             g.fill(x, y, x + 12, y + 49, white);

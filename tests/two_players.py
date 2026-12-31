@@ -91,12 +91,13 @@ class Launcher:
 
 
 DRIVER = "SDL_VIDEODRIVER=x11 SDL_VIDEO_FORCE_EGL=1"
+X_SERVER = ["Xvfb", "{}", "-screen", "0", "1280x720x24"]
 
 
 class Game:
     def __init__(self, name: str, screen: int, mc: str, prepared: Any, join: str = "", more: List[str] = [], server: str = "") -> None:
         self.display = f":{screen}"
-        processes.append(subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1280x720x24"], stderr=subprocess.DEVNULL))
+        processes.append(subprocess.Popen([word.format(self.display) for word in X_SERVER], stderr=subprocess.DEVNULL))
         profile = Profile(id=name.lower(), name=name, mc_version=mc, loader="fabric", ram_mb=1600, width=1280, height=720, pi_client=True)
         folder = PATHS.game_dir(profile)
         folder.mkdir(parents=True, exist_ok=True)

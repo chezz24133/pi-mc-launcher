@@ -3,7 +3,7 @@
 be as large as the screen, or the overlay doesn't fit. Not part of the unit tests.
 
 Usage: fullscreen_overlay.py MINECRAFT_VERSION SCREENSHOT_FOLDER BACKEND RESOLUTION...
-Needs the same things as call_of_two.py, and openbox and x11-utils.
+Needs the same things as call_of_two.py, and openbox, x11-utils and Xorg with its dummy driver.
 """
 
 from __future__ import annotations
@@ -27,6 +27,38 @@ MODES = {  # each exactly 60 pictures a second
     "800x600": "37.5 800 840 900 1000 600 601 605 625 -hsync -vsync",
     "1024x576": "45 1024 1060 1130 1250 576 577 580 600 -hsync -vsync",
 }
+LINES = "\n".join(f'  Modeline "{name}" {line}' for name, line in MODES.items())
+NAMES = " ".join(f'"{name}"' for name in MODES)
+# Xvfb has only one mode
+CONFIG = f"""
+Section "Device"
+  Identifier "card"
+  Driver "dummy"
+  VideoRam 64000
+EndSection
+Section "Monitor"
+  Identifier "monitor"
+  HorizSync 5-200
+  VertRefresh 5-200
+  Modeline "1280x720" 72 1280 1300 1400 1600 720 722 728 750
+{LINES}
+EndSection
+Section "Screen"
+  Identifier "screen"
+  Device "card"
+  Monitor "monitor"
+  DefaultDepth 24
+  SubSection "Display"
+    Depth 24
+    Virtual 1280 720
+    Modes "1280x720" {NAMES}
+  EndSubSection
+EndSection
+Section "ServerFlags"
+  Option "AutoAddDevices" "false"
+  Option "AutoAddGPU" "false"
+EndSection
+"""
 PLAIN = two.OPTIONS
 start_game = two.start_game
 
@@ -38,16 +70,17 @@ def ask(display: str, *command: str) -> str:
 def start(display: str, *args: object, **more: object) -> object:
     """The screen is there by now, the game is not."""
     two.processes.append(subprocess.Popen(["openbox"], env={**os.environ, "DISPLAY": display}, stderr=subprocess.DEVNULL))
-    for name, line in MODES.items():
-        subprocess.run(["xrandr", "--newmode", name, *line.split()], env={**os.environ, "DISPLAY": display}, check=True)
-        subprocess.run(["xrandr", "--addmode", "screen", name], env={**os.environ, "DISPLAY": display}, check=True)
-    print(ask(display, "xrandr"))
+    screens = ask(display, "xrandr")
+    print(screens, flush=True)
+    assert all(name in screens for name in MODES), "the screen has not all modes"
     return start_game(*args, **more, x11=True)
 
 
 def window(game: two.Game) -> tuple:
-    ids = ask(game.display, "xdotool", "search", "--onlyvisible", "--name", "Minecraft").split()
-    text = ask(game.display, "xwininfo", "-id", ids[-1]) if ids else ""
+    """The one in front, which is what Discord asks for too."""
+    front = re.search(r"0x[0-9a-f]+", ask(game.display, "xprop", "-root", "_NET_ACTIVE_WINDOW"))
+    text = ask(game.display, "xwininfo", "-id", front[0]) if front else ""
+    assert "Minecraft" in text, f"in front is {text}"
     return tuple(int(n) for n in re.findall(r"(?:Absolute upper-left [XY]|Width|Height): +(-?\d+)", text))
 
 
@@ -68,7 +101,7 @@ def play_in(mc: str, prepared: object, backend: str, mode: str, screen: int) -> 
     time.sleep(10)
     name = f"{backend}-{mode}"
     game.shot(name)
-    print(name, re.findall(r"Fullscreen in .*|Backend library.*|Using .* backend.*|Exclusive target.*|falling back.*", game.text()), flush=True)
+    print(name, re.findall(r"Fullscreen in .*|(?:Using|Failed|Trying|Skipping|Unable|Could).*(?:[Bb]ackend|ulkan).*|.*ulkan.*|Exclusive target.*|falling back.*", game.text()), flush=True)
     whole = (0, 0, *SCREEN)
 
     def fits(when: str) -> None:
@@ -121,6 +154,10 @@ def play_in(mc: str, prepared: object, backend: str, mode: str, screen: int) -> 
 
 
 def play(mc: str) -> None:
+    config = two.ROOT / "xorg.conf"
+    config.write_text(CONFIG)
+    # With a seat of its own it doesn't look for a console
+    two.X_SERVER = ["sudo", "-n", "/usr/lib/xorg/Xorg", "{}", "-config", str(config), "-noreset", "-ac", "-seat", "seat-9"]
     two.serve_friends()
     prepared = two.install(mc)
     for number, mode in enumerate(sys.argv[4:]):

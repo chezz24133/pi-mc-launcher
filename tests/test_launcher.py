@@ -957,6 +957,7 @@ class TestModsAndRunner(unittest.TestCase):
             self.assertEqual(deps_f, 1)
 
     def test_dynamic_ram_and_jvm_tuner(self) -> None:
+        from pi_mc_launcher import diagnostics
         from pi_mc_launcher.diagnostics import tune_jvm_for_profile
 
         light = tune_jvm_for_profile(total_ram_mb=4096, mod_count=8, java_major=21, arch="arm64")
@@ -965,11 +966,16 @@ class TestModsAndRunner(unittest.TestCase):
 
         modded = tune_jvm_for_profile(total_ram_mb=8192, mod_count=50, java_major=21, arch="arm64")
         self.assertEqual(modded.ram_mb, 3072)
-        self.assertIn("G1HeapRegionSize=8M", modded.jvm_args)
+        self.assertIn("MaxGCPauseMillis=40", modded.jvm_args)
 
         heavy = tune_jvm_for_profile(total_ram_mb=8192, mod_count=140, java_major=25, arch="arm64")
         self.assertEqual(heavy.ram_mb, 4096)
-        self.assertIn("-XX:+UseZGC", heavy.jvm_args)
+        self.assertIn("-XX:+UseG1GC", heavy.jvm_args)  # ZGC needs more memory than that computer can spare
+        self.assertIn("-XX:+UseZGC", tune_jvm_for_profile(total_ram_mb=16000, mod_count=140, java_major=25, arch="x64").jvm_args)
+
+        for old in diagnostics._OLD_G1:
+            self.assertEqual(diagnostics.without_old_advice(old), diagnostics.G1_FLAGS)
+        self.assertEqual(diagnostics.without_old_advice(old + " -Dmine=1"), old + " -Dmine=1")
 
     def test_deduplicated_snapshots_and_shared_assets(self) -> None:
         from pi_mc_launcher.snapshots import (

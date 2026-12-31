@@ -471,8 +471,8 @@ public final class Lobby {
         }
         Scene.aim(scale, floor, w, h, mx);
         boolean ground = Scene.shown();
-        g.gradient(0, 0, w, h / 3, ground ? 0x50000000 : 0x70000000, 0);
-        g.gradient(0, h / 2, w, h, 0, ground ? 0x60000000 : 0xB0000000);
+        g.gradient(0, 0, w, h / 3, ground ? 0x40000000 : 0x70000000, 0);
+        g.gradient(0, h / 2, w, h, 0, ground ? 0x40000000 : 0xB0000000);
         if (!ground) {
             stage(g, w / 2, floor, (int) (scale * Math.max(1.35, (FIGURES.size() / 2) * APART + 0.8)), theme);
         }

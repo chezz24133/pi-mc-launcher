@@ -14,6 +14,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from . import __version__, discord_status, pi_client
 from .accounts import OfflineAccount
 from .bundle import child_env
+from .diagnostics import without_old_advice
 from .config import (
     LauncherPaths,
     Profile,
@@ -226,7 +227,7 @@ def build_launch_command(
         if "-Dorg.lwjgl.system.allocator=system" not in jvm_args:
             jvm_args.append("-Dorg.lwjgl.system.allocator=system")
     if profile.jvm_args.strip():
-        for flag in _split_shell(profile.jvm_args, "Extra JVM Flags"):
+        for flag in _split_shell(without_old_advice(profile.jvm_args), "Extra JVM Flags"):
             if flag not in jvm_args:
                 jvm_args.append(flag)
         # A profile once used with Box64 may still have all of its workarounds. They only slow a native Java down.

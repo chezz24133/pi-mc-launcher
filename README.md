@@ -32,7 +32,7 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 - Public parties that anyone can join. When the leader joins a server or world, the party goes along.
 - Your status on Discord, also with Legcord. See [Discord](#discord).
 - 59 emotes with music that other Pi Client players on your server see and hear.
-- A title screen with you on it: grab your player, throw it, dance, and your party stands next to you. Your faces talk and blink in calls.
+- A title screen with you on it, in a 3D village or a place you captured in your world: grab your player, throw it around like a ragdoll, dance, and your party stands next to you. Your faces talk and blink in calls.
 - [A website](#website) to write to and call your friends from any browser, with your Discord account.
 - Voice and video calls with friends, in the game and in the launcher: show your webcam, your game, a video, or what a camera in your world films, on screens you put anywhere.
 - Play YouTube, videos, live streams and web radio on a screen in your world, with sound. Others with Pi Client watch along on the same screen, at the same moment.
@@ -109,7 +109,9 @@ Mods are programs, so the launcher never loads a file that a host or server send
 | Highest | 20× | nice -11 | High |
 | Hyper Drive | 20× | nice -20, the rest of the game -5 | High, and full speed |
 
-On Linux the disk also serves the game earlier or later. This uses systemd and RealtimeKit; what your system lacks is skipped. It helps when something else is busy, such as a browser or a download. A game that has the computer to itself does not get faster.
+On Linux the disk also serves the game earlier or later. This uses systemd and RealtimeKit; what your system lacks is skipped. It helps when something else is busy, such as a browser or a download. A game that has the computer to itself does not get faster. With **Low** the game stutters whenever other programs are busy.
+
+Except with Low, the launcher also keeps the game out of swap if your computer has plenty of memory for it. A game that is partly in swap stands still again and again. If yours stutters, look for `Stutter:` in the game's log: once a minute it says how long the game waited for memory, for the processor and for Java to clean up (the first two on Linux only).
 
 **Hyper Drive** (Linux) is Highest plus what only root can do: the processor and, where possible, the graphics chip stay at full speed, the game's threads go before everything else in it, and if memory runs out, other programs are closed first. Your desktop asks for your password each time a game starts with it. Without the password you get Highest. A small helper ([hyper.py](src/pi_mc_launcher/hyper.py)) runs as root while you play and puts everything back when the game ends, when you pick another level, or when the launcher closes. It does not overclock, and the Pi still protects itself from heat, but it gets warmer: use a cooler. The game itself never runs as root.
 
@@ -174,6 +176,7 @@ Friends is off until you turn it on, on the launcher's **Friends** page or with 
 - **Emotes:** press B in the game and pick one of 59 dances, tricks and moods, or press B and then a number for a favorite. Right-click an emote to add it to your favorites. Move to stop. The moves and the music are Pi Client's own.
 - **Title screen:** your player and your party stand on it. Click one to make it hop, drag it to pick it up and throw it, and drag with the right button to turn it. The number keys start your favorite emotes, and the party sees them. **Singleplayer** and **Multiplayer** are at the bottom right, everything else is on the left. Buttons that other mods add, such as Mod Menu's, are listed there under **Mods**. For the usual title screen, turn off **Lobby title screen** in the Pi Client menu.
 - **Loading screen:** Pi Client's own, with a turning logo, the last lines of the log and the memory. It keeps moving while the game loads on Minecraft 26.3 and 26.4; on 1.21.11 it can stop for a moment. For Mojang's, turn off **Loading screen** in the Pi Client menu. Until Minecraft has a window, the launcher shows one with what the game is doing. Turn that off with **Loading Window** in the profile's settings.
+- **Place:** behind the title screen is a 3D village. To see your own place there, stand in it, open the pause menu and press **Capture for title**. **Place** on the title screen switches between your places, the village and Minecraft's own picture, which is the fastest. Captured places stay on your computer, in `config/pi-client-places` in the game folder.
 - **Talking faces:** players blink, and during a call their mouth and eyebrows move while they talk. Pi Client looks for the eyes and mouth on the skin. If it is wrong or you want another look, press **Face** on the title screen or **My face** in a call and paint them yourself. **Brow height** moves the eyebrows up or down. Your friends and party see your face as you made it. Turn it off with **Talking faces**.
 - **Calls:** press N in the game and pick a friend or someone from your party, up to 8 in one call. Everyone starts with voice only. These buttons choose what the others see, and you can change it at any time:
   - **Webcam:** you. Needs Minecraft 26.3 or newer.

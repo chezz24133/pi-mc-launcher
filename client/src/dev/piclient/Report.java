@@ -68,6 +68,9 @@ final class Report {
                 + (health.lowPower() ? ", POWER SUPPLY TOO WEAK" : ""));
         out.add("Starting the game: " + or(Monitor.startSeconds(), " s") + ", loading the last world: " + or(Monitor.worldSeconds(), " s"));
         out.add("Settings: " + setup(mc));
+        if (!Stutter.latest().isEmpty()) {
+            out.add("Last stutter: " + Stutter.latest());
+        }
         out.add("");
         out.add("Benchmarks, newest first:");
         for (History.Run run : History.get().runs.reversed()) {

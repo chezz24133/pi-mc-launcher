@@ -16,7 +16,7 @@ public final class ScenesScreen extends BaseScreen {
     private final Screen back;
     private List<String> saved = Scene.saved();
     private int scroll;
-    private String sure = ""; // asked before it is deleted
+    private String sure; // asked before it is deleted
 
     public ScenesScreen(Screen back) {
         super("Place");
@@ -78,7 +78,7 @@ public final class ScenesScreen extends BaseScreen {
                 continue;
             }
             if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-                sure = "";
+                sure = null;
                 Scene.choose(name);
             } else if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && saved.contains(name)) {
                 if (name.equals(sure)) {
@@ -89,7 +89,7 @@ public final class ScenesScreen extends BaseScreen {
             }
             return true;
         }
-        sure = "";
+        sure = null;
         return super.mouseClicked(event, doubleClick);
     }
 
@@ -99,7 +99,7 @@ public final class ScenesScreen extends BaseScreen {
         } catch (IOException e) {
             Lobby.LOG.warn("Could not delete {}", name, e);
         }
-        sure = "";
+        sure = null;
         saved = Scene.saved();
         if (Settings.scene.equals(name)) {
             Scene.choose(Scene.VILLAGE);

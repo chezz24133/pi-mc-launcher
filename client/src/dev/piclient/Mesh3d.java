@@ -68,7 +68,9 @@ final class Mesh3d {
 
     /** 1 at noon, 0 at night. */
     private static double day(int time) {
-        return Math.clamp(Math.sin(time / 12000.0 * Math.PI) * 2.6 + 0.35, 0, 1);
+        double part = Math.floorMod(time - 6000, 24000) / 24000.0;
+        double sun = part + (0.5 - Math.cos(part * Math.PI) / 2 - part) / 3; // as the game does it: the days are longer
+        return Math.clamp(Math.cos(sun * 2 * Math.PI) * 2 + 0.5, 0, 1);
     }
 
     private static float[] mix(float[] a, float[] b, double much) {
@@ -332,6 +334,11 @@ final class Mesh3d {
 
     private final float[] lit = new float[3];
 
+    /** What the brightness slider does in the middle, where it is at first. */
+    private static double lift(double light) {
+        return light + (1 - Math.pow(1 - light, 4) - light) / 2;
+    }
+
     /** The light at one corner: of the four blocks around it in front of the face, as the game's smooth lighting does. */
     private void light(int x, int y, int z, Vector3fc c, Direction to, int shines) {
         double sky = 0;
@@ -399,8 +406,8 @@ final class Mesh3d {
         }
         lamp = Math.max(lamp, shines);
         // As bright as in the game: 1 for 15, and quickly darker below
-        double s = sky / (60 - 3 * sky);
-        double l = lamp / (60 - 3 * lamp);
+        double s = lift(sky / (60 - 3 * sky));
+        double l = lift(lamp / (60 - 3 * lamp));
         float least = place.sky == Place3d.Sky.OPEN ? 0.05f : 0.38f;
         lit[0] = (float) (Math.min(1, Math.max(least, Math.max(s * skyLight[0], l))) * open);
         lit[1] = (float) (Math.min(1, Math.max(least, Math.max(s * skyLight[1], l * 0.86))) * open);

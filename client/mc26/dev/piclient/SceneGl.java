@@ -215,6 +215,12 @@ final class SceneGl {
         int most = count / 4 * 6;
         GpuBuffer index = indexes.getBuffer(most);
         Object atlas = mc.getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+        for (Method method : atlas.getClass().getMethods()) { // in 26.4 the atlas isn't a texture, it has one
+            if (method.getName().equals("getTexture") && method.getReturnType().getSimpleName().equals("TextureResources")) {
+                atlas = method.invoke(atlas);
+                break;
+            }
+        }
         GpuTextureView picture = (GpuTextureView) part(atlas, GpuTextureView.class);
         GpuSampler sampler = (GpuSampler) part(atlas, GpuSampler.class);
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();

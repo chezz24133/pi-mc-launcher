@@ -261,6 +261,8 @@ def build_launch_command(
         game_args.append("--fullscreen")
 
     pi_client.add_to_command(paths, profile, jvm_args)
+    if x11:
+        jvm_args.append("-Dpiclient.overlay=true")  # Fullscreen.java
     jvm_args.extend(extra_jvm)
     pi_client.join_flags(jvm_args)
     if "-cp" not in jvm_args and "-classpath" not in jvm_args:

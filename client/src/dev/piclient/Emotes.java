@@ -68,6 +68,11 @@ public final class Emotes {
         List<Lobby.Actor> piclient$cast();
 
         void piclient$cast(List<Lobby.Actor> cast);
+
+        /** Drawn without anything see-through. */
+        boolean piclient$solid();
+
+        void piclient$solid(boolean solid);
     }
 
     private static boolean asked;

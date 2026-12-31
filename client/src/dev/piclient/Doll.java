@@ -31,7 +31,8 @@ final class Doll {
     private double pace;
     private double facing;
     private double turned; // by the player, around its own axis
-    private double clock;
+    private double hurry; // how fast it is moved around, a bit behind
+    private double phase; // of what arms and legs do
     /** Half the width of the stage, and its height. */
     double wide = 3;
     double high = 3;
@@ -53,6 +54,11 @@ final class Doll {
     /** From 0, calm, to 1. */
     double wild() {
         return wild;
+    }
+
+    /** Grows with time, and the more so the faster this one is moved. */
+    double phase() {
+        return phase;
     }
 
     double steps() {
@@ -134,7 +140,6 @@ final class Doll {
         left += Math.clamp(seconds, 0, 0.25); // not everything at once after the game was stuck
         while (left >= STEP) {
             left -= STEP;
-            clock += STEP;
             if (held) {
                 swing(toX, toY);
             } else if (flying) {
@@ -147,6 +152,9 @@ final class Doll {
                 stand();
             }
             double much = held ? 0.45 + Math.hypot(vx, vy) / 12 : flying && tilted() ? 0.5 + Math.hypot(vx, vy) / 14 : rest > 0 ? 0.15 : 0;
+            double speed = loose() ? Math.hypot(vx, vy) + Math.abs(spin) * 0.35 : 0;
+            hurry += (Math.min(FASTEST, speed) - hurry) * 9 * STEP;
+            phase += (3.5 + 1.5 * hurry) * STEP;
             wild += (Math.min(1, much) - wild) * 7 * STEP;
         }
     }
@@ -249,9 +257,8 @@ final class Doll {
 
     /** What arms and legs do while this one hangs or flies. */
     Pose pose() {
-        double fast = clock * (9 + 6 * wild);
-        double a = Math.sin(fast) * wild;
-        double b = Math.sin(fast * 0.83 + 1.7) * wild;
+        double a = Math.sin(phase) * wild;
+        double b = Math.sin(phase * 0.83 + 1.7) * wild;
         return new Pose().right(1.3 + 1.3 * wild + 0.9 * a, 0.35 + 0.35 * b, 0).left(1.3 + 1.3 * wild - 0.9 * b, 0.35 + 0.35 * a, 0)
                 .rightLeg(0.8 * b, 0.12 + 0.15 * wild).leftLeg(-0.8 * b, 0.12 + 0.15 * wild)
                 .head(-0.25 * wild, 0.3 * a, 0.2 * b).finish();

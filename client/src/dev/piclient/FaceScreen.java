@@ -211,7 +211,7 @@ public final class FaceScreen extends BaseScreen {
         s.xRot = (float) (-up * 20);
         ((Emotes.Holder) s).piclient$face(mood.look(face, pixels[0], pixels[1], loud, now));
         AvatarRenderState all = Lobby.standing(skin, now);
-        ((Emotes.Holder) all).piclient$cast(List.of(new Lobby.Actor(s, 0, -0.68f, 0, 0, 0.9f)));
+        ((Emotes.Holder) all).piclient$cast(List.of(new Lobby.Actor(s, Lobby.under(new AvatarRenderState(), s), 0, -0.68f, 0, 0, 0.9f)));
         g.players(all, (y2 - y1) / 0.85f, x1, y1, x2, y2);
     }
 

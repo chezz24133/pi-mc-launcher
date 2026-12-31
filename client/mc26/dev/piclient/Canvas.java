@@ -3,6 +3,7 @@ package dev.piclient;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -52,6 +53,26 @@ public record Canvas(GuiGraphicsExtractor g) {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(scale, scale);
+    }
+
+    /** Also turned, by an angle to the right. */
+    public void push(float x, float y, float scale, float angle) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().rotate(angle);
+        g.pose().scale(scale, scale);
+    }
+
+    public void picture(Identifier texture, int x, int y, int w, int h) {
+        g.blit(texture, x, y, x + w, y + h, 0, 1, 0, 1);
+    }
+
+    /** A white box with a hole. */
+    public void outlined(int x, int y, int w, int h, int thick) {
+        g.fill(x, y, x + w, y + thick, -1);
+        g.fill(x, y + h - thick, x + w, y + h, -1);
+        g.fill(x, y + thick, x + thick, y + h - thick, -1);
+        g.fill(x + w - thick, y + thick, x + w, y + h - thick, -1);
     }
 
     public void pop() {

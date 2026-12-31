@@ -58,7 +58,13 @@ def play(mc: str) -> None:
     two.serve_friends()
     time.sleep(2)
     add_skin(two.PATHS.game_dir(two.Profile(id="ann", name="Ann", mc_version=mc)) / "resourcepacks")
-    game = open_game("Ann", 91, mc, two.install(mc), MODS)
+    flags = ["-Dpiclient.test.naked=true"] if "naked" in MODS else []
+    game = open_game("Ann", 91, mc, two.install(mc), [m for m in MODS if m != "naked"], flags)
+    number = 0
+    while not game.count("Lobby button: Multiplayer") and number < 200:  # the loading screen
+        game.shot(f"load-{number:03}")
+        number += 1
+        time.sleep(0.4)
     started(game)
     print("packs", re.findall(r"Reloading ResourceManager.*?(file/[^,\n]+)", game.text()))
     game.press("Face", 3)
@@ -68,18 +74,20 @@ def play(mc: str) -> None:
     seen = []
     x, y = CHEST
     for number in range(8):
-        game.tool("mousemove", 640, 640)
-        time.sleep(0.8)
-        game.shot(f"turn-{number}")
-        seen.append(green(f"turn-{number}"))
-        game.tool("mousemove", x, y, "sleep", "0.1", "mousedown", 3, "sleep", "0.1", "mousemove", x + 26, y, "sleep", "0.2", "mouseup", 3)
+        for corner, place in enumerate(((60, 700), (980, 60), (950, 560))):
+            game.tool("mousemove", *place, "sleep", "0.5")
+            game.shot(f"turn-{number}-{corner}")
+            seen.append(green(f"turn-{number}-{corner}"))
+        game.tool("mousemove", x, y, "sleep", "0.2", "mousedown", 3, "sleep", "0.2", "mousemove", x + 26, y, "sleep", "0.2", "mousemove", x + 52, y, "sleep", "0.2", "mouseup", 3)
     game.tool("mousemove", *CHEST, "sleep", "0.4", "mousedown", 1, "sleep", "0.2", "mousemove", 700, 260)
     for number, (x, y) in enumerate(((620, 280), (720, 260), (600, 300), (700, 280))):
         game.tool("mousemove", x, y, "sleep", "0.15")
         game.shot(f"held-{number}")
     game.tool("mouseup", 1)
-    print("green pixels of the arms from 8 sides:", seen)
-    assert min(seen) > 1500, "an arm is missing"
+    print("green pixels of the arms from 24 sides:", seen)
+    print(set(re.findall(r"Lobby: (?:hidden|Essential).*", game.text())))
+    if "naked" not in MODS:
+        assert min(seen) > 1500, "an arm is missing"
 
 
 if __name__ == "__main__":

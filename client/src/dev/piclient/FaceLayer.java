@@ -2,6 +2,11 @@ package dev.piclient;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
@@ -14,9 +19,26 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 public final class FaceLayer extends RenderLayer<AvatarRenderState, PlayerModel> {
     private static final int TONGUE = 0xC05F63;
     private static final int TEETH = 0xF2EEE6;
+    private static final float HAT = hat();
 
     public FaceLayer(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {
         super(parent);
+    }
+
+    /** How much bigger than the head the hat is: half a pixel on each side, or more with the mod 3D Skin Layers. */
+    private static float hat() {
+        FabricLoader loader = FabricLoader.getInstance();
+        if (!loader.isModLoaded("skinlayers3d")) {
+            return 1.125f;
+        }
+        float size = 1.18f;
+        try {
+            Matcher found = Pattern.compile("\"headVoxelSize\"\\s*:\\s*([\\d.]+)").matcher(Files.readString(loader.getConfigDir().resolve("skinlayers.json")));
+            size = found.find() ? Float.parseFloat(found.group(1)) : size;
+        } catch (IOException | NumberFormatException e) {
+            // As big as it is without a change
+        }
+        return Math.clamp(size, 1.125f, 1.5f);
     }
 
     @Override
@@ -95,15 +117,16 @@ public final class FaceLayer extends RenderLayer<AvatarRenderState, PlayerModel>
             }
         }
 
-        /** Is this place covered by the hat? Then the face is drawn on that. */
+        /** Is there any hat where this part of the face goes? Then it is drawn in front of that, or the hat would hide some of it. */
         private boolean on(Face.Box box) {
-            int covered = 0;
-            for (int y = box.y1(); y < box.y2(); y++) {
+            for (int y = Math.max(0, box.y1() - 1); y < Math.min(Face.SIZE, box.y2() + 1); y++) {
                 for (int x = box.x1(); x < box.x2(); x++) {
-                    covered += look.hat()[y * Face.SIZE + x] >>> 24 > 128 ? 1 : 0;
+                    if (showsHat && look.hat()[y * Face.SIZE + x] >>> 24 > 25) {
+                        return true;
+                    }
                 }
             }
-            return showsHat && covered * 2 >= box.w() * box.h() && covered > 0;
+            return false;
         }
 
         /** y1 and y2 are for the left side, the right side is lower by the given amounts. */
@@ -115,7 +138,7 @@ public final class FaceLayer extends RenderLayer<AvatarRenderState, PlayerModel>
         }
 
         private void corner(float x, float y, boolean hat, float before, float u, float v, int color) {
-            float size = hat ? 1.125f : 1; // the hat is half a pixel bigger on each side
+            float size = hat ? HAT : 1;
             to.addVertex(pose, (x - 4) * size / 16, ((y - 4) * size - 4) / 16, -(4 * size + before) / 16).setColor(0xFF000000 | color).setUv(u, v)
                     .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, 0, 0, -1);
         }

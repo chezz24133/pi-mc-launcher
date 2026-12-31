@@ -16,6 +16,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.resources.Identifier;
 
 /** What is named or placed differently between Minecraft versions. This one is for 1.21.11. */
@@ -133,5 +135,10 @@ public final class Compat {
 
     static boolean loading(Minecraft mc) {
         return mc.getOverlay() != null;
+    }
+
+    /** For a skin of which every pixel is there or not. */
+    public static RenderType solid(Identifier texture) {
+        return RenderTypes.entityCutoutNoCull(texture);
     }
 }

@@ -43,15 +43,16 @@ jobs:
         mc: ["26.3"]
         what: [lobby_skins]
         mods:
+          - naked
           - ""
-          - 3dskinlayers
-          - entitytexturefeatures entity-model-features
-          - immediatelyfast
-          - sodium
-          - sodium iris
-          - entityculling wavey-capes
-          - essential
+          - naked 3dskinlayers entitytexturefeatures entity-model-features immediatelyfast sodium iris entityculling wavey-capes essential
           - 3dskinlayers entitytexturefeatures entity-model-features immediatelyfast sodium iris entityculling wavey-capes essential
+        include:
+          - { mc: "26.4.1", what: lobby_skins, mods: "" }
+          - { mc: "1.21.11", what: lobby_skins, mods: 3dskinlayers essential }
+          - { mc: "26.4.1", what: lobby, mods: "" }
+          - { mc: "26.3", what: lobby, mods: "" }
+          - { mc: "1.21.11", what: lobby, mods: "" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5

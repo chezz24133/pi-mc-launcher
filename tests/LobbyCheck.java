@@ -165,8 +165,32 @@ public class LobbyCheck {
         ImageIO.write(out, "png", new File(to));
     }
 
+    /** Arms and legs go faster the faster someone is moved around. */
+    private static double busy(double mouse) {
+        Doll doll = new Doll(0, 0);
+        doll.grab(0, 1.5);
+        double before = 0;
+        for (int i = 0; i < 240; i++) {
+            if (i == 120) {
+                before = doll.phase();
+            }
+            doll.move(1 / 60.0, Math.sin(i / 60.0 * mouse) * 1.5, 1.8);
+        }
+        return doll.phase() - before;
+    }
+
+    private static void hurry() {
+        double still = busy(0);
+        double slow = busy(3);
+        double fast = busy(9);
+        if (!(still < 10 && slow > still * 1.5 && fast > slow * 1.4)) {
+            PROBLEMS.add("Moving faster must look faster: " + still + ", " + slow + ", " + fast);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         dolls();
+        hurry();
         faces();
         if (args.length > 1) {
             draw(args[0], Arrays.asList(args).subList(1, args.length));

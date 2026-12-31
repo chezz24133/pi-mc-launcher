@@ -16,6 +16,8 @@ abstract class AvatarRenderStateMixin implements Emotes.Holder {
     private Face.Look piclient$face;
     @Unique
     private List<Lobby.Actor> piclient$cast;
+    @Unique
+    private boolean piclient$solid;
 
     @Override
     public Emotes.Look piclient$look() {
@@ -45,5 +47,15 @@ abstract class AvatarRenderStateMixin implements Emotes.Holder {
     @Override
     public void piclient$cast(List<Lobby.Actor> cast) {
         piclient$cast = cast;
+    }
+
+    @Override
+    public boolean piclient$solid() {
+        return piclient$solid;
+    }
+
+    @Override
+    public void piclient$solid(boolean solid) {
+        piclient$solid = solid;
     }
 }

@@ -20,11 +20,11 @@ two.OPTIONS = two.OPTIONS.replace("maxFps:20", "maxFps:60")
 CHEST = (640, 330)
 
 
-def open_game(name: str, screen: int, mc: str, prepared: object, mods: list) -> two.Game:
+def open_game(name: str, screen: int, mc: str, prepared: object, mods: list, more: list = []) -> two.Game:
     folder = two.PATHS.game_dir(two.Profile(id=name.lower(), name=name, mc_version=mc)) / "mods"
     folder.mkdir(parents=True, exist_ok=True)
     add_mods(mods, mc, folder, set())
-    return two.Game(name, screen, mc, prepared)
+    return two.Game(name, screen, mc, prepared, more=more)
 
 
 def started(game: two.Game) -> None:

@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -38,23 +39,28 @@ import org.slf4j.LoggerFactory;
 public final class Lobby {
     private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
     private static final boolean TEST = Boolean.getBoolean("piclient.test");
+    private static final boolean NAKED = TEST && Boolean.getBoolean("piclient.test.naked"); // to see what the body underneath is good for
     private static final int EDGE = 8;
     private static final int BIG_W = 132;
     private static final int BIG_H = 26;
     private static final int SMALL = 15;
     private static final int MOST_WIDE = 220; // what is wider than this is not a button that can be moved
+    /** For whoever has no favorite emotes. */
+    private static final List<String> USUAL = List.of("wave", "pixel_bounce", "backflip", "disco_miner", "clap", "jelly_legs");
+    private static final boolean METEOR = FabricLoader.getInstance().isModLoaded("meteor-client"); // writes at the top right
     private static final double APART = 0.95; // blocks between two players
     /** The game's own buttons for the column, in this order. */
     private static final List<String> SIDE_KEYS = List.of("menu.options", "menu.online", "options.language", "options.accessibility",
             "accessibility.onboarding.accessibility.button", "gui.friends", "menu.resetdemo", "menu.quit");
 
-    /** One player to draw. x, y and z: where the middle of the body is, in blocks. middle: how high that is above the feet. */
-    public record Actor(AvatarRenderState state, float x, float y, float z, float tilt, float middle) {}
+    /** One player to draw. under: the same without the outer skin, drawn first, or a see-through sleeve could hide the arm in it. x, y and z: where the middle of the body is, in blocks. middle: how high that is above the feet. */
+    public record Actor(AvatarRenderState state, AvatarRenderState under, float x, float y, float z, float tilt, float middle) {}
 
     private static final class Figure {
         final UUID uuid;
         final CompletableFuture<Optional<PlayerSkin>> skin;
         final AvatarRenderState state = new AvatarRenderState();
+        final AvatarRenderState under = new AvatarRenderState();
         final Doll doll;
         String id;
         String name;
@@ -153,9 +159,8 @@ public final class Lobby {
         list.add(voice = button("Party voice", Lobby::talk));
         list.add(mic = button("Mute", () -> Call.mic(!Call.mic)));
         list.add(button("Pi Client", () -> Compat.setScreen(mc, new MenuScreen())));
-        for (String id : Settings.EMOTES) {
-            Emote emote = Emote.ALL.get(id);
-            if (emote != null && CHIPS.size() < 9) {
+        for (Emote emote : favorites()) {
+            if (CHIPS.size() < 9) {
                 net.minecraft.client.gui.components.Button chip = button(emote.title(), () -> dance(mc, emote));
                 CHIPS.add(chip);
                 list.add(chip);
@@ -203,6 +208,8 @@ public final class Lobby {
         List<AbstractWidget> side = new ArrayList<>();
         List<AbstractWidget> mods = new ArrayList<>();
         List<AbstractWidget> top = new ArrayList<>();
+        AbstractWidget social = null; // a button of Essential, and how many messages wait there
+        AbstractWidget unread = null;
         int bigY = h - 14 - 2 * BIG_H - 4;
         for (GuiEventListener child : screen.children()) {
             if (!(child instanceof AbstractWidget widget)) {
@@ -225,12 +232,19 @@ public final class Lobby {
             } else if (text.startsWith("<essential_")) {
                 // Essential offers these stand-ins so that others can move or hide its parts. Its own player would stand
                 // in the middle of the party, and the button for the wardrobe is there twice
-                if (widget.getClass().getSimpleName().equals("UIPlayerProxy") || text.equals("<essential_wardrobe_2>")) {
+                if (widget.getClass().getSimpleName().equals("UIPlayerProxy") || text.equals("<essential_wardrobe_2>") || text.equals("<essential_beta>") || text.equals("<essential_update>")) {
                     ((WidgetAccessor) widget).piclient$visible(false);
                     if (TEST) {
                         LOG.info("Lobby: hidden {}", text);
                     }
                     continue;
+                }
+                if (text.equals("<essential_message>")) {
+                    unread = widget;
+                    continue;
+                }
+                if (text.equals("<essential_social>")) {
+                    social = widget;
                 }
                 if (widget.getHeight() == 20) {
                     widget.setWidth(20); // only an icon
@@ -252,7 +266,7 @@ public final class Lobby {
             y += SMALL + 2;
         }
         int right = w - EDGE;
-        int topY = EDGE;
+        int topY = METEOR ? EDGE + 10 : EDGE;
         for (AbstractWidget widget : top) {
             int width = Math.max(font.width(widget.getMessage()), widget == voice ? font.width("Leave voice") : widget == mic ? font.width("Unmute") : 0) + 14;
             if (right - width < EDGE + Lobby.side + 20) {
@@ -264,6 +278,9 @@ public final class Lobby {
             right -= 4;
         }
         mods(mods, y + 14, h - 14);
+        if (unread != null && social != null) {
+            unread.setPosition(social.getX() + 13, social.getY() - 3); // on its corner
+        }
         modsAt = mods.isEmpty() ? 0 : y + 4;
         int chipX = EDGE + Lobby.side + 10;
         int free = w - EDGE - BIG_W - 10 - chipX;
@@ -453,8 +470,10 @@ public final class Lobby {
             double high = Math.max(0, doll.y - Doll.MIDDLE);
             oval(g, x, floor, (int) (scale * Math.max(0.12, 0.38 - high * 0.12)), Math.max(2, (int) (scale * 0.07)), (int) Math.max(30, 110 - high * 50) << 24);
             dress(figure, toX, toY, now);
-            float back = figure == held ? -1.5f : figure.row * 0.6f;
-            actors.add(new Actor(figure.state, (float) doll.x, (float) doll.y - middle, back, (float) doll.tilt, (float) Doll.MIDDLE));
+            // On a big screen it would otherwise reach out of the space that a menu has for it, and be cut off
+            float most = 400 / (scale * mc.getWindow().getGuiScale());
+            float back = figure == held ? -Math.min(1.1f, most) : Math.min(figure.row * 0.6f, most);
+            actors.add(new Actor(figure.state, NAKED ? null : under(figure.under, figure.state), (float) doll.x, (float) doll.y - middle, back, (float) doll.tilt, (float) Doll.MIDDLE));
         }
         AvatarRenderState all = new AvatarRenderState();
         all.entityType = Compat.playerType();
@@ -510,6 +529,35 @@ public final class Lobby {
         s.eyeHeight = 1.62f;
         s.scale = s.ageScale = s.speedValue = 1;
         s.ageInTicks = (float) (now % 50_000 * 20);
+    }
+
+    /** The body of this player, without anything that could be see-through. */
+    static AvatarRenderState under(AvatarRenderState s, AvatarRenderState of) {
+        stand(s, of.skin, 0);
+        s.showHat = s.showJacket = s.showLeftSleeve = s.showRightSleeve = s.showLeftPants = s.showRightPants = s.showCape = false;
+        s.id = of.id;
+        s.ageInTicks = of.ageInTicks;
+        s.walkAnimationPos = of.walkAnimationPos;
+        s.walkAnimationSpeed = of.walkAnimationSpeed;
+        s.bodyRot = of.bodyRot;
+        s.yRot = of.yRot;
+        s.xRot = of.xRot;
+        ((Emotes.Holder) s).piclient$look(((Emotes.Holder) of).piclient$look());
+        ((Emotes.Holder) s).piclient$solid(true);
+        return s;
+    }
+
+    /** Asked by Essential for its red label. */
+    public static boolean noSale() {
+        if (TEST) {
+            LOG.info("Lobby: Essential asks for its sale");
+        }
+        return open();
+    }
+
+    private static List<Emote> favorites() {
+        List<Emote> own = Settings.EMOTES.stream().filter(Emote.ALL::containsKey).map(Emote.ALL::get).toList();
+        return own.isEmpty() ? USUAL.stream().map(Emote.ALL::get).toList() : own;
     }
 
     /** Puts everything the game wants to know about a player into its state. */
@@ -698,7 +746,7 @@ public final class Lobby {
         }
         String name = Compat.key(key).getName();
         int number = name.matches("key\\.keyboard\\.[1-9]") ? Character.digit(name.charAt(name.length() - 1), 10) : 0;
-        List<Emote> favorites = Settings.EMOTES.stream().filter(Emote.ALL::containsKey).map(Emote.ALL::get).toList();
+        List<Emote> favorites = favorites();
         if (number > 0 && number <= favorites.size() && !repeat) {
             dance(mc, favorites.get(number - 1));
             return true;

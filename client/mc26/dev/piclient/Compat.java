@@ -16,6 +16,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.EntityType;
@@ -153,5 +155,10 @@ public final class Compat {
 
     static boolean loading(Minecraft mc) {
         return mc.gui.overlay() != null;
+    }
+
+    /** For a skin of which every pixel is there or not. */
+    public static RenderType solid(Identifier texture) {
+        return RenderTypes.entityCutout(texture);
     }
 }

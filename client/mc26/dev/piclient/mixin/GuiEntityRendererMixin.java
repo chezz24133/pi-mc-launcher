@@ -31,6 +31,9 @@ abstract class GuiEntityRendererMixin {
                 stack.translate(-actor.x(), actor.y(), actor.z());
                 stack.rotate(new Quaternionf().rotationZ(-actor.tilt()));
                 stack.translate(0, -actor.middle(), 0);
+                if (actor.under() != null) {
+                    original.call(renderers, actor.under(), camera, x, y, z, stack, out);
+                }
                 original.call(renderers, actor.state(), camera, x, y, z, stack, out);
             } catch (RuntimeException e) { // another mod that doesn't expect a player without a world
                 Lobby.failed(e);

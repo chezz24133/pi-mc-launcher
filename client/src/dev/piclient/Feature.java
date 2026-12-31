@@ -48,6 +48,7 @@ public enum Feature {
     FRIENDS(Tab.CLIENT, "Friends", "Friends, chat, parties and shared worlds. Open it from the pause menu", false),
     PEERS(Tab.CLIENT, "Pi Client players", "\u03c0 in the Tab list. They see you and your emotes too. Needs Friends", true),
     LOBBY(Tab.CLIENT, "Lobby title screen", "You and your party stand on the title screen. Grab, throw and emote", true),
+    LOADING(Tab.CLIENT, "Loading screen", "Pi Client's own, with the turning logo, instead of Mojang's", true),
     FACES(Tab.CLIENT, "Talking faces", "Mouth, brows and eyes move while someone in your call talks", true),
     EMOTE_SOUND(Tab.CLIENT, "Emote music", "Hear the music of emotes, yours and those of others", true),
     FOLLOW(Tab.CLIENT, "Follow the party", "Go along when the leader of your party joins a server or world. You can say no each time", true),

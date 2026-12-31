@@ -3506,12 +3506,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
         view = Adw.ToolbarView()
         view.add_top_bar(Adw.HeaderBar())
-        view.set_content(
-            Gtk.ScrolledWindow(
-                child=Picker(painter, chosen(self.paths.root), _choose), hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True
-            )
-        )
-        Adw.Dialog(title="Loading Animation", child=view, content_width=640, content_height=720).present(self)
+        view.set_content(Picker(painter, chosen(self.paths.root), _choose))
+        Adw.Dialog(title="Loading Animation", child=view, content_width=700, content_height=760).present(self)
 
     def _open_settings_dialog(self) -> None:
         dlg = Adw.AlertDialog(

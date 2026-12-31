@@ -21,7 +21,7 @@ from pi_mc_launcher.loading_art import STYLES, choose, chosen  # noqa: E402
 
 def load(mc: str, prepared: object, style: str, screen: int) -> two.Game:
     choose(two.ROOT, style)
-    game = open_game("Ann", screen, mc, prepared, [])
+    game = open_game(f"Ann{screen}", screen, mc, prepared, [])  # each with a log of its own
     number = 0
     end = time.monotonic() + 240
     while not game.count("Lobby button: Multiplayer") and time.monotonic() < end:

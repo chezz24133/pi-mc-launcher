@@ -186,9 +186,9 @@ class Picker(Gtk.Box):
     """A large one that plays, and all of them below. The one under the mouse plays, or else the chosen one."""
 
     def __init__(self, painter: Painter, style: str, on_chosen: Callable[[str], None]) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12, margin_bottom=18, margin_start=18, margin_end=18)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=6, margin_start=18, margin_end=18)
         self.chosen, self._on_chosen = style, on_chosen
-        self.big = Preview(painter, style, 560, playing=True)
+        self.big = Preview(painter, style, 416, playing=True)
         self.big.add_css_class("card")
         self.append(self.big)
         self.title = Gtk.Label(css_classes=["title-4"])
@@ -196,7 +196,7 @@ class Picker(Gtk.Box):
         self.append(self.title)
         self.append(self.about)
         grid = Gtk.FlowBox(
-            selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=2, max_children_per_line=4, row_spacing=6, column_spacing=6
+            selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=2, max_children_per_line=4, row_spacing=6, column_spacing=6, margin_bottom=18
         )
         self.buttons: Dict[str, Gtk.ToggleButton] = {}
         for name, (title, _about) in STYLES.items():
@@ -214,7 +214,8 @@ class Picker(Gtk.Box):
             mouse.connect("leave", lambda _c: self._show(self.chosen))
             button.add_controller(mouse)
             grid.append(button)
-        self.append(grid)
+        # The preview above stays where it is
+        self.append(Gtk.ScrolledWindow(child=grid, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True, min_content_height=110))
         self._show(style)
 
     def _show(self, name: str) -> None:

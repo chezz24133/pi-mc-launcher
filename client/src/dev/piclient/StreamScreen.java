@@ -87,7 +87,7 @@ public final class StreamScreen extends BaseScreen {
         g.text(font, "Stream", x, top() + 7, theme.accent(), false);
         g.text(font, "Shows", x, y - 11, theme.quietText(), false);
         g.text(font, "Size", x, y + 25, theme.quietText(), false);
-        String about = "Off again when the game closes. Only this computer can watch";
+        String about = "Only this computer can watch. Off when you quit";
         for (Button b : buttons()) {
             boolean hover = b.has(mx, my);
             b.draw(g, font, hover);

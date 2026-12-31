@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -320,9 +321,11 @@ class TestPiClient(TempDataCase):
         values = {"loader": "fabric", "mc_version": "26.4", "pi_client": True, **profile}
         jvm = list(before)
         pi_client.add_to_command(self.paths, config.Profile(id="p", name="P", **values), jvm)
-        player = [arg for arg in jvm if arg.startswith(("-Dpiclient.player", "-Dpiclient.music"))]
-        parts = [int(arg.split("=")[1]) + 1 for arg in player if arg.startswith(("-Dpiclient.player=", "-Dpiclient.music="))]
-        self.assertEqual((len(player), len(parts)), (sum(parts), 2 if jvm else 0))
+        helpers = ["player", "music", "webcam"] if sys.platform == "linux" else ["player", "music"]
+        player = [arg for arg in jvm if arg.startswith("-Dpiclient.")]
+        counts = dict(arg[len("-Dpiclient."):].split("=") for arg in player if re.match(r"-Dpiclient\.\w+=", arg))
+        self.assertEqual(sorted(counts), sorted(helpers) if jvm else [])
+        self.assertEqual(len(player), sum(int(count) + 1 for count in counts.values()))
         return [arg for arg in jvm if arg not in player]
 
     def test_added_only_when_it_can_work(self) -> None:

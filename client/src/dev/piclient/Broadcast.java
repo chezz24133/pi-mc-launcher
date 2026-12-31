@@ -117,6 +117,9 @@ public final class Broadcast {
     }
 
     static void filmed(int[] colors, int w, int h) {
+        if (w != size().w || h != size().h) {
+            return; // it was on its way while you chose another size
+        }
         synchronized (NEWS) {
             shot = new Shot(colors, w, h, ++shots);
             NEWS.notifyAll();
@@ -275,7 +278,15 @@ public final class Broadcast {
     }
 
     private static void stream(ServerSocket mine, OutputStream out) throws IOException, InterruptedException {
-        if (VIEWERS.incrementAndGet() > MOST_VIEWERS) {
+        int viewers = VIEWERS.incrementAndGet();
+        if (viewers == 1) { // what is left from the last time may be long ago, or have another size
+            synchronized (NEWS) {
+                shot = null;
+                packed = null;
+                NEWS.notifyAll();
+            }
+        }
+        if (viewers > MOST_VIEWERS) {
             VIEWERS.decrementAndGet();
             answer(out, "503 Service Unavailable", "text/plain", "Too many programs".getBytes(StandardCharsets.UTF_8));
             return;

@@ -87,7 +87,7 @@ def set_up() -> str:
 
 def pipeline(wide: int, high: int, rate: int, device: str) -> str:
     begin = (
-        f"appsrc name=in format=time is-live=true do-timestamp=true max-buffers=2 leaky-type=downstream "
+        f"appsrc name=in format=time is-live=true do-timestamp={str(not device).lower()} max-buffers=2 leaky-type=downstream "
         f"caps=video/x-raw,format=BGRx,width={wide},height={high},framerate={rate}/1 ! videoconvert ! "
         f"video/x-raw,format=YUY2,width={wide},height={high},framerate={rate}/1 ! "
         "queue max-size-buffers=2 max-size-bytes=0 max-size-time=0 leaky=downstream ! "
@@ -111,6 +111,7 @@ class Webcam:
     def __init__(self, wide: int, high: int, rate: int, device: str) -> None:
         self.gst = Gst = gst()
         self.rate = rate
+        self.device = device
         self.stopped = threading.Event()
         self.problem = ""
         self.picture = Gst.Buffer.new_wrapped(bytes(wide * high * 4))
@@ -135,7 +136,10 @@ class Webcam:
         bus = self.pipeline.get_bus()
         due = time.monotonic()
         while not self.stopped.is_set():
-            self.source.emit("push-buffer", self.picture.copy())  # the pixels are not copied
+            picture = self.picture.copy()  # the pixels are not copied
+            if self.device:  # older v4l2loopback hands this on to the apps, which expect the clock of the computer
+                picture.pts = time.monotonic_ns()
+            self.source.emit("push-buffer", picture)
             message = bus.pop_filtered(self.gst.MessageType.ERROR)
             if message is not None:
                 self.problem = message.parse_error()[0].message

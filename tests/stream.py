@@ -38,7 +38,7 @@ def read(source: list, name: str, wide: int, high: int, least: float) -> None:
     shot = two.SHOTS / f"{name}.png"
     begin = time.monotonic()
     done = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-y", *source, "-t", "4", "-fps_mode", "passthrough", "-update", "1", str(shot)], capture_output=True, text=True, timeout=60
+        ["ffmpeg", "-hide_banner", "-nostdin", "-y", *source, "-t", "4", "-fps_mode", "passthrough", "-update", "1", str(shot)], capture_output=True, text=True, timeout=60
     )
     found = re.findall(r"frame=\s*(\d+)", done.stderr)
     assert found and shot.is_file(), f"{name}: nothing came\n{done.stderr[-1500:]}"
@@ -82,7 +82,7 @@ def play(mc: str) -> None:
     refused("a web page", "camera.mjpg", Sec_Fetch_Site="cross-site")
     refused("a web page with a name for this computer", "camera.mjpg", Host="evil.example:24580")
     refused("a script of a web page", "camera.mjpg", Origin="https://evil.example")
-    obs = ["-i", ADDRESS + "camera.mjpg"]
+    obs = ["-use_wallclock_as_timestamps", "1", "-i", ADDRESS + "camera.mjpg"]
     read(obs, "3-obs-720p", 1280, 720, 4)
     for index, name, wide, high in ((1, "480p", 640, 480), (4, "upright", 720, 1280), (3, "1080p", 1920, 1080), (0, "360p", 640, 360)):
         game.click(*size_button(index), 1)

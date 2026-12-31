@@ -87,7 +87,9 @@ jobs:
 
   webcam:
     name: The webcam on 64-bit ARM
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04-arm, ubuntu-26.04-arm] } }
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -101,7 +103,7 @@ jobs:
           (echo 1280 720 30; timeout 20 ffmpeg -loglevel error -re -f lavfi -i testsrc2=size=1280x720:rate=30 -t 14 -pix_fmt bgr0 -f rawvideo -) \
             | python3 launcher.py --webcam &
           sleep 5
-          ffmpeg -hide_banner -y -f v4l2 -i /dev/video42 -t 4 -fps_mode passthrough -update 1 webcam.png 2>&1 | tail -8
+          timeout 20 ffmpeg -nostdin -hide_banner -y -f v4l2 -i /dev/video42 -t 4 -fps_mode passthrough -update 1 webcam.png 2>&1 | tail -8
           test -s webcam.png
 
   windows:

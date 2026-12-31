@@ -50,6 +50,7 @@ public enum Feature {
     PEERS(Tab.CLIENT, "Pi Client players", "\u03c0 in the Tab list. They see you and your emotes too. Needs Friends", true),
     LOBBY(Tab.CLIENT, "Lobby title screen", "You and your party stand on the title screen. Grab, throw and emote", true),
     READY_WORLD(Tab.CLIENT, "World ready on title", "Loads the world of your title screen's place there already, so that Play here is quick", true),
+    PLAY_COPY(Tab.CLIENT, "Play here in a copy", "Play here opens a temporary copy of the place, also if it is in one of your own worlds", false),
     LOADING(Tab.CLIENT, "Loading screen", "Pi Client's own instead of Mojang's. Choose its animation below", true),
     FACES(Tab.CLIENT, "Talking faces", "Mouth, brows and eyes move while someone in your call talks", true),
     EMOTE_SOUND(Tab.CLIENT, "Emote music", "Hear the music of emotes, yours and those of others", true),

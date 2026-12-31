@@ -28,12 +28,16 @@ public final class Scene {
     static final double USUAL_WAY = 4.4;
     static final double USUAL_HEIGHT = 1.8;
 
-    private record Built(Place3d place, ByteBuffer corners, boolean last) {}
+    private record Built(String name, Place3d place, ByteBuffer corners, boolean last) {}
 
     private static final AtomicReference<Built> DONE = new AtomicReference<>();
     private static volatile boolean building;
     private static volatile String problem = "";
+    private static String asked; // read already, or right now
+    private static volatile Read next; // to be built
+    private static volatile Read known; // the last one that was read, without its blocks
     private static String wanted; // what is there or on its way
+    private static String there; // what is drawn
     private static Object models; // with which it was made. Another resource pack brings other ones
     private static Place3d place;
     private static boolean broken;
@@ -57,9 +61,21 @@ public final class Scene {
         return on() && place != null;
     }
 
-    /** Where the place is in one of your worlds, or null. */
+    private record Read(String name, Place3d place) {}
+
+    /** In which world the place is that you see, or null while it is not there yet. */
     static Place3d.Home home() {
-        return shown() && place.home != null && Settings.scene.equals(wanted) ? place.home : null;
+        return shown() && Settings.scene.equals(there) ? coming() : null;
+    }
+
+    /** The same as soon as its file was read. */
+    static Place3d.Home coming() {
+        Read read = known;
+        if (!on() || read == null || !read.name.equals(Settings.scene)) {
+            return null;
+        }
+        Place3d.Home own = read.place.home;
+        return own != null && !Feature.PLAY_COPY.on() && Backstage.exists(Minecraft.getInstance(), own.world()) ? own : MiniWorld.home(read.name, read.place);
     }
 
     static String problem() {
@@ -81,47 +97,70 @@ public final class Scene {
     }
 
     static void tick(Minecraft mc) {
-        if (mc.level != null || !on() || building || Compat.screen(mc) == null) {
+        if (!on() || building || mc.level != null && wanted == null) {
+            return;
+        }
+        String name = Settings.scene;
+        if (!name.equals(asked)) { // also while the game still starts, and in a world after you captured something
+            asked = name;
+            work(() -> next = read(name));
             return;
         }
         Object now = SceneGl.models(mc);
-        if (now == null || Settings.scene.equals(wanted) && now == models) {
+        if (now == null || name.equals(wanted) && (now == models || mc.level != null)) {
             return;
         }
-        wanted = Settings.scene;
+        wanted = name;
         models = now;
+        Read ready = next;
+        next = null;
+        work(() -> build(ready != null ? ready : read(name)));
+    }
+
+    private static void work(Runnable what) {
         building = true;
-        String name = wanted;
-        Thread thread = new Thread(() -> build(name), "Pi Client place");
+        Thread thread = new Thread(() -> {
+            try {
+                what.run();
+            } catch (RuntimeException | OutOfMemoryError e) {
+                broken = true;
+                Lobby.LOG.warn("Lobby: can't build the place, so the game's picture stays", e);
+            } finally {
+                building = false;
+            }
+        }, "Pi Client place");
         thread.setDaemon(true);
         thread.setPriority(Thread.MIN_PRIORITY + 1);
         thread.start();
     }
 
-    private static void build(String name) {
-        long start = System.nanoTime();
+    /** With all of its blocks. The village if that is not possible. */
+    static Place3d load(String name) {
         try {
-            Place3d made;
-            try {
-                // Only a file from the folder, whatever the settings say
-                made = name.equals(VILLAGE) ? Village.build() : Place3d.read(FOLDER.resolve(Path.of(name).getFileName()));
-            } catch (IOException | RuntimeException e) {
-                if (name.equals(VILLAGE)) {
-                    throw new IllegalStateException(e);
-                }
-                Lobby.LOG.warn("Can't load the place {}, the village is there instead", name, e);
-                problem = "That place can't be loaded";
-                made = Village.build();
+            // Only a file from the folder, whatever the settings say
+            return name.equals(VILLAGE) ? Village.build() : Place3d.read(FOLDER.resolve(Path.of(name).getFileName()));
+        } catch (IOException | RuntimeException e) {
+            if (name.equals(VILLAGE)) {
+                throw new IllegalStateException(e);
             }
-            finish(new Built(made, Mesh3d.build(made, true), false));
-            finish(new Built(made, Mesh3d.build(made, false), true));
-            Lobby.LOG.info("Lobby: the place is ready after {} ms", (System.nanoTime() - start) / 1_000_000);
-        } catch (RuntimeException | OutOfMemoryError e) {
-            broken = true;
-            Lobby.LOG.warn("Lobby: can't build the place, so the game's picture stays", e);
-        } finally {
-            building = false;
+            Lobby.LOG.warn("Can't load the place {}, the village is there instead", name, e);
+            problem = "That place can't be loaded";
+            return Village.build();
         }
+    }
+
+    private static Read read(String name) {
+        Read read = new Read(name, load(name));
+        known = new Read(name, read.place.small());
+        return read;
+    }
+
+    private static void build(Read read) {
+        long start = System.nanoTime();
+        Place3d made = read.place;
+        finish(new Built(read.name, made, Mesh3d.build(made, true), false));
+        finish(new Built(read.name, made, Mesh3d.build(made, false), true));
+        Lobby.LOG.info("Lobby: the place is ready after {} ms", (System.nanoTime() - start) / 1_000_000);
     }
 
     private static void finish(Built built) {
@@ -166,14 +205,9 @@ public final class Scene {
                 } finally {
                     MemoryUtil.memFree(built.corners);
                 }
-                place = built.place;
+                there = built.name;
+                place = built.place.small(); // the blocks are not needed any more
                 if (built.last) {
-                    place = new Place3d(1, 1, 1); // the blocks are not needed any more
-                    place.x = built.place.x;
-                    place.y = built.place.y;
-                    place.z = built.place.z;
-                    place.yaw = built.place.yaw;
-                    place.home = built.place.home;
                     if (TEST) {
                         Lobby.LOG.info("Lobby: place with {} faces", built.corners.limit() / Mesh3d.CORNER / 4);
                     }

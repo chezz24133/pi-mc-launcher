@@ -3,6 +3,7 @@ package dev.piclient;
 import com.mojang.serialization.Lifecycle;
 import dev.piclient.mixin.MinecraftAccessor;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -10,7 +11,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import net.minecraft.SharedConstants;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -44,7 +48,10 @@ public final class Backstage {
     public record Landing(ServerLevel level, Vec3 at, float yaw) {}
 
     private static final long ENOUGH = 700L << 20; // of memory for a world and the title screen
-    private static final int CALM = 60; // ticks on the title screen before it starts
+    private static final int CALM = 10; // ticks, in case you look through your places
+    /** The launcher takes you somewhere else at once. */
+    private static final boolean PASSING = Arrays.stream(FabricLoader.getInstance().getLaunchArguments(true)).anyMatch(a -> a.startsWith("--quickPlay") || a.equals("--server"))
+            || !System.getProperty("piclient.join", "").isEmpty();
     private static final int AROUND = 6; // chunks
 
     private static Part part = Part.ALL;
@@ -55,8 +62,11 @@ public final class Backstage {
     private static PackRepository packs;
     private static WorldStem stem;
     private static IntegratedServer server;
+    private static IntegratedServer closing;
+    private static boolean started; // the title screen was there
     private static String world = "";
     private static boolean warm;
+    private static String next = "";
     private static int calm;
     private static final Map<UUID, Spot> SPOTS = new ConcurrentHashMap<>();
     private static volatile Spot first;
@@ -90,7 +100,15 @@ public final class Backstage {
             }
             return;
         }
-        Place3d.Home home = Lobby.open() ? Scene.home() : null;
+        Screen screen = Compat.screen(mc);
+        started |= screen instanceof TitleScreen;
+        Place3d.Home home = Lobby.open() || screen instanceof ScenesScreen || !started && !PASSING ? Scene.coming() : null;
+        if (closing != null) {
+            if (!closing.isShutdown()) {
+                return; // not two at the same time
+            }
+            closing = null;
+        }
         if (server != null) {
             if (home != null && !home.world().equals(world) && !Enter.on()) {
                 leave(mc, false);
@@ -101,25 +119,29 @@ public final class Backstage {
             }
             return;
         }
-        calm = home == null ? 0 : calm + 1;
+        calm = home == null || !home.world().equals(next) ? 0 : calm + 1;
+        next = home == null ? "" : home.world();
         if (home == null || reader != null || REFUSED.contains(home.world()) || mc.getSingleplayerServer() != null) {
             return;
         }
-        if (Enter.on() || calm >= CALM && Feature.READY_WORLD.on() && Runtime.getRuntime().maxMemory() >= ENOUGH) {
-            read(mc, home.world());
+        if (Enter.on() || (calm >= CALM || !started) && Feature.READY_WORLD.on() && Runtime.getRuntime().maxMemory() >= ENOUGH) {
+            read(mc, home.world(), Settings.scene);
         }
     }
 
-    private static void read(Minecraft mc, String name) {
+    private static void read(Minecraft mc, String name, String scene) {
         unwanted = false;
         reader = new Thread(() -> {
             LevelStorageAccess opened = null;
             WorldStem made = null;
             PackRepository chosen = null;
             try {
-                opened = mc.getLevelSource().validateAndCreateAccess(name);
+                boolean mini = MiniWorld.is(name);
+                opened = mini ? MiniWorld.folder() : mc.getLevelSource().validateAndCreateAccess(name);
                 chosen = ServerPacksSource.createPackRepository(opened);
-                if (!Files.exists(opened.getLevelPath(LevelResource.MAP_RESOURCE_FILE))) {
+                if (mini) {
+                    made = MiniWorld.make(mc, opened, chosen, Scene.load(scene));
+                } else if (!Files.exists(opened.getLevelPath(LevelResource.MAP_RESOURCE_FILE))) {
                     made = Compat.readWorld(mc, opened, chosen);
                 }
             } catch (Exception e) {
@@ -177,7 +199,7 @@ public final class Backstage {
     private static void load(Minecraft mc, Part what) {
         part = what;
         try {
-            Compat.openWorld(mc, access, packs, stem);
+            Compat.openWorld(mc, access, packs, stem, MiniWorld.is(world));
         } finally {
             part = Part.ALL;
         }
@@ -217,6 +239,7 @@ public final class Backstage {
             ((MinecraftAccessor) mc).piclient$server(null);
             ((MinecraftAccessor) mc).piclient$local(false);
         }
+        closing = old;
         old.halt(false);
         if (wait) {
             mc.managedBlock(old::isShutdown);
@@ -226,6 +249,9 @@ public final class Backstage {
 
     /** Loads what is around the place, so that it can be sent at once. */
     private static void warm(IntegratedServer to, Place3d.Home home) {
+        if (MiniWorld.is(home.world())) {
+            MiniWorld.settle(to, home);
+        }
         ServerLevel level = level(to, home.dimension());
         if (level != null) {
             ChunkPos middle = new ChunkPos((int) Math.floor(home.x()) >> 4, (int) Math.floor(home.z()) >> 4);
@@ -274,6 +300,6 @@ public final class Backstage {
     }
 
     static boolean exists(Minecraft mc, String name) {
-        return !name.isEmpty() && mc.getLevelSource().levelExists(name);
+        return !name.isEmpty() && !MiniWorld.is(name) && mc.getLevelSource().levelExists(name);
     }
 }

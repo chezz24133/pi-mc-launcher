@@ -103,7 +103,7 @@ public final class Lobby {
             Lobby.draw(g, mouseX, mouseY);
         }
     };
-    private static net.minecraft.client.gui.components.Button play; // the place itself. If it is in none of your worlds, it says what to do
+    private static net.minecraft.client.gui.components.Button play; // the place itself
     private static net.minecraft.client.gui.components.Button voice;
     private static net.minecraft.client.gui.components.Button mic;
     private static net.minecraft.client.gui.components.Button friends;
@@ -115,9 +115,6 @@ public final class Lobby {
     private static long drawnAt;
     private static boolean came;
     private static boolean playable;
-    private static boolean offered; // there is a place at all
-    private static Place3d.Home checked;
-    private static boolean found;
 
     // The mouse
     private static double realX; // also over a menu of Essential, which tells everyone else that the mouse is far away
@@ -165,7 +162,6 @@ public final class Lobby {
         List<net.minecraft.client.gui.components.Button> list = new ArrayList<>();
         CHIPS.clear();
         arranged = List.of();
-        checked = null;
         list.add(play = button("Play here", () -> Enter.start(mc)));
         list.add(friends = button("Friends", () -> Compat.setScreen(mc, new FriendsScreen())));
         list.add(button("Emotes", () -> Compat.setScreen(mc, new EmoteScreen())));
@@ -233,7 +229,7 @@ public final class Lobby {
             String key = key(widget);
             String text = widget.getMessage().getString();
             if (widget == play) {
-                put(widget, offered ? w - EDGE - BIG_W : -200, bigY - BIG_H - 4, BIG_W, BIG_H, playable ? Look.BIGGEST : Look.BIG, drawn);
+                put(widget, playable ? w - EDGE - BIG_W : -200, bigY - BIG_H - 4, BIG_W, BIG_H, Look.BIGGEST, drawn);
             } else if (key.equals("menu.singleplayer") || key.equals("menu.playdemo")) {
                 put(widget, w - EDGE - BIG_W, bigY, BIG_W, BIG_H, playable ? Look.BIG : Look.BIGGEST, drawn);
             } else if (key.equals("menu.multiplayer")) {
@@ -338,9 +334,9 @@ public final class Lobby {
      * is made, and add theirs next to them.
      */
     public static void ready(Screen screen) {
-        boolean can = playable();
+        boolean can = Scene.home() != null;
         if (play != null) {
-            play.active = Scene.shown();
+            play.active = can;
         }
         if (Enter.on()) {
             for (GuiEventListener child : screen.children()) {
@@ -353,25 +349,14 @@ public final class Lobby {
             }
             return;
         }
-        if (on() && (can != playable || Scene.shown() != offered || !screen.children().equals(arranged))) {
+        if (on() && (can != playable || !screen.children().equals(arranged))) {
             playable = can;
-            offered = Scene.shown();
             essential = null;
             arrange(screen);
         }
         if (on() && essential != null && EssentialBar.remove(essential) && TEST) { // it can come later than its stand-ins
             LOG.info("Lobby: Essential's left side is gone");
         }
-    }
-
-    /** The world of this place is still there. */
-    private static boolean playable() {
-        Place3d.Home home = Scene.home();
-        if (home != checked) {
-            checked = home;
-            found = home != null && Backstage.exists(Minecraft.getInstance(), home.world());
-        }
-        return found;
     }
 
     private static int order(AbstractWidget widget) {

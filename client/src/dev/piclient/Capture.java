@@ -53,6 +53,7 @@ public final class Capture {
         made.yaw = mc.player.getYRot();
         made.time = (int) Math.floorMod(Compat.dayTime(mc), 24000L);
         made.sky = level.dimension() == Level.NETHER ? Place3d.Sky.NETHER : level.dimension() == Level.END ? Place3d.Sky.END : Place3d.Sky.OPEN;
+        made.biome = level.getBiome(mc.player.blockPosition()).unwrapKey().map(key -> key.identifier().toString()).orElse("");
         if (mc.getSingleplayerServer() != null) {
             made.home = new Place3d.Home(Places.folder(mc.getSingleplayerServer()), level.dimension().identifier().toString(), mc.player.getX(), feet, mc.player.getZ(),
                     mc.player.getYRot());

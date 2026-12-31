@@ -43,14 +43,29 @@ final class Place3d {
     /** Of a day with 24000. */
     int time = 5000;
     Sky sky = Sky.OPEN;
+    /** Where you stood. Empty: not known. */
+    String biome = "";
 
     enum Sky { OPEN, NETHER, END }
 
     /** The own world this was captured in, and the feet in there. */
     record Home(String world, String dimension, double x, double y, double z, float yaw) {}
 
-    /** Null: captured on a server, or before this was saved. */
+    /** Null: captured on a server, or before this was saved. {@link MiniWorld} makes a world for it then. */
     Home home;
+
+    /** Only what is known about it, without its blocks. */
+    Place3d small() {
+        Place3d small = new Place3d(1, 1, 1);
+        small.x = x;
+        small.y = y;
+        small.z = z;
+        small.yaw = yaw;
+        small.time = time;
+        small.sky = sky;
+        small.home = home;
+        return small;
+    }
 
     Place3d(int w, int h, int d) {
         if (w < 1 || h < 1 || d < 1 || (long) w * h * d > MOST_BLOCKS) {
@@ -176,6 +191,7 @@ final class Place3d {
         all.putInt("d", d);
         all.putInt("time", time);
         all.putString("sky", sky.name());
+        all.putString("biome", biome);
         all.putIntArray("spot", new int[] {(int) Math.round(x * 100), (int) Math.round(y * 100), (int) Math.round(z * 100), (int) Math.round(yaw * 100)});
         if (home != null) {
             all.putString("world", home.world);
@@ -236,6 +252,7 @@ final class Place3d {
             place.yaw = spot[3] / 100.0;
             place.time = Math.floorMod(all.getIntOr("time", 5000), 24000);
             place.sky = Sky.valueOf(all.getStringOr("sky", "OPEN"));
+            place.biome = all.getStringOr("biome", "");
             String world = all.getStringOr("world", "");
             if (!world.isEmpty()) {
                 place.home = new Home(world, all.getStringOr("dimension", "minecraft:overworld"), all.getDoubleOr("x", 0), all.getDoubleOr("y", 0),

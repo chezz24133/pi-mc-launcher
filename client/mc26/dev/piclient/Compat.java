@@ -1,5 +1,20 @@
 package dev.piclient;
 
+import dev.piclient.mixin.WorldOpenFlowsInvoker;
+import java.util.function.Function;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.WorldLoader;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldDimensions;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.storage.PrimaryLevelData;
+import net.minecraft.world.clock.WorldClocks;
+import net.minecraft.world.level.levelgen.WorldGenSettings;
+import net.minecraft.world.level.storage.LevelDataAndDimensions;
 import com.mojang.serialization.Dynamic;
 import net.minecraft.server.WorldStem;
 import net.minecraft.server.packs.repository.PackRepository;
@@ -178,7 +193,23 @@ public final class Compat {
         return Backstage.plain(mc.createWorldOpenFlows().loadWorldStem(access, data, false, packs), s -> s.worldDataAndGenSettings().data());
     }
 
-    static void openWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs, WorldStem stem) {
-        mc.doWorldLoad(access, packs, stem, Optional.empty(), false);
+    static void openWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs, WorldStem stem, boolean fresh) {
+        mc.doWorldLoad(access, packs, stem, Optional.empty(), fresh);
+    }
+
+    /** A new world in creative mode, with cheats. */
+    static WorldStem newWorld(Minecraft mc, PackRepository packs, String name, Function<HolderLookup.Provider, WorldDimensions> dimensions) throws Exception {
+        LevelSettings settings = new LevelSettings(name, GameType.CREATIVE, new LevelSettings.DifficultySettings(Difficulty.NORMAL, false, false), true, WorldDataConfiguration.DEFAULT);
+        WorldOptions options = new WorldOptions(0, false, false);
+        return ((WorldOpenFlowsInvoker) mc.createWorldOpenFlows()).piclient$load(new WorldLoader.PackConfig(packs, WorldDataConfiguration.DEFAULT, false, false), all -> {
+            WorldDimensions made = dimensions.apply(all.datapackWorldRegistries());
+            WorldDimensions.Complete done = made.bake(all.datapackDimensions().lookupOrThrow(Registries.LEVEL_STEM));
+            return new WorldLoader.DataLoadOutput<>(new LevelDataAndDimensions.WorldDataAndGenSettings(
+                    new PrimaryLevelData(settings, done.specialWorldProperty(), done.lifecycle()), new WorldGenSettings(options, made)), done.dimensionsRegistryAccess());
+        }, WorldStem::new);
+    }
+
+    static void setTime(IntegratedServer server, int time) {
+        server.clockManager().setTotalTicks(server.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD), time);
     }
 }

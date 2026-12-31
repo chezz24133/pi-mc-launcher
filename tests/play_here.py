@@ -2,7 +2,8 @@
 """From the title screen straight into the world of its place, in real games.
 
 Usage: play_here.py MINECRAFT_VERSION SCREENSHOT_FOLDER [essential]
-Ann captures a place in her world, comes back later and goes there with Bob, who is in her party. With "essential" she is
+Ann goes into the mini world of the village first. She captures a place in her own world, comes back later and goes there
+with Bob, who is in her party. He captures it too, on a server for him, and gets a mini world of it. With "essential" she is
 alone, and first holds herself over Essential's buttons. Needs the same things as call_of_two.py. Not part of the unit tests.
 """
 
@@ -12,6 +13,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from typing import Callable
 
 sys.argv[2] = str(Path(sys.argv[2]).resolve())
 import lobby  # noqa: E402
@@ -21,31 +23,56 @@ two.OPTIONS = two.OPTIONS.replace("renderDistance:2", "renderDistance:5")
 READY = "Lobby: the place is ready"
 WARM = "Lobby: the place in that world is loaded"
 IN = r"Server thread/INFO\]: .*{} joined the game"
+PROBLEMS = "Lobby: can't draw|Can't load the place|could not enter|the usual way|can't wait behind|can't build the place"
 AT = r"{}\[.*logged in with entity id \d+ at \(\S*?\]?(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)"
 
 
+def then(what: str, game: two.Game, pattern: str, action: Callable[[], object], seconds: float) -> None:
+    """Something that has to happen because of this, not the time before."""
+    before = game.count(pattern)
+    action()
+    two.wait(what, lambda: game.count(pattern) > before, seconds)
+
+
+def leave(game: two.Game) -> None:
+    game.key("Escape")
+    game.click(640, 408, 1)  # Save and Quit
+
+
 def capture(game: two.Game) -> None:
-    two.wait("the village", lambda: game.count(READY), 90)
-    time.sleep(2)
-    game.press("Play here", 1)
-    game.shot("0-nothing-captured")
-    assert not game.count("entering the world"), "there is nothing to enter"
+    game.key("Escape")
+    then("the place is saved", game, "Captured a place", lambda: game.click(108, 644, 1), 60)
+
+
+def first_world(game: two.Game) -> None:
     game.press("Singleplayer", 8)
     two.choose_creative(game)
-    game.click(440, 692)
-    two.wait("the world", lambda: "Ann joined the game" in game.text(), 180)
+    then("a new world", game, IN.format("Ann"), lambda: game.click(440, 692), 180)
     time.sleep(20)
-    game.key("Escape")
-    game.click(108, 644, 1)  # Capture for title
-    two.wait("the place is saved", lambda: game.count("Captured a place"), 60)
+    capture(game)
     # Somewhere else afterwards, so that it shows who decides where she appears
     game.key("Escape")
     game.key("t")
     game.tool("type", "--delay", "60", "/tp @s ~200 ~40 ~")
     game.key("Return")
     time.sleep(6)
-    game.key("Escape")
-    game.click(640, 408, 8)  # Save and Quit
+
+
+def enter(game: two.Game, name: str, shot: str) -> None:
+    """Press Play here, with a picture of all that can be seen until the world is there."""
+    x, y = re.findall(r"Lobby button: Play here (-?\d+) (-?\d+)", game.text())[-1]
+    done, joined = game.count("Lobby: entered the world"), game.count(IN.format(name))
+    game.tool("mousemove", int(x) * 2, int(y) * 2, "sleep", "0.2", "mousedown", 1, "sleep", "0.1", "mouseup", 1)
+    start = time.monotonic()
+    for number in range(60):
+        game.shot(f"{shot}-enter-{number:02}-{time.monotonic() - start:04.1f}")
+        if game.count("Lobby: entered the world") > done:
+            break
+        time.sleep(0.05)
+    game.shot(f"{shot}-in-world")
+    two.wait(f"{name} is in the world of the place", lambda: game.count("Lobby: entered the world") > done and game.count(IN.format(name)) > joined, 30)
+    time.sleep(3)
+    game.shot(f"{shot}-in-world-later")
 
 
 def hold_over_essential(game: two.Game) -> None:
@@ -67,20 +94,22 @@ def play(mc: str) -> None:
     two.wait("two players online", lambda: ann.state and bob.state, 20)
     prepared = two.install(mc)
     game = lobby.open_game("Ann", 91, mc, prepared, ["essential"] if essential else [])
+    two.wait("the village's mini world waits already", lambda: game.count(WARM), 240)
+    print("The title screen was", "there before it" if game.count("Lobby button: Singleplayer") else "not there yet")
     lobby.started(game)
-    capture(game)
-    two.wait("the captured place", lambda: game.count(READY) >= 2, 90)
-    two.wait("its world waits behind it", lambda: game.count(WARM), 90)
+    two.wait("the village", lambda: game.count(READY), 60)
     time.sleep(3)
+    enter(game, "Ann", "0-village")
+    then("its mini world waits again", game, WARM, lambda: leave(game), 90)
+    first_world(game)
+    then("the world of the captured place waits", game, WARM, lambda: leave(game), 90)
+    time.sleep(5)
     game.shot("1-title-with-world")
-    assert game.count(IN.format("Ann")) == 1, "she is in it already"
 
     # The list of worlds has to find it unlocked, and it is loaded again afterwards
-    game.press("Singleplayer", 5)
+    then("the world is closed", game, "the world behind the title screen is closed", lambda: game.press("Singleplayer", 5), 5)
     game.shot("2-list-of-worlds")
-    assert game.count("the world behind the title screen is closed") == 1
-    game.key("Escape")
-    two.wait("it waits again", lambda: game.count(WARM) == 2, 90)
+    then("it waits again", game, WARM, lambda: game.key("Escape"), 90)
     time.sleep(2)
 
     if essential:
@@ -98,20 +127,8 @@ def play(mc: str) -> None:
 
     # Held and thrown to the side, right before the click
     game.tool("mousemove", *lobby.CHEST, "sleep", "0.3", "mousedown", 1, "sleep", "0.2", "mousemove", 420, 200, "sleep", "0.5", "mouseup", 1)
-    x, y = re.findall(r"Lobby button: Play here (-?\d+) (-?\d+)", game.text())[-1]
-    game.tool("mousemove", int(x) * 2, int(y) * 2, "sleep", "0.2", "mousedown", 1, "sleep", "0.1", "mouseup", 1)
-    start = time.monotonic()
-    for number in range(60):
-        game.shot(f"5-enter-{number:02}-{time.monotonic() - start:04.1f}")
-        if game.count("Lobby: entered the world"):
-            break
-        time.sleep(0.05)
-    game.shot("6-in-world")
-    time.sleep(1)
-    game.shot("6-in-world-later")
-    two.wait("Ann is in her world", lambda: game.count(IN.format("Ann")) == 2, 30)
-    two.wait("without the usual way", lambda: game.count("Lobby: entered the world"), 30)
-    first, second = [tuple(map(float, found)) for found in re.findall(AT.format("Ann"), game.text())]
+    enter(game, "Ann", "5")
+    first, second = [tuple(map(float, found)) for found in re.findall(AT.format("Ann"), game.text())[-2:]]
     print("Ann was at", first, "and came back at", second)
     assert abs(first[0] - second[0]) < 3 and abs(first[2] - second[2]) < 3, "she is somewhere else"
     if not essential:
@@ -122,14 +139,19 @@ def play(mc: str) -> None:
         time.sleep(12)
         game.shot("7-with-bob")
         guest.shot("7-bob-sees")
-    game.key("Escape")
-    game.shot("8-pause")
-    game.click(640, 408, 8)
-    two.wait("it waits once more", lambda: game.count(WARM) == 3, 90)
+        bob.client.do("leave")
+        capture(guest)  # on a server, for him
+        time.sleep(1)
+        then("a mini world of it waits", guest, WARM, lambda: guest.click(640, 408, 1), 90)
+        two.wait("Bob sees that place", lambda: guest.count(READY) >= 2, 60)
+        time.sleep(4)
+        guest.shot("8-bobs-title")
+        enter(guest, "Bob", "8-bob")
+        assert not guest.count(PROBLEMS), "see Bob's log"
+    then("it waits once more", game, WARM, lambda: leave(game), 90)
     game.shot("9-title-again")
     print("\n".join(re.findall(r".*(?:Lobby: (?:the world|enter|opening|the place|could)|[Mm]ixin.*piclient|Exception).*", game.text())[:60]))
-    for pattern in ("Lobby: can't draw", "Can't load the place", "could not enter", "the usual way", "can't wait behind"):
-        assert not game.count(pattern), pattern
+    assert not game.count(PROBLEMS), "see the log"
 
 
 if __name__ == "__main__":

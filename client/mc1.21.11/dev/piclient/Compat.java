@@ -1,5 +1,19 @@
 package dev.piclient;
 
+import dev.piclient.mixin.WorldOpenFlowsInvoker;
+import java.util.function.Function;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.WorldLoader;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldDimensions;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.storage.PrimaryLevelData;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.storage.WorldData;
 import com.mojang.serialization.Dynamic;
 import net.minecraft.server.WorldStem;
 import net.minecraft.server.packs.repository.PackRepository;
@@ -155,7 +169,22 @@ public final class Compat {
         return Backstage.plain(mc.createWorldOpenFlows().loadWorldStem(data, false, packs), WorldStem::worldData);
     }
 
-    static void openWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs, WorldStem stem) {
-        mc.doWorldLoad(access, packs, stem, false);
+    static void openWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs, WorldStem stem, boolean fresh) {
+        mc.doWorldLoad(access, packs, stem, fresh);
+    }
+
+    /** A new world in creative mode, with cheats. */
+    static WorldStem newWorld(Minecraft mc, PackRepository packs, String name, Function<HolderLookup.Provider, WorldDimensions> dimensions) throws Exception {
+        LevelSettings settings = new LevelSettings(name, GameType.CREATIVE, false, Difficulty.NORMAL, true, new GameRules(WorldDataConfiguration.DEFAULT.enabledFeatures()), WorldDataConfiguration.DEFAULT);
+        WorldOptions options = new WorldOptions(0, false, false);
+        return ((WorldOpenFlowsInvoker) mc.createWorldOpenFlows()).piclient$load(new WorldLoader.PackConfig(packs, WorldDataConfiguration.DEFAULT, false, false), all -> {
+            WorldDimensions made = dimensions.apply(all.datapackWorldgen());
+            WorldDimensions.Complete done = made.bake(all.datapackDimensions().lookupOrThrow(Registries.LEVEL_STEM));
+            return new WorldLoader.DataLoadOutput<>((WorldData) new PrimaryLevelData(settings, options, done.specialWorldProperty(), done.lifecycle()), done.dimensionsRegistryAccess());
+        }, WorldStem::new);
+    }
+
+    static void setTime(IntegratedServer server, int time) {
+        server.overworld().setDayTime(time);
     }
 }

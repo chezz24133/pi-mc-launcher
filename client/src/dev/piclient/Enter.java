@@ -80,12 +80,7 @@ public final class Enter {
             return;
         }
         if (home == null) {
-            PiClient.flash(Settings.scene.equals(Scene.VILLAGE) ? "First open a world of yours, press Escape there and then Capture for title"
-                    : "This capture doesn't know its world. Open that world, press Escape and Capture for title again", 8);
-            return;
-        }
-        if (!Backstage.exists(mc, home.world())) {
-            PiClient.flash("That world is not here any more", 4);
+            PiClient.flash("This place is still loading", 3);
             return;
         }
         joined = false;
@@ -120,6 +115,11 @@ public final class Enter {
             } else if (!Backstage.coming(home.world()) || passed() > 90) { // it has a question first
                 String world = home.world();
                 step = Step.OFF;
+                if (MiniWorld.is(world)) {
+                    Lobby.LOG.info("Lobby: could not enter the world");
+                    PiClient.flash("The world for this place can't be made", 6);
+                    return;
+                }
                 Lobby.LOG.info("Lobby: opening the world the usual way");
                 mc.createWorldOpenFlows().openWorld(world, () -> Compat.setScreen(mc, new TitleScreen()));
             }
@@ -145,6 +145,9 @@ public final class Enter {
         }
         Minecraft mc = Minecraft.getInstance();
         stop();
+        if (MiniWorld.is(home.world())) {
+            PiClient.flash("A temporary copy of the place. What you build here is not kept", 8);
+        }
         if (party && mc.getSingleplayerServer() != null) {
             Friends.host(mc); // the leader's party comes along then
             if (!Friends.leads()) {
@@ -161,6 +164,9 @@ public final class Enter {
 
     /** Where you were when you left this world, so that you find back. */
     public static void left(String dimension, Vec3 at) {
+        if (home != null && MiniWorld.is(home.world())) {
+            return; // nobody was there before
+        }
         Minecraft.getInstance().execute(() -> former = new Backstage.Spot(dimension, at, 0));
     }
 

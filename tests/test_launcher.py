@@ -975,7 +975,9 @@ class TestModsAndRunner(unittest.TestCase):
 
         for old in diagnostics._OLD_G1:
             self.assertEqual(diagnostics.without_old_advice(old), diagnostics.G1_FLAGS)
-        self.assertEqual(diagnostics.without_old_advice(old + " -Dmine=1"), old + " -Dmine=1")
+        self.assertEqual(diagnostics.without_old_advice(old + " -Dmine=1"), diagnostics.G1_FLAGS + " -Dmine=1")
+        mine = old.replace("MaxGCPauseMillis=200", "MaxGCPauseMillis=90")
+        self.assertEqual(diagnostics.without_old_advice(mine), mine)
 
     def test_deduplicated_snapshots_and_shared_assets(self) -> None:
         from pi_mc_launcher.snapshots import (

@@ -83,7 +83,7 @@ def _room_to_stay(pid: int) -> bool:
         if not most:
             return False
         need = most[-1] * 1.35 + 700  # Java and the graphics need more than the heap
-        return _megabytes("MemTotal") >= need * 2.2 and _megabytes("SwapFree") >= need
+        return _megabytes("MemTotal") >= need * 1.9 and _megabytes("SwapFree") >= need
     except OSError:
         return False
 

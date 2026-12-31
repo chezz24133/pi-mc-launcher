@@ -90,8 +90,13 @@ final class SceneGl {
 
     /** The color it has at this place, or -1 for one without. */
     static int tint(BlockState state, ClientLevel level, BlockPos pos) {
-        int color = Minecraft.getInstance().getBlockColors().getColor(state, level, pos, 0);
-        return color == -1 ? -1 : color & 0xFFFFFF;
+        for (int index = 0; index < 2; index++) { // the stems of petals have the second one
+            int color = Minecraft.getInstance().getBlockColors().getColor(state, level, pos, index);
+            if ((color & 0xFFFFFF) != 0xFFFFFF) {
+                return color & 0xFFFFFF;
+            }
+        }
+        return -1;
     }
 
     static float[] fluid(boolean water) {

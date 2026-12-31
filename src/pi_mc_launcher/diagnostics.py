@@ -470,7 +470,11 @@ _OLD_G1 = (
 
 def without_old_advice(jvm_args: str) -> str:
     """Auto-Tune of launchers before 1.23 made the game stand still for a moment. Whatever players wrote themselves stays."""
-    return G1_FLAGS if any(set(jvm_args.split()) == set(old.split()) for old in _OLD_G1) else jvm_args
+    flags = jvm_args.split()
+    for old in _OLD_G1:
+        if set(old.split()) <= set(flags):
+            return " ".join([G1_FLAGS, *(flag for flag in flags if flag not in old.split())])
+    return jvm_args
 
 
 def tune_jvm_for_profile(

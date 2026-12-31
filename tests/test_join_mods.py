@@ -235,12 +235,12 @@ class PriorityTest(unittest.TestCase):
             self.assertEqual(about("normal"), (True, 0))
             self.assertEqual(about("low"), (False, 2**64 - 1))
         self.assertEqual(about("normal"), (False, 2**64 - 1))  # this one is no Java
-        game = subprocess.Popen([sys.executable, "-c", "input()", "-Xmx2048M"], stdin=subprocess.PIPE)
+        game = subprocess.Popen([sys.executable, "-c", "input()", "-Xmx2432M"], stdin=subprocess.PIPE)
         self.addCleanup(game.wait)
         self.addCleanup(game.kill)
         self.addCleanup(game.stdin.close)
         time.sleep(0.2)
-        for total, swap, room in ((7900, 9000, True), (7900, 1000, False), (3800, 9000, False)):
+        for total, swap, room in ((7930, 9000, True), (7930, 1000, False), (3800, 9000, False)):
             with mock.patch.object(priority, "_megabytes", {"MemTotal": total, "SwapFree": swap}.get):
                 self.assertEqual(priority._room_to_stay(game.pid), room, (total, swap))
 

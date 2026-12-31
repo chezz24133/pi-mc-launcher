@@ -10,6 +10,7 @@ from typing import List
 
 from .bundle import launch_command
 from .config import LauncherPaths, Profile
+from .loading_art import choice_file
 from .media import LAUNCHER, player_flags
 from .system import replace_file
 
@@ -40,6 +41,7 @@ def add_to_command(paths: LauncherPaths, profile: Profile, jvm_args: List[str]) 
         return
     jar = _install(paths, _jar_name(profile.mc_version))
     jvm_args += player_flags(launch_command(LAUNCHER))
+    jvm_args.append(f"-Dpiclient.loading={choice_file(paths.root)}")
     for idx, arg in enumerate(jvm_args):
         if arg.startswith(_ADD_MODS):  # the player already adds mods this way
             jvm_args[idx] = f"{arg}{os.pathsep}{jar}"

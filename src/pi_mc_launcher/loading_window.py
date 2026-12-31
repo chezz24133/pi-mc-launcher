@@ -11,18 +11,19 @@ import subprocess
 import sys
 import threading
 import time
-import zipfile
 from collections import deque
 from pathlib import Path
 from typing import Callable, Deque, Dict, Iterator, List, Optional, Tuple
 
+from .config import default_data_dir
 from .discord_status import alive
-from .pi_client import JAR_FOLDER, JARS
+from .loading_art import chosen
 from .system import NO_WINDOW
 
-PICTURES = "shaderpack/assets/piclient/textures/loading/"
 LINES = 6
 LONGEST = 300  # seconds
+# How large an animation is above the words, and how far down
+PLACES = {"classic": (2.0, 5), "roll": (1.7, -205), "bounce": (1.7, 0), "ring": (1.45, -10), "day": (1.25, 0)}
 # Minecraft draws its own loading screen from here on. Newer versions with Pi Client say so themselves
 READY = re.compile(r"Loading screen: it has its own thread|Reloading ResourceManager|Sound engine started|Starting up SoundSystem")
 _FRONT = re.compile(r"^\[[^\]]*\] \[[^\]]*\](?: \[[^\]]*\])?:? ?")
@@ -49,17 +50,6 @@ def shown(line: str) -> str:
     """A line as it is shown, or '' if it isn't: without its time, and never with a key of the player."""
     text = _FRONT.sub("", line).strip()
     return "" if "eyJ" in text or "M.C5" in text or "accessToken" in text else text[:160]
-
-
-def pictures() -> Dict[str, bytes]:
-    """The same as in the game, out of Pi Client."""
-    for name in JARS.values():
-        try:
-            with zipfile.ZipFile(JAR_FOLDER / name) as jar:
-                return {what: jar.read(f"{PICTURES}{what}.png") for what in ("logo", "title")}
-        except (OSError, KeyError, zipfile.BadZipFile):
-            continue
-    return {}
 
 
 class LoadingWindow:
@@ -131,32 +121,22 @@ def _memory(pid: int) -> str:
         return ""
 
 
-def turn(now: float) -> float:
-    """How far the logo has turned, in degrees. The same as in Loading.java."""
-    since = now % 1.86
-    part = min(1.0, since / 0.7)
-    degrees = 720 * part * part
-    since -= 0.7
-    for long, back in ((0.42, 55), (0.3, 28), (0.2, 12), (0.12, 4)):
-        at = max(0.0, min(1.0, since / long))
-        degrees -= 4 * back * at * (1 - at)
-        since -= long
-    return degrees
-
-
 def show(pid: int, log: str = "") -> int:
     """`launcher.py --loading`"""
     try:
         import gi
 
         gi.require_version("Gtk", "4.0")
-        from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk, Pango
+        from gi.repository import Gdk, GLib, Graphene, Gtk, Pango
+
+        from .loading_view import Painter, pretend
     except (ImportError, ValueError):
         return 0
     if not Gtk.init_check():
         return 0
     loop = GLib.MainLoop()
-    images = {name: Gdk.Texture.new_from_bytes(GLib.Bytes.new(data)) for name, data in pictures().items()}
+    painter = Painter()
+    style = chosen(default_data_dir())
     begun = time.monotonic()
 
     def color(value: int) -> Gdk.RGBA:
@@ -187,12 +167,20 @@ def show(pid: int, log: str = "") -> int:
             to.translate(Graphene.Point().init((wide - 1440 * scale) / 2, (high - 810 * scale) / 2))
             to.scale(scale, scale)
             now = time.monotonic() - begun
+            to.push_clip(box(-1440, 0, 2880, 345))
             to.save()
-            to.translate(Graphene.Point().init(720, 200))
-            to.rotate(turn(now))
-            self._image(to, "logo", box(-116, -116, 116, 116))
+            # Above the words. There is nothing to say how far the game is, so it is as if it loaded again and again
+            size, down = PLACES.get(style, (1.5, 0))
+            to.translate(Graphene.Point().init(720 - 320 * size, down))
+            to.scale(size, size)
+            painter.art(to, style, now, *pretend(now), (320 - 1440 / size, 0, 320 + 1440 / size, 360), words=False)
             to.restore()
-            self._image(to, "title", box(568, 352, 872, 412))
+            to.pop()
+            to.save()
+            to.translate(Graphene.Point().init(720 - 320 * 2.25, 352 - 180 * 2.25))
+            to.scale(2.25, 2.25)
+            painter.title(to)
+            to.restore()
             self._text(to, self.step, 720, 436, 30, 0xFFFFFF, 0.5)
             for number, line in enumerate(self.lines):
                 newest = number == len(self.lines) - 1
@@ -201,13 +189,6 @@ def show(pid: int, log: str = "") -> int:
             self._text(to, f"{int(now)} s", 82, 748, 19, 0x7C7C7C, 0)
             self._text(to, self.memory, 1358, 748, 19, 0x7C7C7C, 1)
             to.restore()
-
-        def _image(self, to: Gtk.Snapshot, name: str, where: Graphene.Rect) -> None:
-            if name in images:
-                if hasattr(to, "append_scaled_texture"):
-                    to.append_scaled_texture(images[name], Gsk.ScalingFilter.TRILINEAR, where)
-                else:
-                    to.append_texture(images[name], where)
 
         def _text(self, to: Gtk.Snapshot, text: str, x: float, y: float, size: int, shade: int, align: float) -> None:
             layout = self.create_pango_layout(text)

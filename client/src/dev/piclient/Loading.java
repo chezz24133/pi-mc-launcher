@@ -1,6 +1,11 @@
 package dev.piclient;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
 import java.util.function.DoubleSupplier;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.resources.Identifier;
 
 /** Pi Client's own loading screen. All places are those of its drawing, which is 1440 wide and 810 high. */
@@ -22,6 +27,13 @@ public final class Loading {
     private static final double[][] BOUNCES = {{0.42, 55}, {0.3, 28}, {0.2, 12}, {0.12, 4}};
     static final Identifier LOGO = texture("logo");
     static final Identifier TITLE = texture("title");
+    static final Identifier PARTS = texture("parts");
+    /** Which animation. The launcher has the same setting, so it is a file of its own that both read and write. */
+    private static final Path CHOICE = System.getProperty("piclient.loading") != null ? Path.of(System.getProperty("piclient.loading"))
+            : FabricLoader.getInstance().getConfigDir().resolve("pi-client-loading-style.txt");
+    private static final long BEGAN = System.nanoTime();
+    private static volatile LoadingArt.Style style;
+    private static long over; // when everything was there
     /** The characters from space to ~, 16 in a row. */
     static final Identifier FONT = texture("font");
     /** Bars that are lit in each digit: top, upper left, upper right, middle, lower left, lower right, bottom. */
@@ -44,6 +56,9 @@ public final class Loading {
         void fill(int x1, int y1, int x2, int y2, int color);
 
         void picture(Identifier texture, int x, int y, int w, int h);
+
+        /** A part of {@link #PARTS}, for {@link LoadingArt}. */
+        void quad(int u, int v, int w, int h, double x, double y, double ux, double uy, double vx, double vy, int color);
     }
 
     private Loading() {}
@@ -54,21 +69,72 @@ public final class Loading {
 
     /** seen: from 0 to 1, how far it has faded in or not yet faded out. */
     public static void draw(Paper g, float progress, float seen) {
-        design(g);
-        logo(g, System.nanoTime() / 1e9 % AGAIN);
-        g.picture(TITLE, 568, 400, 304, 60);
-        percent(g, Math.clamp(Math.round(progress * 100), 0, 100));
-        bar(g, progress);
-        g.pop();
+        long now = System.nanoTime();
+        if (progress < 1 || seen == 1) {
+            over = 0;
+        } else if (over == 0) {
+            over = now;
+        }
+        screen(g, g.width(), g.height(), style(), (now - BEGAN) / 1e9, Math.clamp(progress, 0, 1), over == 0 ? 0 : (now - over) / 1e9);
         if (seen < 1) {
             g.fill(0, 0, g.width(), g.height(), Math.round((1 - seen) * 255) << 24 | BACK & 0xFFFFFF);
         }
     }
 
+    private static void screen(Paper g, int width, int height, LoadingArt.Style style, double time, double progress, double done) {
+        if (style == LoadingArt.Style.CLASSIC) {
+            design(g, width, height);
+            logo(g, time % AGAIN);
+            g.picture(TITLE, 568, 400, 304, 60);
+            percent(g, (int) Math.round(progress * 100));
+            bar(g, (float) progress);
+        } else {
+            float scale = Math.min(width / 640f, height / 360f);
+            float x = (width - 640 * scale) / 2;
+            float y = (height - 360 * scale) / 2;
+            g.push(x, y, scale, 0);
+            new LoadingArt(g::quad, -x / scale, -y / scale, 640 + x / scale, 360 + y / scale).draw(style, time, progress, done);
+        }
+        g.pop();
+    }
+
+    /** As if it loaded for 3 seconds, again and again. */
+    static void preview(Canvas g, int x, int y, int width, int height, LoadingArt.Style style, double time) {
+        double at = time % 5;
+        g.clip(x, y, x + width, y + height);
+        g.fill(x, y, x + width, y + height, BACK);
+        g.push(x, y, 1);
+        screen(g, width, height, style, time, Math.clamp((at - 0.15) / 3.16, 0, 1), Math.max(0, at - 3.31));
+        g.pop();
+        g.unclip();
+    }
+
+    static LoadingArt.Style style() {
+        if (style == null) {
+            style = LoadingArt.Style.CLASSIC;
+            try {
+                style = LoadingArt.Style.valueOf(Files.readString(CHOICE).trim().toUpperCase(Locale.ROOT));
+            } catch (IOException | IllegalArgumentException e) {
+                // not chosen yet, or by a newer version
+            }
+        }
+        return style;
+    }
+
+    static void choose(LoadingArt.Style chosen) {
+        style = chosen;
+        try {
+            Files.createDirectories(CHOICE.getParent());
+            Files.writeString(CHOICE, chosen.name().toLowerCase(Locale.ROOT));
+        } catch (IOException e) {
+            Lobby.LOG.warn("Could not save the loading screen", e);
+        }
+    }
+
     /** From here on, all places are those of the drawing, until pop. */
-    static void design(Paper g) {
-        float scale = Math.min(g.width() / (float) WIDE, g.height() / (float) HIGH);
-        g.push((g.width() - WIDE * scale) / 2, (g.height() - HIGH * scale) / 2, scale, 0);
+    static void design(Paper g, int width, int height) {
+        float scale = Math.min(width / (float) WIDE, height / (float) HIGH);
+        g.push((width - WIDE * scale) / 2, (height - HIGH * scale) / 2, scale, 0);
     }
 
     private static void logo(Paper g, double time) {

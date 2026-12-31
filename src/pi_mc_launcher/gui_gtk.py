@@ -93,6 +93,8 @@ from .friends_page import FriendsPage
 from .music_button import MusicButton
 from .notifications import KINDS, Notifier
 from .running import Doorbell, start_at_login, starts_at_login
+from .loading_art import STYLES, choose, chosen
+from .loading_view import Painter, Picker
 from .loading_window import LoadingWindow
 from .loaders import extract_loader_version, install_loader_version, is_loader_installed, list_loader_versions
 from .mods import (
@@ -3487,6 +3489,30 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.mods_view_stack.set_visible_child_name("list")
         self.skin_viewer.set_wavy_cape_enabled(self.cfg.enable_wavy_cape)
 
+    def _open_loading_picker(self, on_chosen: Callable[[str], None]) -> None:
+        """What Pi Client and the window before it show while the game loads."""
+        painter = Painter()
+        if not painter.ready:
+            self._toast("Pi Client is not included in this copy. Run packaging/build_client.py to build it.")
+            return
+
+        def _choose(name: str) -> None:
+            try:
+                choose(self.paths.root, name)
+            except OSError as exc:
+                self._toast(f"Could not save it: {exc}")
+                return
+            on_chosen(name)
+
+        view = Adw.ToolbarView()
+        view.add_top_bar(Adw.HeaderBar())
+        view.set_content(
+            Gtk.ScrolledWindow(
+                child=Picker(painter, chosen(self.paths.root), _choose), hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True
+            )
+        )
+        Adw.Dialog(title="Loading Animation", child=view, content_width=640, content_height=720).present(self)
+
     def _open_settings_dialog(self) -> None:
         dlg = Adw.AlertDialog(
             heading="Launcher Settings",
@@ -3587,6 +3613,12 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         )
         sw_ac.set_active(self.cfg.auto_close)
         grp.add(sw_ac)
+
+        load_row = Adw.ActionRow(title="Loading Animation", subtitle=_esc(STYLES[chosen(self.paths.root)][0]))
+        load_btn = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER)
+        load_btn.connect("clicked", lambda _b: self._open_loading_picker(lambda name: load_row.set_subtitle(_esc(STYLES[name][0]))))
+        load_row.add_suffix(load_btn)
+        grp.add(load_row)
 
         spin = Adw.SpinRow(
             title="Automatic Snapshots to Keep",

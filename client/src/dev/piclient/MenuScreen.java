@@ -133,8 +133,10 @@ public final class MenuScreen extends BaseScreen {
                 list.add(keyButton(x, y - ROW - 2, third, "Menu", Wait.MENU_KEY, Settings.menuKey, "The key for this menu."));
                 list.add(keyButton(second, y - ROW - 2, third, "Zoom", Wait.ZOOM_KEY, Settings.zoomKey, "The key to zoom."));
                 list.add(keyButton(second + third + GAP, y - ROW - 2, third, "Emotes", Wait.EMOTE_KEY, Settings.emoteKey, "The key to pick an emote."));
-                list.add(keyButton(x, y, half, "Call", Wait.CALL_KEY, Settings.callKey, "The key for calls, cameras and screens."));
-                list.add(keyButton(x + half + GAP, y, half, "Music", Wait.MUSIC_KEY, Settings.musicKey, "The key for the music on your phone or computer."));
+                list.add(keyButton(x, y, third, "Call", Wait.CALL_KEY, Settings.callKey, "The key for calls, cameras and screens."));
+                list.add(keyButton(second, y, third, "Music", Wait.MUSIC_KEY, Settings.musicKey, "The key for the music on your phone or computer."));
+                list.add(new Button(second + third + GAP, y, third, ROW, "Loading screen…", false, "Choose its animation. Now: " + Loading.style().title,
+                        () -> Compat.setScreen(minecraft, new LoadingStylesScreen(this))));
             }
             case PLACES -> {
                 list.add(new Button(x, y, half, ROW, "Save this place", false, "Only you can see it. It stays on this computer", () -> {

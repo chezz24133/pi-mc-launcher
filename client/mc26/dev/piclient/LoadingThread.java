@@ -188,12 +188,14 @@ public final class LoadingThread extends Thread {
     /** What the game does right now, below the bar, and its memory above that. */
     private static void words(GlPaper paper, String[] lines) {
         paper.design();
+        boolean classic = Loading.style() == LoadingArt.Style.CLASSIC;
+        int quiet = Loading.style() == LoadingArt.Style.DAY ? 0xFFE0AFC2 : 0xFF7C7C7C; // on a red ground
         for (int i = 0; i < lines.length; i++) {
-            paper.text(lines[i], 82, 742 + (i + 3 - lines.length) * 21, 19, i == lines.length - 1 ? 0xFFD8D8D8 : 0xFF7C7C7C);
+            paper.text(lines[i], 82, 742 + (i + 3 - lines.length) * 21, 19, i == lines.length - 1 ? 0xFFE0E0E0 : quiet);
         }
         Runtime java = Runtime.getRuntime();
         String memory = String.format(Locale.ROOT, "Memory %.1f / %.1f GB", (java.totalMemory() - java.freeMemory()) / 1e9, java.maxMemory() / 1e9);
-        paper.text(memory, 1358 - paper.wide(memory, 19), 630, 19, 0xFF7C7C7C);
+        paper.text(memory, 1358 - paper.wide(memory, 19), classic ? 630 : 20, 19, classic ? quiet : 0xFFA0A0A0);
         paper.pop();
     }
 

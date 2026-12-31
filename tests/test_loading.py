@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pi_mc_launcher.loading_window import READY, LoadingWindow, shown, step, turn  # noqa: E402
+from pi_mc_launcher.loading_art import turn  # noqa: E402
+from pi_mc_launcher.loading_window import READY, LoadingWindow, shown, step  # noqa: E402
 
 # Copies what it is told into a file, or never reads it
 COPY = "import sys; open(sys.argv[1], 'w').write(sys.stdin.read())"

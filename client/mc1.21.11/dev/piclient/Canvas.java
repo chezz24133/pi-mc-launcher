@@ -2,9 +2,11 @@ package dev.piclient;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Matrix3x2f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -65,6 +67,30 @@ public record Canvas(GuiGraphics g) implements Loading.Paper {
 
     public void picture(Identifier texture, int x, int y, int w, int h) {
         g.blit(texture, x, y, x + w, y + h, 0, 1, 0, 1);
+    }
+
+    /** (0, 0) to (1, 1) of the game's are stretched to where it goes. */
+    public void quad(int u, int v, int w, int h, double x, double y, double ux, double uy, double vx, double vy, int color) {
+        g.pose().pushMatrix();
+        g.pose().mul(new Matrix3x2f((float) ux, (float) uy, (float) vx, (float) vy, (float) x, (float) y));
+        if (u == LoadingArt.WHITE_U && v == LoadingArt.WHITE_V) {
+            g.fill(0, 0, 1, 1, color);
+        } else {
+            tinted(u, v, w, h, color);
+        }
+        g.pose().popMatrix();
+    }
+
+    private void tinted(int u, int v, int w, int h, int color) {
+        g.blit(RenderPipelines.GUI_TEXTURED, Loading.PARTS, 0, 0, u, v, 1, 1, w, h, LoadingArt.WIDE, LoadingArt.HIGH, color);
+    }
+
+    public void clip(int x1, int y1, int x2, int y2) {
+        g.enableScissor(x1, y1, x2, y2);
+    }
+
+    public void unclip() {
+        g.disableScissor();
     }
 
     public void pop() {

@@ -52,6 +52,7 @@ final class GlPaper implements Loading.Paper {
     private final int logo;
     private final int title;
     private final int font;
+    private final int parts;
     private int bound;
     private int width;
     private int height;
@@ -68,10 +69,10 @@ final class GlPaper implements Loading.Paper {
         size = GL33C.glGetUniformLocation(program, "size");
         GL33C.glBindVertexArray(GL33C.glGenVertexArrays());
         GL33C.glBindBuffer(GL33C.GL_ARRAY_BUFFER, GL33C.glGenBuffers());
-        int[] parts = {2, 2, 4};
-        for (int i = 0, from = 0; i < parts.length; from += parts[i++]) {
+        int[] sizes = {2, 2, 4};
+        for (int i = 0, from = 0; i < sizes.length; from += sizes[i++]) {
             GL33C.glEnableVertexAttribArray(i);
-            GL33C.glVertexAttribPointer(i, parts[i], GL33C.GL_FLOAT, false, FLOATS * 4, from * 4L);
+            GL33C.glVertexAttribPointer(i, sizes[i], GL33C.GL_FLOAT, false, FLOATS * 4, from * 4L);
         }
         GL33C.glEnable(GL33C.GL_BLEND);
         GL33C.glBlendFunc(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA);
@@ -81,6 +82,7 @@ final class GlPaper implements Loading.Paper {
         logo = load(Loading.LOGO);
         title = load(Loading.TITLE);
         font = load(Loading.FONT);
+        parts = load(Loading.PARTS);
     }
 
     private static int shader(int type, String code) throws IOException {
@@ -181,8 +183,23 @@ final class GlPaper implements Loading.Paper {
         box(texture.equals(Loading.LOGO) ? logo : title, x, y, x + w, y + h, 0, 0, 1, 1, -1);
     }
 
+    @Override
+    public void quad(int u, int v, int w, int h, double x, double y, double ux, double uy, double vx, double vy, int color) {
+        room(parts);
+        float u1 = u / (float) LoadingArt.WIDE;
+        float v1 = v / (float) LoadingArt.HIGH;
+        float u2 = (u + w) / (float) LoadingArt.WIDE;
+        float v2 = (v + h) / (float) LoadingArt.HIGH;
+        corner((float) x, (float) y, u1, v1, color);
+        corner((float) (x + vx), (float) (y + vy), u1, v2, color);
+        corner((float) (x + ux + vx), (float) (y + uy + vy), u2, v2, color);
+        corner((float) x, (float) y, u1, v1, color);
+        corner((float) (x + ux + vx), (float) (y + uy + vy), u2, v2, color);
+        corner((float) (x + ux), (float) (y + uy), u2, v1, color);
+    }
+
     void design() {
-        Loading.design(this);
+        Loading.design(this, width, height);
     }
 
     float wide(String text, float high) {
@@ -199,11 +216,15 @@ final class GlPaper implements Loading.Paper {
         }
     }
 
-    private void box(int texture, float x1, float y1, float x2, float y2, float u1, float v1, float u2, float v2, int color) {
+    private void room(int texture) {
         if (texture != bound || corners.remaining() < 6 * FLOATS) {
             end();
             bound = texture;
         }
+    }
+
+    private void box(int texture, float x1, float y1, float x2, float y2, float u1, float v1, float u2, float v2, int color) {
+        room(texture);
         corner(x1, y1, u1, v1, color);
         corner(x1, y2, u1, v2, color);
         corner(x2, y2, u2, v2, color);

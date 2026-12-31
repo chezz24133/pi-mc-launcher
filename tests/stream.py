@@ -8,6 +8,7 @@ Not part of the unit tests.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -43,11 +44,20 @@ def read(source: list, name: str, wide: int, high: int, least: float) -> None:
     found = re.findall(r"frame=\s*(\d+)", done.stderr)
     assert found and shot.is_file(), f"{name}: nothing came\n{done.stderr[-1500:]}"
     facts = subprocess.run(["identify", "-format", "%w %h %[fx:standard_deviation]", str(shot)], capture_output=True, text=True).stdout.split()
-    rate = int(found[-1]) / 4
+    rate = int(found[-1]) / (time.monotonic() - begin)
     print(f"ok   {name}: {facts[0]}x{facts[1]}, {rate:.1f} pictures a second, took {time.monotonic() - begin:.1f} s, contrast {float(facts[2]):.3f}", flush=True)
     assert (int(facts[0]), int(facts[1])) == (wide, high), f"{name}: wrong size"
     assert float(facts[2]) > 0.02, f"{name}: the picture is empty"
     assert rate >= least, f"{name}: too few pictures"
+
+
+def the_window(game: two.Game) -> str:
+    """The biggest one. Not every version gives it a name that xdotool finds."""
+    env = {**os.environ, "DISPLAY": game.display}
+    listed = subprocess.run(["xwininfo", "-root", "-children"], env=env, capture_output=True, text=True, check=True).stdout
+    found = [(int(w) * int(h), number) for number, w, h in re.findall(r"^\s+(0x[0-9a-f]+) .*?\s(\d+)x(\d+)\+", listed, re.M)]
+    assert found, listed
+    return str(int(max(found)[1], 16))
 
 
 def refused(what: str, path: str = "", **headers: str) -> None:
@@ -104,20 +114,19 @@ def play(mc: str) -> None:
         print("SKIPPED: there is no v4l2loopback here", flush=True)
     game.key("Escape")
     game.key("Escape")
-    window = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "Minecraft"], env={"DISPLAY": game.display, "PATH": "/usr/bin"},
-                            capture_output=True, text=True).stdout.split()  # fmt: skip
+    window = the_window(game)
     for wide, high in ((800, 700), (500, 700), (1280, 400)):
-        game.tool("windowsize", window[0], wide, high)
+        game.tool("windowsize", window, wide, high)
         time.sleep(3)
         read(obs, f"7-window-{wide}x{high}", 640, 480 if webcam.loopback() else 360, 3)
         game.shot(f"7-window-{wide}x{high}-screen")
-    game.tool("windowsize", window[0], 1280, 720)
+    game.tool("windowsize", window, 1280, 720)
     time.sleep(2)
     game.key("F11")
     time.sleep(3)
     read(obs, "8-fullscreen", 640, 480 if webcam.loopback() else 360, 3)
     game.key("F11")
-    game.tool("windowunmap", window[0])
+    game.tool("windowunmap", window)
     time.sleep(4)
     read(obs, "9-hidden-window", 640, 480 if webcam.loopback() else 360, 3)
     assert not game.count("Stream: no pictures"), "the pictures for OBS stopped"

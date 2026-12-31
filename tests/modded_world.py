@@ -27,6 +27,18 @@ def mods_folder(name: str):
     return two.PATHS.game_dir(Profile(id=name, name=name, mc_version="")) / "mods"
 
 
+def threads(pid: int) -> "list[tuple[int, str, int]]":
+    """Number, name and priority. Some end while this looks at them."""
+    found = []
+    for task in os.listdir(f"/proc/{pid}/task"):
+        try:
+            with open(f"/proc/{pid}/task/{task}/comm") as file:
+                found.append((int(task), file.read().strip(), os.getpriority(os.PRIO_PROCESS, int(task))))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return found
+
+
 def play(mc: str) -> None:
     two.serve_friends()
     time.sleep(2)
@@ -43,15 +55,13 @@ def play(mc: str) -> None:
     booster = priority.Booster(host.process.pid, "hyper")
     two.open_world(host, lambda: bob.state["friends"][0]["status"] == "game")
     wait("Ann's game told what it needs", lambda: host.count(r"Friends need \d+ of your mods: .*" + MOD), 20)
-    nice = {}
-    for task in os.listdir(f"/proc/{host.process.pid}/task"):
-        nice[open(f"/proc/{host.process.pid}/task/{task}/comm").read().strip()] = os.getpriority(os.PRIO_PROCESS, int(task))
+    nice = {name: value for _task, name, value in threads(host.process.pid)}
     oom = open(f"/proc/{host.process.pid}/oom_score_adj").read().strip()
     print("priority:", booster.about() or "nothing works on this computer", {n: nice.get(n) for n in priority.THREADS}, "memory", oom)
     assert nice["Render thread"] == nice["Server thread"] == -20 and oom == "-300", "Hyper Drive did nothing"
     print("governors:", subprocess.run("cat /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | sort | uniq -c", shell=True, capture_output=True, text=True).stdout)
     booster.set("normal")
-    render = next(int(t) for t in os.listdir(f"/proc/{host.process.pid}/task") if "Render" in open(f"/proc/{host.process.pid}/task/{t}/comm").read())
+    render = next(task for task, name, _value in threads(host.process.pid) if "Render" in name)
     wait("everything is back to normal", lambda: os.getpriority(os.PRIO_PROCESS, render) == 0, 15)
     assert open(f"/proc/{host.process.pid}/oom_score_adj").read().strip() != "-300"
 

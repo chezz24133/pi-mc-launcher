@@ -187,7 +187,7 @@ class PriorityTest(unittest.TestCase):
         until = time.monotonic() + 5
         while len(self.calls) < 5 and time.monotonic() < until:
             time.sleep(0.05)
-        self.assertEqual((self.calls[3][0], self.calls[3][1][2]), ("SetUnitProperties", [("CPUWeight", 100)]))
+        self.assertEqual((self.calls[3][0], self.calls[3][1][2]), ("SetUnitProperties", [("CPUWeight", 100), ("MemorySwapMax", 2**64 - 1)]))
         self.assertEqual(self.calls[4][1][2], 0)
 
     def test_hyper_drive_without_a_password(self) -> None:
@@ -221,8 +221,28 @@ class PriorityTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     hyper.Hyper(pid, user)
 
-    def test_normal_changes_nothing(self) -> None:
-        self.assertEqual((self.booster(self.call).about(), self.calls), ("", []))
+    def test_normal_is_like_any_other_app(self) -> None:
+        self.assertEqual(self.booster(self.call).about(), "Same share as other apps")
+        self.assertEqual([c[0] for c in self.calls], ["StartTransientUnit"])
+
+    def test_stays_in_memory_where_there_is_room(self) -> None:
+        def about(level: str) -> tuple:
+            self.calls.clear()
+            text = self.booster(self.call, level=level).about()
+            return "Stays in memory" in text, dict(self.calls[0][1][2])["MemorySwapMax"]
+
+        with mock.patch.object(priority, "_room_to_stay", return_value=True):
+            self.assertEqual(about("normal"), (True, 0))
+            self.assertEqual(about("low"), (False, 2**64 - 1))
+        self.assertEqual(about("normal"), (False, 2**64 - 1))  # this one is no Java
+        game = subprocess.Popen([sys.executable, "-c", "input()", "-Xmx2048M"], stdin=subprocess.PIPE)
+        self.addCleanup(game.wait)
+        self.addCleanup(game.kill)
+        self.addCleanup(game.stdin.close)
+        time.sleep(0.2)
+        for total, swap, room in ((7900, 9000, True), (7900, 1000, False), (3800, 9000, False)):
+            with mock.patch.object(priority, "_megabytes", {"MemTotal": total, "SwapFree": swap}.get):
+                self.assertEqual(priority._room_to_stay(game.pid), room, (total, swap))
 
     def test_a_computer_without_all_that(self) -> None:
         def _no(*_args: object) -> None:

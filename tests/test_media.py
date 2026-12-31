@@ -135,6 +135,22 @@ class YtDlp(unittest.TestCase):
             with answer("", "ERROR: [youtube] abc: Private video"), self.assertRaisesRegex(ytdlp.NoVideo, "Private video"):
                 ytdlp.find("https://example.org/", lambda text: None)
 
+    def test_folders_that_windows_does_not_follow(self) -> None:
+        real = os.path.realpath
+
+        def realpath(path: str, **more: object) -> str:
+            if "Codex" in str(path):
+                raise OSError(errno.EINVAL, "The path cannot be traversed because it contains an untrusted mount point")
+            return real(path, **more)
+
+        done = subprocess.CompletedProcess([], 0, "https://a/v\n", "")
+        path = os.pathsep.join(("/usr/bin", "/opt/Codex/bin", "/bin"))
+        with mock.patch.object(ytdlp.os.path, "realpath", side_effect=realpath), mock.patch.dict(os.environ, PATH=path), \
+                mock.patch.object(ytdlp, "command", return_value=["python", "yt-dlp"]), \
+                mock.patch.object(ytdlp.subprocess, "run", return_value=done) as run:  # fmt: skip
+            self.assertEqual(ytdlp.find("https://example.org/", lambda text: None), ["https://a/v"])
+        self.assertEqual(run.call_args.kwargs["env"]["PATH"], os.pathsep.join(("/usr/bin", "/bin")))
+
 
 @needs_gstreamer
 class Playing(unittest.TestCase):

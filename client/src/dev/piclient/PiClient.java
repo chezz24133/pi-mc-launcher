@@ -41,6 +41,8 @@ public final class PiClient {
         Where.tick(mc);
         Emotes.tick(mc);
         Lobby.tick(mc);
+        Scene.tick(mc);
+        Capture.tick(mc);
         Props.tick(mc);
         Call.tick(mc);
         Voice.wanted = mc.options.soundDevice().get();

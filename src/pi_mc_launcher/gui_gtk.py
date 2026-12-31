@@ -2358,6 +2358,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         if priority.LEVELS[self.ed_priority_row.get_selected()] == "hyper":
             text = "Everything for the game: the processor stays at full speed"
             text += ", which gets warmer and uses more power" if sys.platform == "win32" else ". Asks for your password at each start, and gets warmer"
+        elif priority.LEVELS[self.ed_priority_row.get_selected()] == "low":
+            text = "Other apps go first. Minecraft stutters whenever they are busy"
         self.ed_priority_row.set_subtitle(_esc(f"Now: {about}" if about else text))
 
     def _boost(self, profile: Profile, pid: int) -> None:

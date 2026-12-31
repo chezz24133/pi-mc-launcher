@@ -10,7 +10,6 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.state.CameraRenderState;
-import org.joml.Quaternionf;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -29,7 +28,6 @@ abstract class GuiEntityRendererMixin {
             stack.pushPose();
             try {
                 stack.translate(-actor.x(), actor.y(), actor.z());
-                stack.mulPose(new Quaternionf().rotationZ(-actor.tilt()));
                 stack.translate(0, -actor.middle(), 0);
                 if (actor.under() != null) {
                     original.call(renderers, actor.under(), camera, x, y, z, stack, out);

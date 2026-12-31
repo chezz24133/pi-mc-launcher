@@ -17,7 +17,7 @@ import two_players as two  # noqa: E402
 from emotes_with_mods import add_mods  # noqa: E402
 
 two.OPTIONS = two.OPTIONS.replace("maxFps:20", "maxFps:60")
-CHEST = (640, 330)
+CHEST = (640, 370)
 
 
 def open_game(name: str, screen: int, mc: str, prepared: object, mods: list, more: list = []) -> two.Game:

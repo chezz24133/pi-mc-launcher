@@ -21,7 +21,7 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
-from typing import Callable, List
+from typing import Callable, Dict, List
 
 from . import USER_AGENT
 from .bundle import child_env
@@ -143,6 +143,21 @@ def _forget_exe(old: Path) -> None:
             shutil.rmtree(trash, ignore_errors=True)
 
 
+def _passable(env: Dict[str, str]) -> Dict[str, str]:
+    """yt-dlp follows every folder of PATH and gives up at the first one that Windows won't let it follow, like a link that
+    another program made ("untrusted mount point"). So those are left out for it."""
+
+    def passable(folder: str) -> bool:
+        try:
+            os.path.realpath(folder)
+            return True
+        except OSError:
+            return False
+
+    names = [name for name in env if name.upper() == "PATH"]
+    return {**env, **{name: os.pathsep.join(f for f in env[name].split(os.pathsep) if f and passable(f)) for name in names}}
+
+
 def find(address: str, note: Callable[[str], None]) -> List[str]:
     """One address with everything, or one for the pictures and one for the sound."""
     program = command(note)
@@ -150,7 +165,7 @@ def find(address: str, note: Callable[[str], None]) -> List[str]:
     runtimes = [part for name in ("deno", "node", "bun", "quickjs") if shutil.which(name) for part in ("--js-runtimes", name)]
     options = ["--ignore-config", "--no-playlist", "--no-warnings", "--no-cache-dir", *runtimes, "-f", WANTED, "-g", "--", address]
     # Run by our own Python it needs our own settings; an installed one must not see them
-    env = os.environ.copy() if len(program) > 1 else child_env()
+    env = _passable(os.environ.copy() if len(program) > 1 else child_env())
     try:
         done = subprocess.run([*program, *options], capture_output=True, text=True, errors="replace", timeout=90, env=env,
                               stdin=subprocess.DEVNULL, **NO_WINDOW)  # fmt: skip
@@ -162,5 +177,5 @@ def find(address: str, note: Callable[[str], None]) -> List[str]:
     if not lines:
         reason = next((line for line in reversed(done.stderr.splitlines()) if line.startswith("ERROR")), "")
         reason = re.sub(r"^ERROR:\s*(\[[^]]*\]\s*)?", "", reason).split("; please report")[0]
-        raise NoVideo(f"No video found in that page. {reason}".strip()[:200])
+        raise NoVideo(f"Can't play that page: {reason}"[:200] if reason else "No video found in that page")
     return lines[:2]

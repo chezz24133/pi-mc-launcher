@@ -69,8 +69,10 @@ public final class Monitor {
         if (lastFrame != 0) {
             TIMES[(int) (frames & FRAMES - 1)] = now - lastFrame;
             frames++; // only this thread writes it
+            Stutter.frame(now - lastFrame);
         } else {
             renderThread = Thread.currentThread().threadId();
+            Stutter.begin();
             Thread thread = new Thread(Monitor::watch, "Pi Client monitor");
             thread.setDaemon(true);
             thread.setPriority(Thread.MIN_PRIORITY);
@@ -131,6 +133,7 @@ public final class Monitor {
             Counters now = count();
             latest = between(before, now);
             health = readHealth();
+            Stutter.watch(now.gcMillis - before.gcMillis);
             before = now;
         }
     }

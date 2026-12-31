@@ -12,6 +12,7 @@ import ctypes
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import threading
@@ -32,6 +33,7 @@ THREADS = ("Render thread", "Server thread")  # who draws, and who runs a world 
 WINDOWS = {"low": 0x4000, "normal": 0x20, "high": 0x8000, "highest": 0x80, "hyper": 0x80}  # below normal, normal, above normal, high
 ROOT = ("/usr/bin/pkexec",)  # shows the password dialog of the desktop
 PYTHON = "/usr/bin/python3"  # of the system: root can't read inside a running AppImage
+_NO_LIMIT = 2**64 - 1
 _IOPRIO_SET = {"x86_64": 251, "aarch64": 30}
 _SYSTEMD = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
 _RTKIT = ("org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1", "org.freedesktop.RealtimeKit1")
@@ -64,6 +66,28 @@ def has_gamemode() -> bool:
     return any((Path(f) / "dbus-1/services/com.feralinteractive.GameMode.service").is_file() for f in folders.split(":"))
 
 
+def _megabytes(name: str) -> int:
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        if line.startswith(name + ":"):
+            return int(line.split()[1]) // 1024
+    return 0
+
+
+def _room_to_stay(pid: int) -> bool:
+    """Can the whole game stay in memory while others move to swap? Java looks through all of its memory again and again, so
+    a game that is partly in swap stands still each time. Only where plenty is left, or the computer would run out."""
+    try:
+        flags = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+        heap = [re.fullmatch(r"-Xmx(\d+)([mMgG])", flag) for flag in flags]
+        most = [int(m[1]) * (1024 if m[2] in "gG" else 1) for m in heap if m]
+        if not most:
+            return False
+        need = most[-1] * 1.35 + 700  # Java and the graphics need more than the heap
+        return _megabytes("MemTotal") >= need * 2.2 and _megabytes("SwapFree") >= need
+    except OSError:
+        return False
+
+
 def names() -> Tuple[str, ...]:
     """The levels that this computer can offer."""
     hyper = sys.platform == "win32" or os.access(ROOT[0], os.X_OK) and os.access(PYTHON, os.X_OK)
@@ -76,7 +100,7 @@ class Booster:
     def __init__(self, pid: int, level: str = "normal", gamemode: bool = False) -> None:
         self.pid, self.level = pid, level if level in LEVELS else "normal"
         self.scope = ""
-        self._applied = "normal"
+        self._applied = ""
         self.done: Dict[str, str] = {}  # what works right now, in words
         self._threads: Dict[int, int] = {}  # thread: its nice level
         self._root: Optional[subprocess.Popen] = None
@@ -149,8 +173,9 @@ class Booster:
             self._hyper(False)
 
     def _share(self, level: str) -> None:
-        share = [("CPUWeight", _variant("t", SHARE[level]))]
         try:
+            stay = level != "low" and _room_to_stay(self.pid)
+            share = [("CPUWeight", _variant("t", SHARE[level])), ("MemorySwapMax", _variant("t", 0 if stay else _NO_LIMIT))]
             if self.scope:
                 _call(False, _SYSTEMD, "SetUnitProperties", "(sba(sv))", (self.scope, True, share))
             else:
@@ -159,7 +184,10 @@ class Booster:
                 _call(False, _SYSTEMD, "StartTransientUnit", "(ssa(sv)a(sa(sv)))", (scope, "fail", more + share, []))
                 self.scope = scope
             self.done["share"] = "Same share as other apps" if level == "normal" else f"{SHARE[level] / 100:g}× the processor share of other apps"
-        except OSError:
+            self.done.pop("memory", None)
+            if stay:
+                self.done["memory"] = "Stays in memory"
+        except (OSError, ImportError):
             self.done.pop("share", None)  # no systemd, or not for users
 
     def _disk(self, level: str) -> None:
@@ -255,7 +283,8 @@ class Booster:
 def look_after(pid: int, level: str, gamemode: bool) -> int:
     """`launcher.py --priority`: for a game that outlives the launcher."""
     booster = Booster(pid, level, gamemode)
-    booster.thread.join()
+    if level != "normal" or gamemode:  # else there is nothing left to look after
+        booster.thread.join()
     return 0
 
 
@@ -270,7 +299,7 @@ def helper_command(launcher: List[str], pid: int, level: str, gamemode: bool) ->
 
 
 def start_helper(launcher: List[str], pid: int, level: str, gamemode: bool, env: Dict[str, str]) -> None:
-    if level == "normal" and not gamemode:
+    if level == "normal" and not gamemode and sys.platform != "linux":
         return
     if sys.platform == "win32" and level != "hyper":
         windows_power.prioritize(pid, WINDOWS[level], False)  # once is enough

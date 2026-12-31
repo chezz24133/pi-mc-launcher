@@ -49,7 +49,7 @@ jobs:
       - name: Throw the players of the lobby around
         run: |
           javac --release 21 -proc:none -cp "$(ls build/client-cache/joml-1*.jar | head -1)" -d build/lobby \
-            client/src/dev/piclient/{Pose,Doll,Face}.java tests/LobbyCheck.java
+            client/src/dev/piclient/{Pose,Ragdoll,Doll,Face}.java tests/LobbyCheck.java
           java -Djava.awt.headless=true -cp "$(ls build/client-cache/joml-1*.jar | head -1):build/lobby" dev.piclient.LobbyCheck
       - uses: actions/upload-artifact@v7
         with:

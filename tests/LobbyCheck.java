@@ -9,6 +9,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import javax.imageio.ImageIO;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 /**
  * Throws the players of the title screen around and lets faces talk, without the game. With a file name and skins it also
@@ -29,12 +31,12 @@ public class LobbyCheck {
         for (int i = 0; i < 60 * 15; i++) {
             doll.move(1 / 60.0, 0, 0);
             lowest = Math.min(lowest, doll.y);
-            check(Double.isFinite(doll.x + doll.y + doll.tilt) && Math.abs(doll.x) <= doll.wide + 0.5 && doll.y < doll.high + 1, how + ": left the stage at " + doll.x + " " + doll.y);
+            check(Double.isFinite(doll.x + doll.y + doll.tilt()) && Math.abs(doll.x) <= doll.wide + 0.5 && doll.y < doll.high + 1, how + ": left the stage at " + doll.x + " " + doll.y);
         }
-        check(lowest > 0.15, how + ": sank into the floor, " + lowest);
-        check(!doll.loose() && Math.abs(doll.x - doll.home) < 0.03 && Math.abs(Math.sin(doll.tilt)) < 0.02 && Math.cos(doll.tilt) > 0.9,
-                how + ": did not get home and up, " + doll.x + " " + doll.tilt + " " + doll.loose());
-        check(doll.wild() < 0.02 && doll.pace() < 0.02, how + ": still moving, " + doll.wild() + " " + doll.pace());
+        check(lowest > -0.12, how + ": sank into the floor, " + lowest);
+        check(!doll.loose() && Math.abs(doll.x - doll.home) < 0.03 && Math.abs(Math.sin(doll.tilt())) < 0.02 && Math.cos(doll.tilt()) > 0.9,
+                how + ": did not get home and up, " + doll.x + " " + doll.tilt() + " " + doll.loose());
+        check(!doll.limp() && doll.sees() > 0.98 && doll.pace() < 0.02, how + ": still moving, " + doll.sees() + " " + doll.pace());
     }
 
     private static void dolls() {
@@ -50,10 +52,10 @@ public class LobbyCheck {
         Doll upright = new Doll(0, 0);
         check(upright.has(0, 1.7) && upright.has(0, 0.1) && !upright.has(0.6, 1) && !upright.has(0, 2.1), "wrong size to grab");
         upright.grab(0, 1.7);
-        for (int i = 0; i < 400; i++) {
+        for (int i = 0; i < 900; i++) {
             upright.move(1 / 60.0, 0.5, 2.6);
         }
-        check(Math.abs(upright.tilt) < 0.1 && Math.abs(upright.y - 1.8) < 0.1 && Math.abs(upright.x - 0.5) < 0.1, "hangs from the head: " + upright.x + " " + upright.y + " " + upright.tilt);
+        check(Math.abs(upright.tilt()) < 0.2 && Math.abs(upright.y - 1.8) < 0.12 && Math.abs(upright.x - 0.5) < 0.2, "hangs from the head: " + upright.x + " " + upright.y + " " + upright.tilt());
         settle(upright, "let go");
 
         Doll upsideDown = new Doll(0, 0);
@@ -61,7 +63,7 @@ public class LobbyCheck {
         for (int i = 0; i < 900; i++) {
             upsideDown.move(1 / 60.0, 0, 2.6 + 0.01 * (i % 2));
         }
-        check(Math.cos(upsideDown.tilt) < -0.9, "hangs from the feet: " + upsideDown.tilt);
+        check(Math.cos(upsideDown.tilt()) < -0.9, "hangs from the feet: " + upsideDown.tilt());
         settle(upsideDown, "dropped on the head");
 
         Random random = new Random(5);
@@ -74,7 +76,7 @@ public class LobbyCheck {
                 x = Math.clamp(x + random.nextGaussian() * 0.6, -3, 3);
                 y = Math.clamp(y + random.nextGaussian() * 0.6, 0, 3);
                 doll.move(random.nextInt(20) == 0 ? 0.4 : 1 / 60.0, x, y);
-                check(Double.isFinite(doll.tilt) && Math.abs(doll.x) < 5 && doll.y < 5 && doll.y > 0.1, "shaken: " + doll.x + " " + doll.y);
+                check(Double.isFinite(doll.tilt()) && Math.abs(doll.x) < 5 && doll.y < 5 && doll.y > -0.15, "shaken: " + doll.x + " " + doll.y);
                 for (float[] part : doll.pose().parts) {
                     for (float value : part) {
                         check(Float.isFinite(value), "a pose without numbers");
@@ -177,32 +179,63 @@ public class LobbyCheck {
         ImageIO.write(out, "png", new File(to));
     }
 
-    /** Arms and legs go faster the faster someone is moved around. */
+    /** How far the hands swing around, seen from the chest, while someone is moved. */
     private static double busy(double mouse) {
         Doll doll = new Doll(0, 0);
-        doll.grab(0, 1.5);
-        double before = 0;
-        for (int i = 0; i < 240; i++) {
-            if (i == 120) {
-                before = doll.phase();
-            }
+        doll.grab(0, 1.3);
+        double sum = 0;
+        float[] before = null;
+        for (int i = 0; i < 360; i++) {
             doll.move(1 / 60.0, Math.sin(i / 60.0 * mouse) * 1.5, 1.8);
+            Pose pose = doll.pose();
+            float[] now = pose.parts[Pose.RIGHT_ARM].clone();
+            if (i > 120) {
+                sum += Math.abs(now[3] - before[3]) + Math.abs(now[5] - before[5]);
+            }
+            before = now;
         }
-        return doll.phase() - before;
+        return sum;
     }
 
-    private static void hurry() {
+    private static void ragdoll() {
         double still = busy(0);
-        double slow = busy(3);
         double fast = busy(9);
-        if (!(still < 10 && slow > still * 1.5 && fast > slow * 1.4)) {
-            PROBLEMS.add("Moving faster must look faster: " + still + ", " + slow + ", " + fast);
+        check(still < 4 && fast > still + 10, "arms and legs must swing when shaken and rest when not: " + still + ", " + fast);
+        // The moment it is picked up it must look like before
+        Doll doll = new Doll(0.4, 0);
+        doll.grab(0.4, 1);
+        float[][] usual = {null, {0, 0, 0}, {0, 0, 0}, {-5, 2, 0}, {5, 2, 0}, {-1.9f, 12, 0}, {1.9f, 12, 0}};
+        for (int part = 1; part < 7; part++) {
+            float[] is = doll.pose().parts[part];
+            for (int i = 0; i < 6; i++) {
+                check(Math.abs(is[i] - (i < 3 ? usual[part][i] : 0)) < 0.05, "part " + part + " jumps when picked up: " + Arrays.toString(is));
+            }
         }
+        // Nothing comes off, however hard it is shaken
+        Random random = new Random(3);
+        double widest = 0;
+        for (int i = 0; i < 1200; i++) {
+            doll.move(1 / 60.0, random.nextInt(9) == 0 ? 2.5 : -2.5 * Math.sin(i * 0.4), 1 + 1.5 * Math.cos(i * 0.31));
+            float[][] parts = doll.pose().parts;
+            Vector3f neck = new Vector3f(parts[Pose.BODY]);
+            Matrix4f chest = new Matrix4f().translate(neck).rotateZYX(parts[Pose.BODY][5], parts[Pose.BODY][4], parts[Pose.BODY][3]);
+            for (int part = 1; part < 7; part++) {
+                Vector3f wants = chest.transformPosition(new Vector3f(usual[part][0], usual[part][1], usual[part][2]));
+                widest = Math.max(widest, wants.distance(parts[part][0], parts[part][1], parts[part][2]));
+            }
+        }
+        check(widest < 3, "a part came off by " + widest + " pixels");
+        System.out.printf("hands swing %.1f held still, %.1f shaken. Joints open by %.2f pixels at most%n", still, fast, widest);
+        long start = System.nanoTime();
+        for (int i = 0; i < 600; i++) {
+            doll.move(1 / 60.0, Math.sin(i * 0.1), 1.5);
+        }
+        System.out.printf("%.3f ms for a frame%n", (System.nanoTime() - start) / 600e6);
     }
 
     public static void main(String[] args) throws Exception {
         dolls();
-        hurry();
+        ragdoll();
         faces();
         if (args.length > 1) {
             draw(args[0], Arrays.asList(args).subList(1, args.length));

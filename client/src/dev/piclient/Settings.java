@@ -40,6 +40,8 @@ public final class Settings {
             "wave", "pixel_bounce", "backflip", "disco_miner", "clap", "jelly_legs", "bow", "slime_hop", "victory"));
     /** The face you made in {@link FaceScreen}, or nothing: it is found in your skin. */
     public static String face = "";
+    /** What is behind the title screen, see {@link Scene}. */
+    public static String scene = "";
     /** Switches a feature on or off without the menu. */
     public static final Map<Feature, Integer> KEYS = new EnumMap<>(Feature.class);
     public static int crosshairShape;
@@ -76,6 +78,7 @@ public final class Settings {
         String musicKeyName;
         List<String> emotes;
         String face;
+        String scene;
         Map<String, String> keys = new LinkedHashMap<>();
         int crosshairShape;
         int crosshairSize = Crosshair.SIZES[1];
@@ -155,6 +158,7 @@ public final class Settings {
             callKey = key(data.callKeyName, null, callKey);
             musicKey = key(data.musicKeyName, null, musicKey);
             face = Face.read(data.face) == null ? "" : data.face;
+            scene = data.scene == null ? "" : data.scene;
             if (data.emotes != null) {
                 EMOTES.clear();
                 data.emotes.stream().filter(Objects::nonNull).distinct().forEach(EMOTES::add);
@@ -189,6 +193,7 @@ public final class Settings {
         data.musicKeyName = keyName(musicKey);
         data.emotes = EMOTES;
         data.face = face;
+        data.scene = scene;
         KEYS.forEach((f, key) -> data.keys.put(f.name(), keyName(key)));
         data.crosshairShape = crosshairShape;
         data.crosshairSize = crosshairSize;

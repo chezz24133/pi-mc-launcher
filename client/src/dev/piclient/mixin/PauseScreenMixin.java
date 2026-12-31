@@ -1,5 +1,6 @@
 package dev.piclient.mixin;
 
+import dev.piclient.Capture;
 import dev.piclient.Compat;
 import dev.piclient.EmoteScreen;
 import dev.piclient.Friends;
@@ -12,6 +13,7 @@ import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -22,6 +24,9 @@ abstract class PauseScreenMixin extends Screen {
     @Shadow
     @Final
     private boolean showPauseMenu;
+
+    @Unique
+    private Button piclient$capture;
 
     private PauseScreenMixin(Component title) {
         super(title);
@@ -44,6 +49,18 @@ abstract class PauseScreenMixin extends Screen {
             emotes.setWidth(60);
             emotes.setPosition(162, height - 24);
             addRenderableWidget(emotes);
+            piclient$capture = Button.builder(Component.literal(Capture.label()), b -> Capture.start(minecraft)).build();
+            piclient$capture.setWidth(100);
+            piclient$capture.setPosition(4, height - 48);
+            addRenderableWidget(piclient$capture);
+        }
+    }
+
+    /** Says how far it is. */
+    @Inject(method = {"render", "extractRenderState"}, at = @At("HEAD"))
+    private void piclient$label(CallbackInfo ci) {
+        if (piclient$capture != null) {
+            piclient$capture.setMessage(Component.literal(Capture.label()));
         }
     }
 }

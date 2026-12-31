@@ -160,6 +160,17 @@ public final class Pose {
         set(part, at.x, at.y + HIPS, at.z, angles.x, angles.y, angles.z);
     }
 
+    /** Puts one part exactly there. */
+    void place(int part, float x, float y, float z) {
+        set(part, x, y, z, 0, 0, 0);
+    }
+
+    void turn(int part, Quaternionf turned) {
+        Vector3f angles = angles(turned);
+        float[] at = parts[part];
+        set(part, at[0], at[1], at[2], angles.x, angles.y, angles.z);
+    }
+
     private void set(int part, float... values) {
         System.arraycopy(values, 0, parts[part], 0, 6);
     }

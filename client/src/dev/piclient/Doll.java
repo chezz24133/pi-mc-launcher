@@ -10,29 +10,29 @@ final class Doll {
     private static final double STEP = 1 / 120.0;
     private static final double GRAVITY = 24;
     private static final double WALK = 1.9; // blocks in a second
-    private static final double FASTEST = 28;
+    private static final double CHEST = 18 * Ragdoll.PIXEL - MIDDLE; // from the middle of the body up to that of the chest
 
-    /** The middle of the body, and how far it is tipped to the left. */
+    private enum State { STANDS, JUMPS, LIMP, GETS_UP }
+
+    /** The middle of the body. */
     double x;
     double y = MIDDLE;
-    double tilt;
     /** Where this one belongs. */
     double home;
-    private double vx, vy, spin;
-    private boolean held;
-    private double gripX, gripY; // the place that was grabbed, seen from the middle of the upright body
-    private double handX, handY; // where that place is now
-    private double handVx, handVy;
-    private double rest; // seconds until this one gets up again
+    private State state = State.STANDS;
+    private final Ragdoll body = new Ragdoll();
+    private final Ragdoll from = new Ragdoll(); // the same while it gets up
+    private final Ragdoll to = new Ragdoll();
+    private double rises; // from 0 to 1
+    private double risesIn = 0.8; // seconds
+    private double limpFor;
+    private double vy;
     private double left; // of the time that is not worked out yet
-    private boolean flying;
-    private double wild;
     private double steps;
     private double pace;
     private double facing;
     private double turned; // by the player, around its own axis
-    private double hurry; // how fast it is moved around, a bit behind
-    private double phase; // of what arms and legs do
+    private double sees = 1;
     /** Half the width of the stage, and its height. */
     double wide = 3;
     double high = 3;
@@ -43,22 +43,27 @@ final class Doll {
     }
 
     boolean held() {
-        return held;
+        return state == State.LIMP && body.held();
     }
 
     /** Not standing on its own feet. */
     boolean loose() {
-        return held || flying || rest > 0;
+        return state != State.STANDS;
     }
 
-    /** From 0, calm, to 1. */
-    double wild() {
-        return wild;
+    /** Hangs, flies or lies there: {@link #pose} says where every part is, also which way it looks. */
+    boolean limp() {
+        return state == State.LIMP || state == State.GETS_UP;
     }
 
-    /** Grows with time, and the more so the faster this one is moved. */
-    double phase() {
-        return phase;
+    /** How far the chest is tipped to the left. */
+    double tilt() {
+        return limp() ? body.tilt() : 0;
+    }
+
+    /** From 0 to 1: how much it looks at things. */
+    double sees() {
+        return sees;
     }
 
     double steps() {
@@ -84,41 +89,34 @@ final class Doll {
 
     /** Is this point on the body? */
     boolean has(double px, double py) {
-        double[] at = seen(px, py);
-        return Math.abs(at[0]) < 0.42 && Math.abs(at[1]) < TALL / 2 + 0.12;
+        return limp() ? body.at(px, py) >= 0 || Math.hypot(px - body.x(), py - body.y()) < 0.35
+                : Math.abs(px - x) < 0.42 && Math.abs(py - y) < TALL / 2 + 0.12;
     }
 
-    /** A point as seen from the middle of the upright body. */
-    private double[] seen(double px, double py) {
-        double dx = px - x;
-        double dy = py - y;
-        double c = Math.cos(tilt);
-        double s = Math.sin(tilt);
-        return new double[] {dx * c + dy * s, dy * c - dx * s};
+    /** The turn around the upright axis of whoever stands. */
+    private double around() {
+        return Math.toRadians(facing * 65) - turned;
     }
 
     void grab(double px, double py) {
-        double[] at = seen(px, py);
-        gripX = Math.clamp(at[0], -0.4, 0.4);
-        gripY = Math.clamp(at[1], -MIDDLE, MIDDLE);
-        handX = px;
-        handY = py;
-        handVx = handVy = 0;
-        held = true;
-        flying = false;
-        rest = 0;
+        if (!limp()) {
+            body.stand(x, y - MIDDLE, around());
+        }
+        state = State.LIMP;
+        limpFor = 0;
+        body.grab(px, py);
     }
 
     void drop() {
-        if (held) {
-            held = false;
-            flying = true;
+        if (held()) {
+            body.drop();
+            limpFor = 0;
         }
     }
 
-    /** From the sky. */
+    /** From the sky, on its feet. */
     void fall() {
-        flying = true;
+        state = State.JUMPS;
     }
 
     void hop() {
@@ -129,122 +127,68 @@ final class Doll {
 
     /** A click: jumps a little, straight up. */
     void poke() {
+        if (limp()) {
+            rise(0.22);
+        } else {
+            state = State.JUMPS;
+        }
         vy = 6.5;
-        vx = 0;
-        spin = 0;
-        flying = true;
     }
 
-    /** handX and handY: where the mouse is, for whoever is held. */
+    private void rise(double seconds) {
+        from.copy(body);
+        x = Math.clamp(body.x(), -wide, wide);
+        y = MIDDLE;
+        vy = 0;
+        facing = 0;
+        rises = 0;
+        risesIn = seconds;
+        state = State.GETS_UP;
+    }
+
+    /** toX and toY: where the mouse is, for whoever is held. */
     void move(double seconds, double toX, double toY) {
-        left += Math.clamp(seconds, 0, 0.25); // not everything at once after the game was stuck
+        double time = Math.clamp(seconds, 0, 0.25); // not everything at once after the game was stuck
+        if (state == State.LIMP) {
+            body.move(time, toX, toY, wide, high);
+            x = body.x();
+            y = body.y() - CHEST;
+            limpFor = held() ? 0 : limpFor + time;
+            sees = 0;
+            if (!held() && (body.calm() || limpFor > 6)) {
+                rise(0.8);
+            }
+            return;
+        }
+        left += time;
         while (left >= STEP) {
             left -= STEP;
-            if (held) {
-                swing(toX, toY);
-            } else if (flying) {
-                fly();
-            } else if (rest > 0) {
-                rest -= STEP;
-                vx *= 0.9;
-                x = Math.clamp(x + vx * STEP, -wide, wide);
+            sees += ((limp() ? 0 : 1) - sees) * 7 * STEP;
+            if (state != State.STANDS) {
+                vy -= GRAVITY * STEP;
+                y = Math.max(MIDDLE, y + vy * STEP);
+                if (y == MIDDLE && vy < 0) {
+                    vy = 0;
+                    state = state == State.JUMPS ? State.STANDS : state;
+                }
             } else {
                 stand();
             }
-            double much = held ? 0.45 + Math.hypot(vx, vy) / 12 : flying && tilted() ? 0.5 + Math.hypot(vx, vy) / 14 : rest > 0 ? 0.15 : 0;
-            double speed = loose() ? Math.hypot(vx, vy) + Math.abs(spin) * 0.35 : 0;
-            hurry += (Math.min(FASTEST, speed) - hurry) * 9 * STEP;
-            phase += (3.5 + 1.5 * hurry) * STEP;
-            wild += (Math.min(1, much) - wild) * 7 * STEP;
+            if (state == State.GETS_UP) {
+                rises += STEP / risesIn;
+                if (rises >= 1) {
+                    state = y > MIDDLE ? State.JUMPS : State.STANDS;
+                }
+            }
         }
-    }
-
-    private boolean tilted() {
-        return Math.abs(Math.IEEEremainder(tilt, 2 * Math.PI)) > 0.05 || Math.abs(vx) > 0.5;
-    }
-
-    /** Hangs from the hand like a pendulum. */
-    private void swing(double toX, double toY) {
-        double follow = 1 - Math.exp(-26 * STEP);
-        double newX = handX + (toX - handX) * follow;
-        double newY = handY + (toY - handY) * follow;
-        double nowVx = (newX - handX) / STEP;
-        double nowVy = (newY - handY) / STEP;
-        double ax = Math.clamp((nowVx - handVx) / STEP, -400, 400);
-        double ay = Math.clamp((nowVy - handVy) / STEP, -400, 400);
-        handVx = nowVx;
-        handVy = nowVy;
-        handX = newX;
-        handY = newY;
-        double c = Math.cos(tilt);
-        double s = Math.sin(tilt);
-        // From the hand to the middle of the body
-        double armX = -(gripX * c - gripY * s);
-        double armY = -(gripX * s + gripY * c);
-        double heavy = armX * armX + armY * armY + 0.18;
-        spin += (armX * -(GRAVITY + ay) + armY * ax) / heavy * STEP;
-        spin = Math.clamp(spin * Math.exp(-2.4 * STEP), -22, 22);
-        tilt += spin * STEP;
-        c = Math.cos(tilt);
-        s = Math.sin(tilt);
-        double newMiddleX = handX - (gripX * c - gripY * s);
-        double newMiddleY = Math.max(support(), handY - (gripX * s + gripY * c));
-        vx += ((newMiddleX - x) / STEP - vx) * 0.2;
-        vy += ((newMiddleY - y) / STEP - vy) * 0.2;
-        x = newMiddleX;
-        y = newMiddleY;
-    }
-
-    /** How high the middle of the body is while it lies or stands on the floor. */
-    private double support() {
-        return MIDDLE * Math.abs(Math.cos(tilt)) + 0.22 * Math.abs(Math.sin(tilt));
-    }
-
-    private void fly() {
-        double speed = Math.hypot(vx, vy);
-        if (speed > FASTEST) {
-            vx *= FASTEST / speed;
-            vy *= FASTEST / speed;
-        }
-        vy -= GRAVITY * STEP;
-        x += vx * STEP;
-        y += vy * STEP;
-        tilt += spin * STEP;
-        double edge = wide - 0.3;
-        if (Math.abs(x) > edge && x * vx > 0) {
-            x = Math.copySign(edge, x);
-            vx *= -0.6;
-            spin -= vx * 0.7;
-        }
-        if (y > high - 0.3 && vy > 0) {
-            y = high - 0.3;
-            vy *= -0.4;
-        }
-        double floor = support();
-        if (y > floor) {
-            return;
-        }
-        y = floor;
-        if (vy < -2.2) {
-            vy *= -0.42;
-            spin = spin * 0.6 - vx * 0.5 * Math.signum(Math.cos(tilt));
-            vx *= 0.7;
-        } else {
-            vy = 0;
-            flying = false;
-            boolean fell = Math.abs(Math.IEEEremainder(tilt, 2 * Math.PI)) > 0.35;
-            rest = fell ? 0.7 : 0;
-            spin = 0;
+        if (state == State.GETS_UP) {
+            to.stand(x, y - MIDDLE, around());
+            body.between(from, to, rises * rises * (3 - 2 * rises));
         }
     }
 
     private void stand() {
-        tilt = Math.IEEEremainder(tilt, 2 * Math.PI);
-        tilt -= tilt * 9 * STEP;
-        y = support();
-        if (Math.abs(tilt) > 0.15) {
-            return;
-        }
+        y = MIDDLE;
         double way = home - x;
         boolean walking = Math.abs(way) > 0.02;
         double speed = walking ? Math.clamp(Math.abs(way) * 4, 0.3, WALK) : 0;
@@ -252,15 +196,10 @@ final class Doll {
         steps += speed * STEP * 4.2;
         pace += (Math.min(1, speed / WALK) * 0.8 - pace) * 10 * STEP;
         facing += ((speed > 0.6 ? Math.signum(way) : 0) - facing) * 9 * STEP;
-        vx = vy = spin = 0;
     }
 
-    /** What arms and legs do while this one hangs or flies. */
+    /** Where everything is while this one is limp. Seen from the front, whatever {@link #turned} says. */
     Pose pose() {
-        double a = Math.sin(phase) * wild;
-        double b = Math.sin(phase * 0.83 + 1.7) * wild;
-        return new Pose().right(1.3 + 1.3 * wild + 0.9 * a, 0.35 + 0.35 * b, 0).left(1.3 + 1.3 * wild - 0.9 * b, 0.35 + 0.35 * a, 0)
-                .rightLeg(0.8 * b, 0.12 + 0.15 * wild).leftLeg(-0.8 * b, 0.12 + 0.15 * wild)
-                .head(-0.25 * wild, 0.3 * a, 0.2 * b).finish();
+        return body.pose(x, y, MIDDLE);
     }
 }

@@ -55,7 +55,7 @@ public final class Lobby {
             "accessibility.onboarding.accessibility.button", "gui.friends", "menu.resetdemo", "menu.quit");
 
     /** One player to draw. under: the same without the outer skin, drawn first, or a see-through sleeve could hide the arm in it. x, y and z: where the middle of the body is, in blocks. middle: how high that is above the feet. */
-    public record Actor(AvatarRenderState state, AvatarRenderState under, float x, float y, float z, float tilt, float middle) {}
+    public record Actor(AvatarRenderState state, AvatarRenderState under, float x, float y, float z, float middle) {}
 
     private static final class Figure {
         final UUID uuid;
@@ -158,6 +158,7 @@ public final class Lobby {
         list.add(friends = button("Friends", () -> Compat.setScreen(mc, new FriendsScreen())));
         list.add(button("Emotes", () -> Compat.setScreen(mc, new EmoteScreen())));
         list.add(button("Face", () -> Compat.setScreen(mc, new FaceScreen(null))));
+        list.add(button("Place", () -> Compat.setScreen(mc, new ScenesScreen(Compat.screen(mc)))));
         list.add(voice = button("Party voice", Lobby::talk));
         list.add(mic = button("Mute", () -> Call.mic(!Call.mic)));
         list.add(button("Pi Client", () -> Compat.setScreen(mc, new MenuScreen())));
@@ -227,7 +228,7 @@ public final class Lobby {
                 side.add(widget);
             } else if (CHIPS.contains(widget)) {
                 continue;
-            } else if (widget == voice || widget == mic || widget == friends || text.equals("Emotes") || text.equals("Face")) {
+            } else if (widget == voice || widget == mic || widget == friends || text.equals("Emotes") || text.equals("Face") || text.equals("Place")) {
                 top.add(widget);
             } else if (key.isEmpty() && text.equals("Pi Client")) {
                 side.addFirst(widget);
@@ -439,7 +440,7 @@ public final class Lobby {
     /** Pixels for a block. */
     private static float scale(int w, int h) {
         double widest = (FIGURES.size() / 2) * APART + 0.5;
-        return (float) Math.min((floor(h) - 30) / 2.45, (w / 2.0 - side - EDGE) / Math.max(widest, 0.8));
+        return (float) Math.min((floor(h) - 30) / 2.95, (w / 2.0 - side - EDGE) / Math.max(widest, 0.8));
     }
 
     private static int floor(int h) {
@@ -468,9 +469,13 @@ public final class Lobby {
             figure.doll.high = floor / scale;
             figure.doll.move(passed, toX, toY);
         }
-        g.gradient(0, 0, w, h / 3, 0x70000000, 0);
-        g.gradient(0, h / 2, w, h, 0, 0xB0000000);
-        stage(g, w / 2, floor, (int) (scale * Math.max(1.35, (FIGURES.size() / 2) * APART + 0.8)), theme);
+        Scene.aim(scale, floor, w, h, mx);
+        boolean ground = Scene.shown();
+        g.gradient(0, 0, w, h / 3, ground ? 0x50000000 : 0x70000000, 0);
+        g.gradient(0, h / 2, w, h, 0, ground ? 0x60000000 : 0xB0000000);
+        if (!ground) {
+            stage(g, w / 2, floor, (int) (scale * Math.max(1.35, (FIGURES.size() / 2) * APART + 0.8)), theme);
+        }
         List<Actor> actors = new ArrayList<>();
         float middle = (floor - h / 2f) / scale; // the floor, seen from the middle of the screen
         for (Figure figure : FIGURES.values()) {
@@ -482,7 +487,7 @@ public final class Lobby {
             // On a big screen it would otherwise reach out of the space that a menu has for it, and be cut off
             float most = 400 / (scale * mc.getWindow().getGuiScale());
             float back = figure == held ? -Math.min(1.1f, most) : Math.min(figure.row * 0.6f, most);
-            actors.add(new Actor(figure.state, NAKED ? null : under(figure.under, figure.state), (float) doll.x, (float) doll.y - middle, back, (float) doll.tilt, (float) Doll.MIDDLE));
+            actors.add(new Actor(figure.state, NAKED ? null : under(figure.under, figure.state), (float) doll.x, (float) doll.y - middle, back, (float) Doll.MIDDLE));
         }
         AvatarRenderState all = new AvatarRenderState();
         all.entityType = Compat.playerType();
@@ -577,14 +582,14 @@ public final class Lobby {
         s.walkAnimationSpeed = (float) doll.pace();
         // Everyone looks at the mouse, you a bit more than the others. Whoever is held looks at you
         boolean me = Emotes.isMe(figure.uuid);
-        double much = doll.loose() ? 0 : me ? 1 : 0.55;
+        double much = doll.sees() * (me ? 1 : 0.55);
         double side = Math.atan((toX - doll.x) / 1.6) * much;
         double up = Math.atan((toY - doll.y - 0.7) / 1.6) * much;
-        s.bodyRot = (float) (180 - doll.facing() * 65 - side * 18 + Math.toDegrees(doll.turned()));
-        s.yRot = (float) (-side * 28 + doll.facing() * 30);
+        s.bodyRot = doll.limp() ? 180 : (float) (180 - doll.facing() * 65 - side * 18 + Math.toDegrees(doll.turned()));
+        s.yRot = doll.limp() ? 0 : (float) (-side * 28 + doll.facing() * 30);
         s.xRot = (float) (-up * 24);
         Emotes.Holder holder = (Emotes.Holder) s;
-        holder.piclient$look(doll.wild() > 0.02 ? new Emotes.Look(doll.pose(), (float) Math.min(1, doll.wild() * 3)) : Emotes.look(figure.uuid));
+        holder.piclient$look(doll.limp() ? new Emotes.Look(doll.pose(), 1) : Emotes.look(figure.uuid));
         holder.piclient$face(Feature.FACES.on() ? Faces.look(figure.uuid, s.skin, doll.held() ? 0.55 + 0.45 * Math.sin(now / 9e7) : Call.loud(figure.uuid)) : null);
     }
 

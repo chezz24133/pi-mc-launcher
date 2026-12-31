@@ -2,7 +2,7 @@ package dev.piclient;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.piclient.mixin.ScreenAccessor;
-import java.lang.ref.WeakReference;
+import dev.piclient.mixin.WidgetAccessor;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -100,7 +100,6 @@ public final class Lobby {
     private static int side = 92; // width of the column on the left, as wide as its longest text
     private static int modsAt; // where the column of the other mods begins, or 0
     private static boolean broken;
-    private static WeakReference<Screen> cleaned; // of Essential's player
     private static long drawnAt;
     private static boolean came;
 
@@ -223,6 +222,20 @@ public final class Lobby {
                 top.add(widget);
             } else if (key.isEmpty() && text.equals("Pi Client")) {
                 side.addFirst(widget);
+            } else if (text.startsWith("<essential_")) {
+                // Essential offers these stand-ins so that others can move or hide its parts. Its own player would stand
+                // in the middle of the party, and the button for the wardrobe is there twice
+                if (widget.getClass().getSimpleName().equals("UIPlayerProxy") || text.equals("<essential_wardrobe_2>")) {
+                    ((WidgetAccessor) widget).piclient$visible(false);
+                    if (TEST) {
+                        LOG.info("Lobby: hidden {}", text);
+                    }
+                    continue;
+                }
+                if (widget.getHeight() == 20) {
+                    widget.setWidth(20); // only an icon
+                }
+                mods.add(widget);
             } else if (widget instanceof PlainTextButton) {
                 widget.setPosition(w - widget.getWidth() - 2, h - 10); // the copyright, a link to the credits
             } else if (widget.getWidth() <= MOST_WIDE && widget.getHeight() <= 40) {
@@ -291,45 +304,6 @@ public final class Lobby {
         if (on() && !screen.children().equals(arranged)) {
             arrange(screen);
         }
-    }
-
-    /** Takes Essential's own player and its button for the wardrobe away. That button is there twice. */
-    public static void essential(Object menu) {
-        if (!open() || cleaned != null && cleaned.get() == Compat.screen(Minecraft.getInstance())) {
-            return;
-        }
-        try {
-            java.lang.reflect.Field field = menu.getClass().getDeclaredField("layer");
-            field.setAccessible(true);
-            Object layer = field.get(menu);
-            if (layer == null) {
-                return; // not made yet
-            }
-            java.lang.reflect.Method window = Class.forName("gg.essential.gui.overlay.Layer", false, menu.getClass().getClassLoader()).getMethod("getWindow");
-            window.setAccessible(true);
-            Class<?> part = Class.forName("gg.essential.elementa.UIComponent", false, menu.getClass().getClassLoader());
-            cleaned = new WeakReference<>(Compat.screen(Minecraft.getInstance()));
-            boolean found = without(window.invoke(layer), part);
-            if (TEST) {
-                LOG.info("Lobby: Essential's player is {}", found ? "gone" : "not there");
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            cleaned = new WeakReference<>(Compat.screen(Minecraft.getInstance()));
-            LOG.info("Lobby: Essential's player stays: {}", e.toString());
-        }
-    }
-
-    private static boolean without(Object from, Class<?> part) throws ReflectiveOperationException {
-        for (Object child : List.copyOf((List<?>) part.getMethod("getChildren").invoke(from))) {
-            if (child.getClass().getSimpleName().equals("LeftSideBar")) {
-                part.getMethod("removeChild", part).invoke(from, child);
-                return true;
-            }
-            if (without(child, part)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static int order(AbstractWidget widget) {

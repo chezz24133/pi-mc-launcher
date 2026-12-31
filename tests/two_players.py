@@ -90,7 +90,7 @@ class Launcher:
         return self.state.get("worlds", [])
 
 
-VIDEO = "SDL_VIDEODRIVER=x11 SDL_VIDEO_FORCE_EGL=1"
+DRIVER = "SDL_VIDEODRIVER=x11 SDL_VIDEO_FORCE_EGL=1"
 
 
 class Game:
@@ -103,7 +103,7 @@ class Game:
         (folder / "options.txt").write_text(OPTIONS)
         (folder / "config").mkdir(exist_ok=True)
         (folder / "config/pi-client.json").write_text('{"features": {"MUSIC": true}}')
-        profile.env_vars = f"DISPLAY={self.display} {VIDEO} LP_NUM_THREADS=2 PIMC_TEST_LOCAL=1"
+        profile.env_vars = f"DISPLAY={self.display} {DRIVER} LP_NUM_THREADS=2 PIMC_TEST_LOCAL=1"
         cfg = LauncherConfig(friends=True, friends_server=URL)
         flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true", *more]
         self.log = folder / "output.log"

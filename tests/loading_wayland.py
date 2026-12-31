@@ -22,7 +22,7 @@ def play(mc: str) -> None:
     runtime = os.environ["XDG_RUNTIME_DIR"]
     two.processes.append(subprocess.Popen(["weston", "--backend=headless", "--renderer=gl", "--width=1280", "--height=720", "--socket=pi-test",
                                            "--idle-time=0", "--debug"]))
-    two.VIDEO = f"SDL_VIDEODRIVER=wayland SDL_VIDEO_DRIVER=wayland WAYLAND_DISPLAY=pi-test XDG_RUNTIME_DIR={runtime}"
+    two.DRIVER = f"SDL_VIDEODRIVER=wayland SDL_VIDEO_DRIVER=wayland WAYLAND_DISPLAY=pi-test XDG_RUNTIME_DIR={runtime}"
     time.sleep(3)
     game = open_game("Ann", 91, mc, two.install(mc), MODS)
 

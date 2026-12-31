@@ -13,7 +13,7 @@ import net.minecraft.resources.Identifier;
 
 /**
  * Draws the 3D world with fewer pixels and stretches it over the window. The hand, HUD and menus stay sharp. The picture of
- * the camera in the world is small in the end, so that one needs few pixels from the start.
+ * the camera in the world gets no more pixels than whoever wants it needs.
  */
 public final class SmallWorld {
     private static final Identifier FULL = Identifier.withDefaultNamespace("main");
@@ -27,10 +27,17 @@ public final class SmallWorld {
     /** What to draw the world on instead, or null to draw it as usual. */
     public static RenderTarget begin(RenderTarget full) {
         if (Film.filming() && Compat.canScale() && stretch() != null) {
-            if (film == null) {
-                film = Compat.newTarget(full, Jpeg.WIDTH * 2, Jpeg.HEIGHT * 2);
+            int h = Film.lines(Minecraft.getInstance());
+            int w = Math.max(1, full.width * h / Math.max(1, full.height));
+            if (full.height <= h) {
+                return null;
             }
-            return full.width > film.width ? film : null;
+            if (film == null) {
+                film = Compat.newTarget(full, w, h);
+            } else if (film.width != w || film.height != h) {
+                film.resize(w, h);
+            }
+            return film;
         }
         if (Settings.resolution >= 100 || !Compat.canScale() || stretch() == null) {
             if (small != null && !Tuner.busy()) {

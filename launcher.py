@@ -30,6 +30,7 @@ def main() -> int:
     parser.add_argument("--self-test", action="store_true", help="check that the window opens, then exit")
     parser.add_argument("--play", action="store_true", help=argparse.SUPPRESS)  # for the screens in Pi Client
     parser.add_argument("--music", action="store_true", help=argparse.SUPPRESS)  # for the music display in Pi Client
+    parser.add_argument("--webcam", action="store_true", help=argparse.SUPPRESS)  # the camera in Pi Client as a webcam
     parser.add_argument("--join", metavar="PLAYER", default="", help=argparse.SUPPRESS)  # from Pi Client, to come back with mods
     parser.add_argument("--join-server", metavar="ADDRESS", default="", help=argparse.SUPPRESS)  # the same for a server
     parser.add_argument("--mods", default="", help=argparse.SUPPRESS)  # which ones it needs
@@ -48,6 +49,10 @@ def main() -> int:
         from pi_mc_launcher.music import for_game
 
         return for_game()
+    if args.webcam:
+        from pi_mc_launcher.webcam import for_game as film
+
+        return film()
     if args.priority:
         from pi_mc_launcher.priority import look_after
 

@@ -42,6 +42,10 @@ public final class Settings {
     public static String face = "";
     /** What is behind the title screen, see {@link Scene}. */
     public static String scene = "";
+    /** For {@link Broadcast}: indexes into its lists, and whether it shows what you see instead of the camera. */
+    public static int streamSize = 2;
+    public static int streamRate = 2;
+    public static boolean streamView;
     /** Switches a feature on or off without the menu. */
     public static final Map<Feature, Integer> KEYS = new EnumMap<>(Feature.class);
     public static int crosshairShape;
@@ -79,6 +83,9 @@ public final class Settings {
         List<String> emotes;
         String face;
         String scene;
+        int streamSize = 2;
+        int streamRate = 2;
+        boolean streamView;
         Map<String, String> keys = new LinkedHashMap<>();
         int crosshairShape;
         int crosshairSize = Crosshair.SIZES[1];
@@ -159,6 +166,9 @@ public final class Settings {
             musicKey = key(data.musicKeyName, null, musicKey);
             face = Face.read(data.face) == null ? "" : data.face;
             scene = data.scene == null ? "" : data.scene;
+            streamSize = Math.clamp(data.streamSize, 0, Broadcast.SIZES.size() - 1);
+            streamRate = Math.clamp(data.streamRate, 0, Broadcast.RATES.length - 1);
+            streamView = data.streamView;
             if (data.emotes != null) {
                 EMOTES.clear();
                 data.emotes.stream().filter(Objects::nonNull).distinct().forEach(EMOTES::add);
@@ -194,6 +204,9 @@ public final class Settings {
         data.emotes = EMOTES;
         data.face = face;
         data.scene = scene;
+        data.streamSize = streamSize;
+        data.streamRate = streamRate;
+        data.streamView = streamView;
         KEYS.forEach((f, key) -> data.keys.put(f.name(), keyName(key)));
         data.crosshairShape = crosshairShape;
         data.crosshairSize = crosshairSize;

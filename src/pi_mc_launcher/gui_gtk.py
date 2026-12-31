@@ -31,7 +31,7 @@ from .accounts import (
     set_active_cape,
     upload_minecraft_skin,
 )
-from . import __version__, discord_status, pi_client, priority, world_mods
+from . import __version__, discord_status, pi_client, priority, webcam, world_mods
 from .browser_login import APP_ID_HELP, CLIENT_ID_RE, Cancelled, sign_in
 from .bundle import child_env, launch_command
 from .config import (
@@ -3514,6 +3514,33 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         quit_btn.connect("clicked", lambda _b: (dlg.close(), self.quit_launcher()))
         quit_row.add_suffix(quit_btn)
         grp.add(quit_row)
+
+        if sys.platform == "linux":
+            cam_row = Adw.ActionRow(title="Game Camera as a Webcam")
+            cam_btn = Gtk.Button(label="Set Up", valign=Gtk.Align.CENTER)
+            cam_row.add_suffix(cam_btn)
+            grp.add(cam_row)
+
+            def _show_webcam() -> None:
+                ready = bool(webcam.loopback())
+                cam_btn.set_visible(not ready and webcam.can_set_up())
+                cam_row.set_subtitle(_esc(webcam.about(ready)))
+
+            def _set_up_webcam(_b: Gtk.Button) -> None:
+                cam_btn.set_sensitive(False)
+                cam_row.set_subtitle("Installing. This takes a few minutes…")
+
+                def _done(text: str) -> bool:
+                    cam_btn.set_sensitive(True)
+                    _show_webcam()
+                    if text:
+                        cam_row.set_subtitle(_esc(text))
+                    return False
+
+                threading.Thread(target=lambda: GLib.idle_add(_done, webcam.set_up()), daemon=True).start()
+
+            cam_btn.connect("clicked", _set_up_webcam)
+            _show_webcam()
 
         sw_dc = Adw.SwitchRow(
             title="Discord Status",

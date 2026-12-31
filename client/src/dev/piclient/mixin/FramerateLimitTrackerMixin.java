@@ -1,6 +1,7 @@
 package dev.piclient.mixin;
 
 import com.mojang.blaze3d.platform.FramerateLimitTracker;
+import dev.piclient.Broadcast;
 import dev.piclient.Feature;
 import dev.piclient.Film;
 import dev.piclient.FrameLimit;
@@ -19,6 +20,11 @@ abstract class FramerateLimitTrackerMixin {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
+        if (Broadcast.live() && mc.level != null) { // also while the window is minimized or you use OBS
+            int needs = Math.min(Broadcast.perSecond() * 2, mc.options.framerateLimit().get());
+            cir.setReturnValue(Math.max(cir.getReturnValue(), needs));
+            return;
+        }
         if (Feature.IDLE_FPS.on() && mc.level != null && !mc.isWindowActive()) {
             cir.setReturnValue(Math.min(cir.getReturnValue(), 10));
         }

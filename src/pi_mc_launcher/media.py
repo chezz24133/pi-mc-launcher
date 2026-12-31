@@ -7,9 +7,11 @@ the kind, four for the length, then the data.
 
 from __future__ import annotations
 
+import array
 import collections
 import http.client
 import ipaddress
+import math
 import os
 import re
 import socket
@@ -32,6 +34,7 @@ CALL_WIDTH, CALL_HEIGHT = 320, 180
 SCHEMES = ("http", "https", "rtsp")
 INSTALL = "sudo apt install gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gir1.2-gstreamer-1.0"
 # Parts of a processor or a raw sensor that show up next to real webcams, above all on a Raspberry Pi
+OUR_WEBCAM = "Pi Client Camera"  # see webcam.py
 NOT_A_WEBCAM = re.compile(r"pisp|hevc|codec|rp1|unicam|bcm2835|\bisp\b", re.I)
 
 
@@ -403,8 +406,10 @@ def player_flags(command: List[str]) -> List[str]:
     """Tells Pi Client how to start the player."""
     parts = [*command, "--play"]
     flags = [f"-Dpiclient.player={len(parts)}", *(f"-Dpiclient.player.{i}={part}" for i, part in enumerate(parts))]
-    parts[-1] = "--music"
-    return [*flags, f"-Dpiclient.music={len(parts)}", *(f"-Dpiclient.music.{i}={part}" for i, part in enumerate(parts))]
+    for name in ("music", "webcam") if sys.platform == "linux" else ("music",):
+        parts[-1] = f"--{name}"
+        flags += [f"-Dpiclient.{name}={len(parts)}", *(f"-Dpiclient.{name}.{i}={part}" for i, part in enumerate(parts))]
+    return flags
 
 
 def webcam_source() -> Optional[Any]:
@@ -413,15 +418,18 @@ def webcam_source() -> Optional[Any]:
     monitor = Gst.DeviceMonitor.new()
     monitor.add_filter("Video/Source", None)
     monitor.start()
+    ours = None
     try:
         for device in monitor.get_devices():
             facts = device.get_properties()
             about = device.get_display_name() + " " + (facts.to_string() if facts else "")
-            if not NOT_A_WEBCAM.search(about):
+            if OUR_WEBCAM in about:
+                ours = device  # the camera in the game, if there is no real one
+            elif not NOT_A_WEBCAM.search(about):
                 return device.create_element(None)
     finally:
         monitor.stop()
-    return None
+    return ours.create_element(None) if ours else None
 
 
 class Capture:
@@ -527,6 +535,20 @@ class Speaker:
 
     def stop(self) -> None:
         self.pipeline.set_state(self.gst.State.NULL)
+
+
+def ringtone(rate: int = 48_000) -> bytes:
+    """Two soft notes, one second. Ours, because the sound that Windows has for apps means that something went wrong."""
+    samples = array.array("h", bytes(rate * 2))
+    for begin, pitch in ((0.0, 659.26), (0.18, 880.0)):
+        first = int(begin * rate)
+        for i in range(rate - first):
+            at = i / rate
+            loud = min(1, at / 0.01) * math.exp(-at * 6) * min(1, (rate - first - i) / (rate * 0.02))
+            samples[first + i] += int(5200 * loud * (math.sin(2 * math.pi * pitch * at) + 0.25 * math.sin(4 * math.pi * pitch * at)))
+    if sys.byteorder == "big":
+        samples.byteswap()
+    return samples.tobytes()
 
 
 def jpeg_size(data: bytes) -> tuple[int, int]:

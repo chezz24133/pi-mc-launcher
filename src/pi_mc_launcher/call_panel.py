@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from gi.repository import Adw, Gdk, GLib, Gtk
 
-from . import calls
+from . import calls, media
 
 if TYPE_CHECKING:
     from .friends_page import FriendsPage
 
 RING_EVERY = 2  # seconds
+RING_RATE = 48_000
 
 
 class CallPanel(Gtk.Box):
@@ -32,6 +33,7 @@ class CallPanel(Gtk.Box):
         self.tiles: Dict[str, Dict[str, Any]] = {}
         self.filling = False
         self.bell = 0
+        self.ringer: Optional[media.Speaker] = None
 
         top = Gtk.Box(spacing=6)
         self.title = Gtk.Label(xalign=0, hexpand=True, label="Call")
@@ -121,12 +123,19 @@ class CallPanel(Gtk.Box):
             self.bell = GLib.timeout_add_seconds(RING_EVERY, self._beep)
 
     def _beep(self) -> bool:
+        """Never the beep of the system: on Windows that is the sound for errors."""
         if not self.callers:
             self.bell = 0
+            ringer, self.ringer = self.ringer, None
+            if ringer:
+                threading.Thread(target=ringer.stop, daemon=True).start()
             return False
-        display = Gdk.Display.get_default()
-        if display:
-            display.beep()
+        try:
+            if self.ringer is None:
+                self.ringer = media.Speaker(RING_RATE)
+            self.ringer.play(media.ringtone(RING_RATE), time.monotonic())
+        except media.MediaError:
+            pass  # the notification and the dialog are still there
         return True
 
     def _quiet(self, who: str) -> None:

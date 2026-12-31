@@ -95,6 +95,8 @@ public final class CallScreen extends BaseScreen {
         int w = inner();
         int y = top() + panelH() - 108;
         int fifth = (w - 4 * GAP) / 5;
+        list.add(new Button(x + w - (Call.active() ? 172 : 52), top() + 4, 52, 14, "Stream", Broadcast.obs() || Broadcast.webcam(),
+                "Your camera or game for OBS" + (Broadcast.webcamPossible() ? ", or as a webcam" : ""), () -> Compat.setScreen(minecraft, new StreamScreen(this))));
         if (Call.active()) {
             list.add(new Button(x + w - 60, top() + 4, 60, 14, Call.party() ? "Leave" : "Hang up", false, "", Call::hangUp));
             list.add(new Button(x + w - 116, top() + 4, 52, 14, "My face", false, "How your face moves while you talk",

@@ -106,6 +106,18 @@ public class LobbyCheck {
         check(new String(face.marks).equals(".".repeat(32) + ".ee..ee." + ".".repeat(8) + "...mm..." + ".".repeat(8)), "found " + new String(face.marks));
         check(face.pair(Face.EYE).length == 2 && face.pair(Face.EYE)[0].equals(new Face.Box(1, 4, 3, 5)), "eyes: " + Arrays.toString(face.pair(Face.EYE)));
         check(face.text().equals(Face.read(face.text()).text()), "text and back");
+        check(Face.read(face.text().substring(0, 86)).height == Face.USUAL, "a face from before the brows had a height");
+        for (Face.Box eye : face.pair(Face.EYE)) {
+            for (float raised = -1; raised <= 2; raised += 0.05f) {
+                for (float top : face.brow(eye, eye.y1() - 0.95f, 0.6f, eye, raised)) {
+                    check(top >= 0 && top + 0.6f <= eye.y1() + 1e-4, "a brow in the eye: " + top + " when raised by " + raised);
+                }
+            }
+            float usual = face.brow(eye, 3, 0.6f, eye, 0)[0];
+            face.height = Face.USUAL + 4;
+            check(Math.abs(usual - 1 - face.brow(eye, 3, 0.6f, eye, 0)[0]) < 1e-4, "the slider moves the brows a pixel up");
+            face.height = Face.USUAL;
+        }
         for (String wrong : new String[] {null, "", "2" + face.text().substring(1), face.text() + "0", face.text().replace('e', 'x')}) {
             check(Face.read(wrong) == null, "took " + wrong);
         }

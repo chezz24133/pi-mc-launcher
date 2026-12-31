@@ -77,7 +77,7 @@ ALL_MEDIA_RATE = (3_000_000, 2_000_000)  # bytes to everyone together, or the in
 SOUND, PICTURE, VIDEO_SOUND = 1, 2, 3  # the first byte of what a player sends in a call
 SHOWS = ("", "webcam", "game", "world", "video")
 # A face someone made: what each of its 8x8 pixels is, colors of lids, brows and mouth, and how lively brows, eyes and mouth are
-FACE = re.compile(r"1[.ebm]{64}[0-9a-f]{18}[0-2]{3}")
+FACE = re.compile(r"1[.ebm]{64}[0-9a-f]{18}[0-2]{3}[0-9a-c]?")
 PAGE_VIEWS = (60, 2)  # for one address: at once, then per second
 # What the website may ask for. The rest needs a game, or a player who proved it through Mojang
 WEB_ORDERS = {

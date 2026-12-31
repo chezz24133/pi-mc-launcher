@@ -51,6 +51,7 @@ final class GlPaper implements Loading.Paper {
     private final int white;
     private final int logo;
     private final int title;
+    private final int font;
     private int bound;
     private int width;
     private int height;
@@ -79,6 +80,7 @@ final class GlPaper implements Loading.Paper {
         }
         logo = load(Loading.LOGO);
         title = load(Loading.TITLE);
+        font = load(Loading.FONT);
     }
 
     private static int shader(int type, String code) throws IOException {
@@ -171,25 +173,43 @@ final class GlPaper implements Loading.Paper {
 
     @Override
     public void fill(int x1, int y1, int x2, int y2, int color) {
-        box(white, x1, y1, x2, y2, color);
+        box(white, x1, y1, x2, y2, 0, 0, 1, 1, color);
     }
 
     @Override
     public void picture(Identifier texture, int x, int y, int w, int h) {
-        box(texture.equals(Loading.LOGO) ? logo : title, x, y, x + w, y + h, -1);
+        box(texture.equals(Loading.LOGO) ? logo : title, x, y, x + w, y + h, 0, 0, 1, 1, -1);
     }
 
-    private void box(int texture, int x1, int y1, int x2, int y2, int color) {
+    void design() {
+        Loading.design(this);
+    }
+
+    float wide(String text, float high) {
+        return text.length() * high / 2;
+    }
+
+    void text(String text, float x, float y, float high, int color) {
+        for (int i = 0; i < text.length(); i++) {
+            int c = text.charAt(i);
+            c = c < ' ' || c > '~' ? '?' - ' ' : c - ' ';
+            if (c > 0) {
+                box(font, x + i * high / 2, y, x + (i + 1) * high / 2, y + high, c % 16 / 16f, c / 16 / 6f, (c % 16 + 1) / 16f, (c / 16 + 1) / 6f, color);
+            }
+        }
+    }
+
+    private void box(int texture, float x1, float y1, float x2, float y2, float u1, float v1, float u2, float v2, int color) {
         if (texture != bound || corners.remaining() < 6 * FLOATS) {
             end();
             bound = texture;
         }
-        corner(x1, y1, 0, 0, color);
-        corner(x1, y2, 0, 1, color);
-        corner(x2, y2, 1, 1, color);
-        corner(x1, y1, 0, 0, color);
-        corner(x2, y2, 1, 1, color);
-        corner(x2, y1, 1, 0, color);
+        corner(x1, y1, u1, v1, color);
+        corner(x1, y2, u1, v2, color);
+        corner(x2, y2, u2, v2, color);
+        corner(x1, y1, u1, v1, color);
+        corner(x2, y2, u2, v2, color);
+        corner(x2, y1, u2, v1, color);
     }
 
     private void corner(float x, float y, float u, float v, int color) {

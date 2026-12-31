@@ -3,11 +3,13 @@ package dev.piclient;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.concurrent.locks.LockSupport;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Util;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.sdl.SDLError;
 import org.lwjgl.sdl.SDLVideo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +23,7 @@ public final class LoadingThread extends Thread {
     private static final long PICTURE = 1_000_000_000 / 60;
     private static LoadingThread running;
     private static Runnable later;
+    private static boolean asked;
 
     private final long window;
     private final long context;
@@ -40,13 +43,31 @@ public final class LoadingThread extends Thread {
 
     /** Once the game has its window. Does nothing with Vulkan, and on a Mac, where only the first thread may draw. */
     public static void begin(long window, int width, int height) {
-        if (running != null || !Feature.LOADING.on() || Util.getPlatform() == Util.OS.OSX) {
+        if (asked || !Feature.LOADING.on()) {
             return;
+        }
+        asked = true;
+        String without = start(window, width, height);
+        if (without != null) {
+            LOG.info("Loading screen: without its own thread, {}", without);
+        }
+    }
+
+    /** Returns why not, or null. */
+    private static String start(long window, int width, int height) {
+        if (Util.getPlatform() == Util.OS.OSX) {
+            return "as this is a Mac";
         }
         long own = SDLVideo.SDL_GL_GetCurrentContext();
         long hidden = SDLVideo.SDL_GL_GetCurrentWindow();
-        if (own == 0 || hidden == 0 || hidden == window || !Trust.ask()) {
-            return;
+        if (own == 0 || hidden == 0) {
+            return "as the game doesn't use OpenGL";
+        }
+        if (hidden == window) {
+            return "as the game already draws in its window";
+        }
+        if (!Trust.ask()) {
+            return "as it went wrong before";
         }
         long context = SDLVideo.SDL_GL_CreateContext(window);
         if (!SDLVideo.SDL_GL_MakeCurrent(hidden, own)) {
@@ -54,10 +75,11 @@ public final class LoadingThread extends Thread {
         }
         if (context == 0) {
             Trust.keep();
-            return;
+            return "as there is no second context: " + SDLError.SDL_GetError();
         }
         running = new LoadingThread(window, context, width, height);
         running.start();
+        return null;
     }
 
     /** Is the visible window taken? Then the game must not draw there yet. */
@@ -126,10 +148,12 @@ public final class LoadingThread extends Thread {
         long longest = 0;
         int pictures = 0;
         GlPaper paper = null;
+        LoadingLog log = null;
         try {
             GL.createCapabilities();
             SDLVideo.SDL_GL_SetSwapInterval(0); // nothing here may wait for a window that nobody sees
             paper = new GlPaper();
+            log = LoadingLog.listen();
             float progress = 0;
             while (!enough) {
                 long now = System.nanoTime();
@@ -138,21 +162,39 @@ public final class LoadingThread extends Thread {
                 last = now;
                 paper.begin(width, height);
                 Loading.draw(paper, progress, 1);
+                words(paper, log.lines);
                 paper.end();
                 SDLVideo.SDL_GL_SwapWindow(window);
-                pictures++;
+                if (pictures++ == 0) {
+                    LOG.info("Loading screen: it has its own thread"); // the launcher closes its window then
+                }
                 LockSupport.parkNanos(now + PICTURE - System.nanoTime());
             }
         } catch (IOException | RuntimeException | LinkageError e) {
             LOG.warn("The loading screen can't have a thread here", e);
         } finally {
             LOG.info("Loading screen: {} pictures in {} s, the longest stood for {} ms", pictures, (last - begun) / 1_000_000_000, longest / 1_000_000);
+            if (log != null) {
+                log.end();
+            }
             if (paper != null) {
                 paper.free();
             }
             GL.setCapabilities(null);
             SDLVideo.SDL_GL_MakeCurrent(0, 0);
         }
+    }
+
+    /** What the game does right now, below the bar, and its memory above that. */
+    private static void words(GlPaper paper, String[] lines) {
+        paper.design();
+        for (int i = 0; i < lines.length; i++) {
+            paper.text(lines[i], 82, 742 + (i + 3 - lines.length) * 21, 19, i == lines.length - 1 ? 0xFFD8D8D8 : 0xFF7C7C7C);
+        }
+        Runtime java = Runtime.getRuntime();
+        String memory = String.format(Locale.ROOT, "Memory %.1f / %.1f GB", (java.totalMemory() - java.freeMemory()) / 1e9, java.maxMemory() / 1e9);
+        paper.text(memory, 1358 - paper.wide(memory, 19), 630, 19, 0xFF7C7C7C);
+        paper.pop();
     }
 
     /** If the game didn't get through loading with this, it does without it the next time. After the second time for good. */

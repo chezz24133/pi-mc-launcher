@@ -93,6 +93,7 @@ from .friends_page import FriendsPage
 from .music_button import MusicButton
 from .notifications import KINDS, Notifier
 from .running import Doorbell, start_at_login, starts_at_login
+from .loading_window import LoadingWindow
 from .loaders import extract_loader_version, install_loader_version, is_loader_installed, list_loader_versions
 from .mods import (
     SUPPORTED_MOD_LOADERS,
@@ -549,6 +550,11 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.auto_close_row.set_active(self.cfg.auto_close)
         self.auto_close_row.connect("notify::active", self._on_auto_close_toggled)
         grp_perf.add(self.auto_close_row)
+
+        self.loading_row = Adw.SwitchRow(title="Loading Window", subtitle="Shows what Minecraft does until its own window opens")
+        self.loading_row.set_active(self.cfg.loading_window)
+        self.loading_row.connect("notify::active", self._on_loading_toggled)
+        grp_perf.add(self.loading_row)
 
         save_row = Adw.ActionRow(title="Instance Directory", subtitle="instances/default")
         open_inst_btn = Gtk.Button(icon_name="folder-open-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Open instance folder")
@@ -1938,6 +1944,10 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self.cfg.auto_close = row.get_active()
         save_config(self.paths, self.cfg)
 
+    def _on_loading_toggled(self, row: Adw.SwitchRow, _pspec) -> None:
+        self.cfg.loading_window = row.get_active()
+        save_config(self.paths, self.cfg)
+
     def _refresh_client_row(self) -> None:
         """Pi Client only works with some versions: say so instead of letting the switch do nothing."""
         ldr_idx, mc_idx = self.ed_loader_row.get_selected(), self.ed_mc_ver_row.get_selected()
@@ -3198,6 +3208,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
                     priority.start_helper(launch_command(LAUNCHER_PY), detached.pid, prof.priority, prof.gamemode, child_env())
                     log_file = self.paths.game_dir(prof) / "logs" / "launcher-launch.log"
+                    if self.cfg.loading_window:
+                        LoadingWindow(launch_command(LAUNCHER_PY), detached.pid, child_env(), log_file)
                     if self.cfg.background:
                         self._run_bg(self._watch_game, detached.pid, prof.mc_version, log_file)
                     elif self.cfg.discord:
@@ -3222,6 +3234,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
                 self._session_start_ts = time.time()
                 proc = start_game(self.paths, prof, acc, prepared, quick_play_server, quick_play_world, jvm_flags, self.cfg.discord)
+                loading = LoadingWindow(launch_command(LAUNCHER_PY), proc.pid, child_env()) if self.cfg.loading_window else None
                 self._log(f"Java: {proc.args[0]} | Main: {prepared.resolved_json.get('mainClass')}")
 
                 def _started() -> bool:
@@ -3248,12 +3261,16 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     for line in proc.stdout:
                         clean = line.rstrip("\n")
                         place.feed(clean)
+                        if loading:
+                            loading.feed(clean)
                         if prof.loader in ("fabric", "quilt") and listener.feed(clean) and not listener.is_friend and not asks_itself:
                             GLib.timeout_add(1500, _sent_away, len(listener.ids))
                         self._last_run_logs.append(clean)
                         if len(self._last_run_logs) > 1500:
                             self._last_run_logs = self._last_run_logs[-1200:]
                         self._log(clean)
+                if loading:
+                    loading.close()
                 rc = proc.wait()
                 if self.booster is not None:
                     self.booster.stop()

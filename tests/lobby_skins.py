@@ -70,14 +70,11 @@ def play(mc: str) -> None:
     game.press("Face", 3)
     for number in range(3):
         game.shot(f"face-{number}")
+    for name, to in (("low", 580), ("high", 900)):  # the slider for the brows
+        game.tool("mousemove", 660, 490, "sleep", "0.2", "mousedown", 1, "sleep", "0.2", "mousemove", to, 490, "sleep", "0.2", "mouseup", 1, "sleep", "0.3")
+        game.shot(f"face-{name}")
+    game.tool("mousemove", 660, 490, "sleep", "0.2", "mousedown", 1, "sleep", "0.2", "mouseup", 1)
     game.key("Escape")
-    for emote in ("Wave", "Disco Miner"):
-        game.press(emote, 0.3)
-        game.tool("mousemove", 60, 700)
-        for number in range(4):
-            time.sleep(0.5)
-            game.shot(f"emote-{emote.split()[0].lower()}-{number}")
-        time.sleep(6)
     print(re.findall(r"Loading screen: .*|.*can't have a thread.*|Lobby: the usual body.*", game.text()))
     if not mc.startswith("1."):
         assert game.count(r"Loading screen: \d{2,} pictures"), "the loading screen has no thread"
@@ -94,6 +91,14 @@ def play(mc: str) -> None:
         game.tool("mousemove", x, y, "sleep", "0.15")
         game.shot(f"held-{number}")
     game.tool("mouseup", 1)
+    time.sleep(6)
+    for emote in ("Wave", "Disco Miner"):
+        game.press(emote, 0.3)
+        game.tool("mousemove", 60, 700)
+        for number in range(4):
+            time.sleep(0.5)
+            game.shot(f"emote-{emote.split()[0].lower()}-{number}")
+        time.sleep(6)
     print("green pixels of the arms from 24 sides:", seen)
     print(set(re.findall(r"Lobby: (?:hidden|Essential).*", game.text())))
     if "essential" in MODS:

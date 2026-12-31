@@ -69,12 +69,12 @@ public final class FaceLayer extends RenderLayer<AvatarRenderState, PlayerModel>
             for (int i = 0; i < Math.max(eyes.length, brows.length); i++) {
                 Face.Box own = i < brows.length ? brows[i] : null;
                 if (own != null) {
-                    if (Math.abs(look.raised()) > 0.02) {
+                    if (Math.abs(look.raised()) > 0.02 || face.height != Face.USUAL) {
                         quad(own.x1(), own.y1(), own.x2(), own.y2(), 0, 0, on(own), 0.02f, face.lid);
                     }
-                    brow(own, own.y1(), own.h());
+                    brow(own, own.y1(), own.h(), eyes.length == brows.length ? eyes[i] : null);
                 } else if (i < eyes.length && eyes[i] != null && face.brows > 0) {
-                    brow(eyes[i], eyes[i].y1() - 0.8f, 0.6f);
+                    brow(eyes[i], eyes[i].y1() - 0.95f, 0.6f, eyes[i]);
                 }
             }
             Face.Box mouth = face.box(Face.MOUTH, 0, Face.SIZE);
@@ -92,15 +92,9 @@ public final class FaceLayer extends RenderLayer<AvatarRenderState, PlayerModel>
             }
         }
 
-        /** Goes up as a whole, and its inner end goes up a bit more, or down for a stern look. */
-        private void brow(Face.Box over, float y, float high) {
-            float up = look.raised() * 0.85f;
-            float inner = look.raised() * 0.3f;
-            boolean whole = over.w() > 4;
-            boolean left = over.x1() < Face.SIZE / 2;
-            float a = up + (whole || left ? 0 : inner);
-            float b = up + (whole || !left ? 0 : inner);
-            quad(over.x1(), Math.max(0, y - a), over.x2(), Math.max(0, y - a) + high, a - b, a - b, on(over), 0.06f, look.face().brow);
+        private void brow(Face.Box over, float y, float high, Face.Box eye) {
+            float[] tops = look.face().brow(over, y, high, eye, look.raised());
+            quad(over.x1(), tops[0], over.x2(), tops[0] + high, tops[1] - tops[0], tops[1] - tops[0], on(over), 0.06f, look.face().brow);
         }
 
         private void mouth(Face.Box box) {

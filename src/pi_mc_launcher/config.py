@@ -374,6 +374,7 @@ class LauncherConfig:
     servers: List[Dict[str, str]] = field(default_factory=list)
     show_snapshots: bool = False
     auto_close: bool = False
+    loading_window: bool = True  # what the game does until it has a window
     enable_server_browser: bool = True
     enable_world_preview: bool = True
     enable_mod_universe: bool = True

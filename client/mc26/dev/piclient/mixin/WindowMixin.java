@@ -21,7 +21,8 @@ abstract class WindowMixin {
     @Shadow
     public abstract int getHeight();
 
-    @Inject(method = "<init>", at = @At("TAIL"))
+    /** Minecraft 26.3 has two of them, and without the star only the first would count. */
+    @Inject(method = "<init>*", at = @At("TAIL"))
     private void piclient$loading(CallbackInfo ci) {
         LoadingThread.begin(handle, getWidth(), getHeight());
     }

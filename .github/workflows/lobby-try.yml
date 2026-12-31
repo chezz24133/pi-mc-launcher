@@ -42,13 +42,13 @@ jobs:
       matrix:
         include:
           - { mc: "26.3", what: lobby_skins, mods: "pack:BX6pU42f 3dskinlayers entitytexturefeatures entity-model-features immediatelyfast sodium iris entityculling ixeris essential" }
-          - { mc: "26.3", what: lobby_skins, mods: "apart pack:BX6pU42f 3dskinlayers entitytexturefeatures entity-model-features immediatelyfast sodium iris entityculling ixeris essential" }
           - { mc: "26.4.1", what: lobby_skins, mods: "" }
           - { mc: "1.21.11", what: lobby_skins, mods: 3dskinlayers essential }
           - { mc: "26.3", what: loading_wayland, mods: "" }
           - { mc: "26.3", what: loading_wayland, mods: ixeris }
           - { mc: "26.4.1", what: loading_wayland, mods: "" }
           - { mc: "26.4.1", what: lobby, mods: "" }
+          - { mc: "26.3", what: loading_window, mods: "" }
           - { mc: "26.3", what: lobby, mods: "" }
           - { mc: "1.21.11", what: lobby, mods: "" }
     steps:
@@ -64,7 +64,7 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends weston xvfb xdotool imagemagick libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 pulseaudio pulseaudio-utils sox \
-            dbus-daemon python3-gi gir1.2-gdkpixbuf-2.0 gir1.2-gstreamer-1.0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+            dbus-daemon python3-gi gir1.2-gtk-4.0 gir1.2-gdkpixbuf-2.0 gir1.2-gstreamer-1.0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=speakers
           pactl load-module module-null-sink sink_name=voice

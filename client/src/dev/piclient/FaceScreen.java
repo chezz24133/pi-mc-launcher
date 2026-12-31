@@ -32,6 +32,7 @@ public final class FaceScreen extends BaseScreen {
     private int tool;
     private boolean talks = true;
     private boolean painting;
+    private boolean sliding;
     private Face.Mood mood = new Face.Mood(7);
 
     public FaceScreen(Screen back) {
@@ -127,6 +128,26 @@ public final class FaceScreen extends BaseScreen {
         return list;
     }
 
+    /** The slider for the height of the brows: x1, y1, x2, y2. */
+    private int[] slider() {
+        int y = gridY() + GRID + 6 + 2 * (ROW + 2);
+        return new int[] {left() + GRID + 10, y, left() + panelW() - 16, y + ROW};
+    }
+
+    private boolean onSlider(double mx, double my) {
+        int[] s = slider();
+        return face != null && mx >= s[0] && mx < s[2] && my >= s[1] && my < s[3];
+    }
+
+    private void slide(double mx) {
+        int[] s = slider();
+        int to = (int) Math.clamp(Math.round((mx - s[0] - 4) / (s[2] - s[0] - 8) * Face.HIGHEST), 0, Face.HIGHEST);
+        if (to != face.height) {
+            face.height = to;
+            own = true;
+        }
+    }
+
     /** Colors to choose from, for the lids, brows or mouth. */
     private int swatch(double mx, double my) {
         int x = left() + GRID + 10;
@@ -187,6 +208,15 @@ public final class FaceScreen extends BaseScreen {
         int right = x + panelW() - 16;
         g.fill(rx, gridY(), right, gridY() + GRID, 0xFF000000 | theme.button());
         preview(g, skin, pixels, rx, gridY(), right, gridY() + GRID, mx, my);
+        int[] s = slider();
+        boolean slides = sliding || onSlider(mx, my);
+        g.fill(s[0], s[1], s[2], s[3], slides ? theme.hover() : theme.button());
+        int knob = s[0] + 4 + (s[2] - s[0] - 8) * face.height / Face.HIGHEST;
+        g.fill(s[0], s[1], knob, s[3], theme.selected());
+        g.fill(knob - 2, s[1], knob + 2, s[3], 0xFFFFFFFF);
+        String high = "Brow height: " + (face.height == Face.USUAL ? "usual" : String.format(java.util.Locale.ROOT, "%+.2f", (face.height - Face.USUAL) / 4f));
+        g.text(font, high, (s[0] + s[2] - font.width(high)) / 2, s[1] + 4, theme.text(), false);
+        about = slides ? "Drag it: to the right they go up, away from the eyes" : about;
         if (tool < 3) {
             int sy = bottom - 29;
             for (int i = 0; i < COLORS.length; i++) {
@@ -238,6 +268,11 @@ public final class FaceScreen extends BaseScreen {
                 return true;
             }
         }
+        if (left && onSlider(event.x(), event.y())) {
+            sliding = true;
+            slide(event.x());
+            return true;
+        }
         int pixel = face == null ? -1 : pixel(event.x(), event.y());
         int swatch = face == null || tool == 3 ? -1 : swatch(event.x(), event.y());
         if (left && swatch >= 0) {
@@ -259,6 +294,10 @@ public final class FaceScreen extends BaseScreen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (sliding && face != null) {
+            slide(event.x());
+            return true;
+        }
         int pixel = face == null || !painting ? -1 : pixel(event.x(), event.y());
         if (pixel >= 0) {
             paint(pixel);
@@ -270,6 +309,7 @@ public final class FaceScreen extends BaseScreen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         painting = false;
+        sliding = false;
         return super.mouseReleased(event);
     }
 

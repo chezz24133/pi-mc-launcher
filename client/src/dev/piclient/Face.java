@@ -9,12 +9,14 @@ import java.util.regex.Pattern;
  */
 public final class Face {
     static final int SIZE = 8;
+    static final int USUAL = 4;
+    static final int HIGHEST = 12;
     static final char NONE = '.';
     static final char EYE = 'e';
     static final char BROW = 'b';
     static final char MOUTH = 'm';
     /** The same as in server/friends_server.py. */
-    private static final Pattern TEXT = Pattern.compile("1[.ebm]{64}[0-9a-f]{18}[0-2]{3}");
+    private static final Pattern TEXT = Pattern.compile("1[.ebm]{64}[0-9a-f]{18}[0-2]{3}[0-9a-c]?");
 
     /** Whole pixels: from x1, y1 up to but not including x2, y2. */
     record Box(int x1, int y1, int x2, int y2) {
@@ -35,6 +37,8 @@ public final class Face {
     int brows = 1;
     int blinks = 1;
     int talk = 1;
+    /** Where the brows are, in quarters of a pixel. From 0 to HIGHEST, and more is higher. */
+    int height = USUAL;
 
     Face() {
         Arrays.fill(marks, NONE);
@@ -53,7 +57,7 @@ public final class Face {
     }
 
     String text() {
-        return "1" + new String(marks) + String.format("%06x%06x%06x", lid & 0xFFFFFF, brow & 0xFFFFFF, mouth & 0xFFFFFF) + brows + blinks + talk;
+        return "1" + new String(marks) + String.format("%06x%06x%06x", lid & 0xFFFFFF, brow & 0xFFFFFF, mouth & 0xFFFFFF) + brows + blinks + talk + Integer.toHexString(height);
     }
 
     /** null: that is no face. */
@@ -69,6 +73,7 @@ public final class Face {
         face.brows = text.charAt(83) - '0';
         face.blinks = text.charAt(84) - '0';
         face.talk = text.charAt(85) - '0';
+        face.height = text.length() > 86 ? Character.digit(text.charAt(86), 16) : USUAL;
         return face;
     }
 
@@ -190,6 +195,19 @@ public final class Face {
 
     /** How a face looks right now. All from 0 to 1, except the brows: below 0 they go down. */
     public record Look(Face face, int[] skin, int[] hat, float closed, float raised, float open) {}
+
+    /** Where a brow is drawn: its upper edge at the left and right end. It only gets into the eye if the player puts it there. */
+    float[] brow(Box over, float y, float high, Box eye, float raised) {
+        y -= (height - USUAL) / 4f;
+        float room = eye == null ? 0.3f : Math.max(0, eye.y1() - (y + high));
+        float up = raised * 0.85f;
+        float inner = raised * 0.3f; // goes up a bit more, or down for a stern look
+        boolean whole = over.w() > 4;
+        boolean left = over.x1() < SIZE / 2;
+        float a = Math.max(-room, up + (whole || left ? 0 : inner));
+        float b = Math.max(-room, up + (whole || !left ? 0 : inner));
+        return new float[] {Math.clamp(y - a, 0, SIZE - high), Math.clamp(y - b, 0, SIZE - high)};
+    }
 
     /** Moves one face. */
     static final class Mood {

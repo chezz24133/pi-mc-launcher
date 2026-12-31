@@ -22,6 +22,8 @@ public final class Loading {
     private static final double[][] BOUNCES = {{0.42, 55}, {0.3, 28}, {0.2, 12}, {0.12, 4}};
     static final Identifier LOGO = texture("logo");
     static final Identifier TITLE = texture("title");
+    /** The characters from space to ~, 16 in a row. */
+    static final Identifier FONT = texture("font");
     /** Bars that are lit in each digit: top, upper left, upper right, middle, lower left, lower right, bottom. */
     private static final int[] DIGITS = {0b1110111, 0, 0b1011101, 0b1011011, 0b0111010, 0b1101011, 0b1101111, 0b1010010, 0b1111111, 0b1111011};
 
@@ -52,8 +54,7 @@ public final class Loading {
 
     /** seen: from 0 to 1, how far it has faded in or not yet faded out. */
     public static void draw(Paper g, float progress, float seen) {
-        float scale = Math.min(g.width() / (float) WIDE, g.height() / (float) HIGH);
-        g.push((g.width() - WIDE * scale) / 2, (g.height() - HIGH * scale) / 2, scale, 0);
+        design(g);
         logo(g, System.nanoTime() / 1e9 % AGAIN);
         g.picture(TITLE, 568, 400, 304, 60);
         percent(g, Math.clamp(Math.round(progress * 100), 0, 100));
@@ -62,6 +63,12 @@ public final class Loading {
         if (seen < 1) {
             g.fill(0, 0, g.width(), g.height(), Math.round((1 - seen) * 255) << 24 | BACK & 0xFFFFFF);
         }
+    }
+
+    /** From here on, all places are those of the drawing, until pop. */
+    static void design(Paper g) {
+        float scale = Math.min(g.width() / (float) WIDE, g.height() / (float) HIGH);
+        g.push((g.width() - WIDE * scale) / 2, (g.height() - HIGH * scale) / 2, scale, 0);
     }
 
     private static void logo(Paper g, double time) {

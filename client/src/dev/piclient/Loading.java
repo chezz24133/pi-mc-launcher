@@ -14,11 +14,11 @@ public final class Loading {
     private static final int EDGE = 16;
     private static final int STEP = 8; // the corners of the bar are stairs of this size
     private static final int BLOCK = 40;
-    /** The logo turns twice, swings back and forth until it is upright, and all over again. In seconds. */
-    private static final double SPIN = 0.75;
-    private static final double AGAIN = 1.7;
-    private static final double SWING = 2 * Math.PI / 0.42;
-    private static final double TOO_FAR = Math.toRadians(32);
+    /** The logo turns twice, faster and faster, and bounces back from where it is upright. Then all over again. In seconds. */
+    private static final double SPIN = 0.7;
+    private static final double AGAIN = 1.86;
+    /** How long each bounce takes, and how many degrees it goes back. */
+    private static final double[][] BOUNCES = {{0.42, 55}, {0.3, 28}, {0.2, 12}, {0.12, 4}};
     private static final Identifier LOGO = texture("logo");
     private static final Identifier TITLE = texture("title");
     /** Bars that are lit in each digit: top, upper left, upper right, middle, lower left, lower right, bottom. */
@@ -46,11 +46,14 @@ public final class Loading {
 
     private static void logo(Canvas g, double time) {
         double part = Math.min(1, time / SPIN);
-        double swinging = Math.max(0, time - SPIN);
-        // It arrives with just the speed that the swinging begins with
-        double angle = 4 * Math.PI * part * part * (3 - 2 * part) + TOO_FAR * SWING * SPIN * part * part * (part - 1)
-                + TOO_FAR * Math.exp(-5 * swinging) * Math.sin(SWING * swinging);
-        g.push(720, 220, 1, (float) angle);
+        double degrees = 720 * part * part;
+        double since = time - SPIN;
+        for (double[] bounce : BOUNCES) {
+            double of = Math.clamp(since / bounce[0], 0.0, 1.0);
+            degrees -= 4 * bounce[1] * of * (1 - of); // never beyond upright
+            since -= bounce[0];
+        }
+        g.push(720, 220, 1, (float) Math.toRadians(degrees));
         g.picture(LOGO, -128, -128, 256, 256);
         g.pop();
     }

@@ -26,6 +26,7 @@ public enum Feature {
     SLOTS(Tab.HUD, "Free slots", "How many empty slots your inventory has", false),
     SATURATION(Tab.HUD, "Saturation", "How long until you get hungry again", false),
     MUSIC(Tab.HUD, "Music", "What plays on your phone (KDE Connect) or this computer", false),
+    STREAMING(Tab.HUD, "Streaming", "A red light while OBS or your webcam shows your camera or game", true),
 
     BLOOM(Tab.LOOK, "Bloom", "Bright things glow. Costs some FPS", false),
     HUD_BACK(Tab.LOOK, "HUD background", "A dark box behind each part of the HUD", true),

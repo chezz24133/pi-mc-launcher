@@ -114,6 +114,11 @@ def play(mc: str) -> None:
         print("SKIPPED: there is no v4l2loopback here", flush=True)
     game.key("Escape")
     game.key("Escape")
+    game.shot("7-light-waiting")
+    watching = subprocess.Popen(["ffmpeg", "-nostdin", *obs, "-f", "null", "-"], stderr=subprocess.DEVNULL)
+    time.sleep(2)
+    game.shot("7-light-live")
+    watching.kill()
     window = the_window(game)
     small = 480 if webcam.loopback() else 360
     # Not from the start, because it would move the buttons. Without one, newer versions can't become fullscreen
@@ -138,7 +143,11 @@ def play(mc: str) -> None:
     game.shot("9-minimized-screen")
     read(obs, "9-minimized", 640, small, 3)
     if webcam.loopback():
+        for _ in range(8):  # a slow app, which holds the pictures for long
+            subprocess.run(["timeout", "2.5", "gst-launch-1.0", "-q", "v4l2src", f"device={webcam.loopback()}", "!", "identity", "sleep-time=400000",
+                            "!", "fakesink", "sync=false"], check=False)  # fmt: skip
         read(camera, "9-minimized-webcam", 640, 480, 15)
+        assert not game.count("Starting it again"), "the webcam stopped"
     assert not game.count("Stream: no pictures"), "the pictures for OBS stopped"
 
 

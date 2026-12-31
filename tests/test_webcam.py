@@ -32,7 +32,8 @@ class WebcamTest(unittest.TestCase):
                 (Path(tmp) / f"video{number}/name").write_text(name + "\n")
                 with mock.patch.object(webcam.os, "access", return_value=True):
                     self.assertEqual(webcam.loopback(), f"/dev/video{number}")
-            self.assertEqual(webcam.loopback(), "")  # nobody may write to those
+            with mock.patch.object(webcam.os, "access", return_value=False):
+                self.assertEqual(webcam.loopback(), "")  # nobody may write to those
 
     def test_setting_it_up(self) -> None:
         subprocess.run(["/bin/sh", "-n", "-c", webcam.SETUP], check=True)
@@ -52,21 +53,43 @@ class WebcamTest(unittest.TestCase):
 
     @unittest.skipUnless(HAS_GST, "needs GStreamer")
     def test_pictures_arrive_and_the_last_one_stays(self) -> None:
-        with mock.patch.object(webcam, "pipeline", side_effect=lambda w, h, r, _d: real(w, h, r, "/dev/null").replace(
-                "v4l2sink device=/dev/null", "appsink name=out max-buffers=100")):  # fmt: skip
-            camera = webcam.Webcam(64, 36, 30, "")
+        with mock.patch.object(webcam, "Loopback") as device:
+            camera = webcam.Webcam(64, 36, 30, "/dev/video42")
+            self.addCleanup(camera.stop)
+            time.sleep(0.2)
+            camera.show(b"\xff\xff\xff\x00" * (64 * 36))
+            time.sleep(0.8)
+        sent = [call.args[0] for call in device.return_value.write.call_args_list]
+        self.assertTrue(20 <= len(sent) <= 40, len(sent))
+        self.assertEqual({len(picture) for picture in sent}, {64 * 36 * 2})
+        self.assertLess(sent[0][0], 30)  # black before the first one
+        self.assertTrue(all(picture[0] > 220 for picture in sent[-12:]))  # white, again and again although it came only once
+        self.assertFalse(camera.problem)
+
+    @unittest.skipUnless(HAS_GST, "needs GStreamer")
+    def test_says_why_it_stopped(self) -> None:
+        with mock.patch.object(webcam, "Loopback") as device:
+            device.return_value.write.side_effect = OSError(19, "No such device")
+            camera = webcam.Webcam(64, 36, 30, "/dev/video42")
+            self.addCleanup(camera.stop)
+            self.assertTrue(camera.stopped.wait(3))
+        self.assertIn("No such device", camera.problem)
+
+    @unittest.skipUnless(HAS_GST and webcam.loopback(), "needs v4l2loopback")
+    def test_slow_apps_do_not_stop_it(self) -> None:
+        """They hold the pictures for long. That ended GStreamer's own v4l2sink after a few seconds."""
+        Gst, device = media.gst(), webcam.loopback()
+        try:
+            camera = webcam.Webcam(640, 360, 30, device)
+        except media.MediaError as exc:
+            self.skipTest(str(exc))
         self.addCleanup(camera.stop)
-        camera.show(b"\xff\xff\xff\x00" * (64 * 36))
-        time.sleep(0.6)
-        out = camera.pipeline.get_by_name("out")
-        shades = []
-        for _ in range(12):
-            sample = out.emit("try-pull-sample", media.gst().SECOND)
-            shades.append(media.bytes_of(sample.get_buffer())[0])
-        self.assertGreater(shades[-1], 220)  # white, again and again although it came only once
-
-
-real = webcam.pipeline
+        for _ in range(8):
+            app = Gst.parse_launch(f"v4l2src device={device} ! identity sleep-time=400000 ! fakesink sync=false")
+            app.set_state(Gst.State.PLAYING)
+            time.sleep(2)
+            app.set_state(Gst.State.NULL)
+            self.assertFalse(camera.stopped.is_set(), camera.problem)
 
 
 class RingtoneTest(unittest.TestCase):

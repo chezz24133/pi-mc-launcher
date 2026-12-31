@@ -152,7 +152,7 @@ public final class Hud {
             if (lines.isEmpty()) {
                 return null;
             }
-            w = lines.getFirst().width + 6;
+            w = lines.getFirst().width + (f == Feature.STREAMING ? 16 : 6);
             h = 12;
         }
         int freeW = Math.max(0, screenW - w);
@@ -257,6 +257,13 @@ public final class Hud {
             return;
         }
         g.fill(x, y, x + b[2], y + b[3], theme.hudBack());
+        if (f == Feature.STREAMING) {
+            boolean live = example || Broadcast.live();
+            int color = live ? 0xFFFF4040 : 0xFFFFC040; // yellow: on, but nobody gets pictures
+            boolean dim = live && System.nanoTime() / 700_000_000L % 2 == 0;
+            g.fill(x + 4, y + 4, x + 9, y + 9, dim ? 0xFFA02828 : color);
+            x += 10;
+        }
         g.text(font, shown(f, mc, example).getFirst().text, x + 3, y + 2, theme.hudText(), shadow);
     }
 
@@ -425,6 +432,7 @@ public final class Hud {
                 yield free == 1 ? "1 free slot" : free + " free slots";
             }
             case SATURATION -> String.format(Locale.ROOT, "Saturation %.1f", p.getFoodData().getSaturationLevel());
+            case STREAMING -> example ? "LIVE: OBS" : Broadcast.light().isEmpty() ? null : Broadcast.light();
             default -> null;
         };
     }

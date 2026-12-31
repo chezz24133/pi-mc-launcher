@@ -96,6 +96,16 @@ public final class Broadcast {
         return SIZES.get(Settings.streamSize);
     }
 
+    /** For the light in the HUD, or "" while nothing is on. */
+    static String light() {
+        boolean toObs = obs() && VIEWERS.get() > 0;
+        boolean toApps = webcam && helper != null;
+        if (toObs || toApps) {
+            return toObs && toApps ? "LIVE: OBS and webcam" : toObs ? "LIVE: OBS" : "LIVE: webcam";
+        }
+        return webcam ? "Webcam: starting" : obs() ? "Waiting for OBS" : "";
+    }
+
     // For Film
 
     /** Someone wants pictures right now. Without that, the game doesn't spend any time on them. */
@@ -400,8 +410,22 @@ public final class Broadcast {
     private static void feed() {
         String end = "";
         try {
-            while (webcam && end.isEmpty()) {
+            int failed = 0; // in a row
+            while (webcam && failed < 4) {
+                long begin = System.nanoTime();
                 end = feed(size(), perSecond()); // once more with another size
+                if (end.isEmpty()) {
+                    failed = 0;
+                    continue;
+                }
+                boolean worked = System.nanoTime() - begin > 5_000_000_000L;
+                if (!worked && failed == 0) {
+                    break; // it can't work here, and says why
+                }
+                failed = worked ? 1 : failed + 1;
+                LOG.warn("Stream: webcam: {}. Starting it again", end);
+                webcamSays = "Starting again...";
+                Thread.sleep(1000);
             }
         } catch (IOException | InterruptedException e) {
             end = "The webcam stopped";
@@ -410,6 +434,7 @@ public final class Broadcast {
         if (webcam) {
             webcam = false;
             webcamSays = end;
+            PiClient.flash("Webcam off: " + end, 6);
             LOG.info("Stream: webcam: {}", end);
         }
     }

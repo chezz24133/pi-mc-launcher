@@ -7,7 +7,9 @@ a virtual camera of its own, so there this is not needed.
 
 from __future__ import annotations
 
+import errno
 import os
+import struct
 import subprocess
 import threading
 import time
@@ -15,7 +17,7 @@ from pathlib import Path
 from typing import Any, List, Tuple
 
 from .bundle import child_env
-from .media import OUR_WEBCAM, MediaError, gst
+from .media import OUR_WEBCAM, MediaError, bytes_of, gst
 
 DEVICES = Path("/sys/devices/virtual/video4linux")
 MOST = (1920, 1920, 60)  # wide, high, pictures a second
@@ -87,22 +89,60 @@ def set_up() -> str:
 
 def pipeline(wide: int, high: int, rate: int, device: str) -> str:
     begin = (
-        f"appsrc name=in format=time is-live=true do-timestamp={str(not device).lower()} max-buffers=2 leaky-type=downstream "
+        f"appsrc name=in format=time is-live=true do-timestamp=true max-buffers=2 leaky-type=downstream "
         f"caps=video/x-raw,format=BGRx,width={wide},height={high},framerate={rate}/1 ! videoconvert ! "
         f"video/x-raw,format=YUY2,width={wide},height={high},framerate={rate}/1 ! "
-        "queue max-size-buffers=2 max-size-bytes=0 max-size-time=0 leaky=downstream ! "
     )
     if device:
-        return f"{begin}v4l2sink device={device} sync=false"
+        return f"{begin}appsink name=out sync=false max-buffers=1 drop=true"  # Loopback writes them
     sink = gst().ElementFactory.make("pipewiresink", None)
     if sink is None:
         raise MediaError("PipeWire can't be used here")
     # With its own pool, nothing comes any more after 16 pictures. Older versions don't have the choice
     pool = "use-bufferpool=false " if sink.find_property("use-bufferpool") else ""
     return (
-        f'{begin}pipewiresink mode=provide sync=false {pool}stream-properties="props,media.class=Video/Source,media.role=Camera,'
+        f'{begin}queue max-size-buffers=2 max-size-bytes=0 max-size-time=0 leaky=downstream ! '
+        f'pipewiresink mode=provide sync=false {pool}stream-properties="props,media.class=Video/Source,media.role=Camera,'
         f'node.name=pimc-camera,node.description=\\"{OUR_WEBCAM}\\""'
     )
+
+
+class Loopback:
+    """Writes to v4l2loopback like to a file. GStreamer's v4l2sink shares two pictures with the apps instead, and ends with
+    "Internal data stream error" as soon as a slow app holds both."""
+
+    S_FMT, S_PARM = 0xC0D05605, 0xC0CC5616  # VIDIOC_..., with structs of 208 and 204 bytes
+    OUTPUT, NO_FIELD, SRGB = 2, 1, 8
+
+    def __init__(self, device: str, wide: int, high: int, rate: int) -> None:
+        import fcntl
+
+        self.file = -1
+        try:
+            self.file = os.open(device, os.O_RDWR)
+            size = wide * high * 2
+            form = struct.pack(
+                "=IIII4sIIII", self.OUTPUT, 0, wide, high, b"YUYV", self.NO_FIELD, wide * 2, size, self.SRGB
+            )
+            got = fcntl.ioctl(self.file, self.S_FMT, form.ljust(208, b"\0"))
+            if struct.unpack_from("=II4s", got, 8) != (wide, high, b"YUYV"):
+                raise MediaError("Another app still uses the webcam in another size. Close it there first")
+            fcntl.ioctl(self.file, self.S_PARM, struct.pack("=IIIII", self.OUTPUT, 0, 0, 1, rate).ljust(204, b"\0"))
+        except OSError as exc:
+            self.close()
+            busy = exc.errno == errno.EBUSY
+            raise MediaError("Another program sends to the webcam" if busy else f"The webcam can't be used: {exc.strerror}") from None
+        except MediaError:
+            self.close()
+            raise
+
+    def write(self, picture: bytes) -> None:
+        os.write(self.file, picture)
+
+    def close(self) -> None:
+        if self.file >= 0:
+            os.close(self.file)
+        self.file = -1
 
 
 class Webcam:
@@ -111,20 +151,26 @@ class Webcam:
     def __init__(self, wide: int, high: int, rate: int, device: str) -> None:
         self.gst = Gst = gst()
         self.rate = rate
-        self.device = device
         self.stopped = threading.Event()
         self.problem = ""
         self.picture = Gst.Buffer.new_wrapped(bytes(wide * high * 4))
+        self.loopback = Loopback(device, wide, high, rate) if device else None
+        self.written = b"\x10\x80" * (wide * high)  # black
         try:
             self.pipeline: Any = Gst.parse_launch(pipeline(wide, high, rate, device))
         except MediaError:
             raise
         except Exception as exc:  # GLib.Error, when a part is not installed
+            if self.loopback:
+                self.loopback.close()
             raise MediaError(str(exc)) from None
         self.source = self.pipeline.get_by_name("in")
+        self.out = self.pipeline.get_by_name("out")
         if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             message = self.pipeline.get_bus().timed_pop_filtered(Gst.SECOND, Gst.MessageType.ERROR)
             self.pipeline.set_state(Gst.State.NULL)
+            if self.loopback:
+                self.loopback.close()
             raise MediaError(message.parse_error()[0].message if message else "The webcam can't be used")
         self.thread = threading.Thread(target=self._repeat, daemon=True)
         self.thread.start()
@@ -132,17 +178,33 @@ class Webcam:
     def show(self, data: bytes) -> None:
         self.picture = self.gst.Buffer.new_wrapped(data)
 
+    def _send(self, last: Any) -> Any:
+        """Returns the picture that went out."""
+        picture = self.picture
+        if self.loopback is None:
+            self.source.emit("push-buffer", picture.copy())  # the pixels are not copied
+            return picture
+        if picture is not last:  # the same one doesn't have to be converted again
+            self.source.emit("push-buffer", picture)
+        sample = self.out.emit("try-pull-sample", 0)
+        if sample:
+            self.written = bytes_of(sample.get_buffer())
+        self.loopback.write(self.written)
+        return picture
+
     def _repeat(self) -> None:
         bus = self.pipeline.get_bus()
         due = time.monotonic()
+        last = None
         while not self.stopped.is_set():
-            picture = self.picture.copy()  # the pixels are not copied
-            if self.device:  # older v4l2loopback hands this on to the apps, which expect the clock of the computer
-                picture.pts = time.monotonic_ns()
-            self.source.emit("push-buffer", picture)
+            try:
+                last = self._send(last)
+            except OSError as exc:
+                self.problem = f"The webcam stopped: {exc.strerror}"
             message = bus.pop_filtered(self.gst.MessageType.ERROR)
             if message is not None:
                 self.problem = message.parse_error()[0].message
+            if self.problem:
                 self.stopped.set()
             due = max(due + 1 / self.rate, time.monotonic() - 0.1)
             self.stopped.wait(max(0.0, due - time.monotonic()))
@@ -151,6 +213,8 @@ class Webcam:
         self.stopped.set()
         self.thread.join(3)
         self.pipeline.set_state(self.gst.State.NULL)
+        if self.loopback:
+            self.loopback.close()
 
 
 def _say(word: str, text: str) -> None:

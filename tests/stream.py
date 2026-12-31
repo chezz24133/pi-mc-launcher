@@ -115,20 +115,30 @@ def play(mc: str) -> None:
     game.key("Escape")
     game.key("Escape")
     window = the_window(game)
+    small = 480 if webcam.loopback() else 360
+    # Not from the start, because it would move the buttons. Without one, newer versions can't become fullscreen
+    two.processes.append(subprocess.Popen(["openbox"], env={**os.environ, "DISPLAY": game.display}, stderr=subprocess.DEVNULL))
+    time.sleep(3)
+    game.tool("windowactivate", window)
     for wide, high in ((800, 700), (500, 700), (1280, 400)):
         game.tool("windowsize", window, wide, high)
         time.sleep(3)
-        read(obs, f"7-window-{wide}x{high}", 640, 480 if webcam.loopback() else 360, 3)
+        read(obs, f"7-window-{wide}x{high}", 640, small, 3)
         game.shot(f"7-window-{wide}x{high}-screen")
-    game.tool("windowsize", window, 1280, 720)
+    game.tool("windowsize", window, 1000, 600)
     time.sleep(2)
+    game.tool("windowactivate", window)
     game.key("F11")
     time.sleep(3)
-    read(obs, "8-fullscreen", 640, 480 if webcam.loopback() else 360, 3)
+    game.shot("8-fullscreen-screen")
+    read(obs, "8-fullscreen", 640, small, 3)
     game.key("F11")
-    game.tool("windowunmap", window)
+    game.tool("windowminimize", window)
     time.sleep(4)
-    read(obs, "9-hidden-window", 640, 480 if webcam.loopback() else 360, 3)
+    game.shot("9-minimized-screen")
+    read(obs, "9-minimized", 640, small, 3)
+    if webcam.loopback():
+        read(camera, "9-minimized-webcam", 640, 480, 15)
     assert not game.count("Stream: no pictures"), "the pictures for OBS stopped"
 
 

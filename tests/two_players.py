@@ -367,6 +367,9 @@ def play(mc: str) -> None:
     guest.press("Multiplayer", 5)
     guest.shot("e-multiplayer")
     guest.double_click(640, 110)
+    time.sleep(3)
+    if "Connecting to" not in guest.text().split("Client disconnected")[-1]:  # with few frames a second, those were two single clicks
+        guest.click(432, 636)  # Join Server
     wait("Bob comes back through the Multiplayer screen", lambda: host.count(joined) == 2, 60)
     time.sleep(5)
     host.click(826, 312, 3)

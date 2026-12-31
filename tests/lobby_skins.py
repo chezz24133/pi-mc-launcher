@@ -86,6 +86,9 @@ def play(mc: str) -> None:
     game.tool("mouseup", 1)
     print("green pixels of the arms from 24 sides:", seen)
     print(set(re.findall(r"Lobby: (?:hidden|Essential).*", game.text())))
+    if "essential" in MODS:
+        assert game.count("Lobby: Essential's left side is gone"), "its red label could be there"
+        game.shot("essential")
     if "naked" not in MODS:
         assert min(seen) > 1500, "an arm is missing"
 

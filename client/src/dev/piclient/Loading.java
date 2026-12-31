@@ -14,7 +14,11 @@ public final class Loading {
     private static final int EDGE = 16;
     private static final int STEP = 8; // the corners of the bar are stairs of this size
     private static final int BLOCK = 40;
-    private static final double TURN = 1.8; // seconds
+    /** The logo turns twice, and when it is upright again it jumps twice. Then all over again. In seconds. */
+    private static final double SPIN = 0.85;
+    private static final double JUMP = 0.36;
+    private static final double SMALL_JUMP = 0.22;
+    private static final double AGAIN = 1.65;
     private static final Identifier LOGO = texture("logo");
     private static final Identifier TITLE = texture("title");
     /** Bars that are lit in each digit: top, upper left, upper right, middle, lower left, lower right, bottom. */
@@ -30,11 +34,7 @@ public final class Loading {
     public static void draw(Canvas g, float progress, float seen) {
         float scale = Math.min(g.width() / (float) WIDE, g.height() / (float) HIGH);
         g.push((g.width() - WIDE * scale) / 2, (g.height() - HIGH * scale) / 2, scale, 0);
-        double turns = System.nanoTime() / 1e9 / TURN;
-        double part = turns - Math.floor(turns);
-        g.push(720, 220, 1, (float) (2 * Math.PI * part * part * (3 - 2 * part))); // slower whenever it is upright
-        g.picture(LOGO, -128, -128, 256, 256);
-        g.pop();
+        logo(g, System.nanoTime() / 1e9 % AGAIN);
         g.picture(TITLE, 568, 400, 304, 60);
         percent(g, Math.clamp(Math.round(progress * 100), 0, 100));
         bar(g, progress);
@@ -42,6 +42,29 @@ public final class Loading {
         if (seen < 1) {
             g.fill(0, 0, g.width(), g.height(), Math.round((1 - seen) * 255) << 24 | BACK & 0xFFFFFF);
         }
+    }
+
+    private static void logo(Canvas g, double time) {
+        double part = Math.min(1, time / SPIN);
+        double jumping = time - SPIN;
+        double high = jump(jumping, JUMP, 46) + jump(jumping - JUMP, SMALL_JUMP, 15);
+        double flat = landing(jumping, 0.1) + landing(jumping - JUMP, 0.16) + landing(jumping - JUMP - SMALL_JUMP, 0.07);
+        int wide = (int) Math.round(256 * (1 + flat));
+        int tall = (int) Math.round(256 * (1 - flat));
+        // Its lowest corner, 122 below the middle, stays on the ground while it is flat
+        g.push(720, (float) (220 - high + 122 * flat), 1, (float) (4 * Math.PI * part * part * (3 - 2 * part)));
+        g.picture(LOGO, -wide / 2, -tall / 2, wide, tall);
+        g.pop();
+    }
+
+    private static double jump(double time, double length, double height) {
+        double part = Math.clamp(time / length, 0, 1);
+        return 4 * height * part * (1 - part);
+    }
+
+    /** It is flattest at the moment it lands. */
+    private static double landing(double time, double most) {
+        return most * Math.max(0, 1 - Math.abs(time) / 0.07);
     }
 
     private static void bar(Canvas g, float progress) {

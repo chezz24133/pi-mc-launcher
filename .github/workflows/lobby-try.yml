@@ -43,9 +43,7 @@ jobs:
         mc: ["26.3"]
         what: [lobby_skins]
         mods:
-          - naked
           - ""
-          - naked 3dskinlayers entitytexturefeatures entity-model-features immediatelyfast sodium iris entityculling wavey-capes essential
           - 3dskinlayers entitytexturefeatures entity-model-features immediatelyfast sodium iris entityculling wavey-capes essential
         include:
           - { mc: "26.4.1", what: lobby_skins, mods: "" }

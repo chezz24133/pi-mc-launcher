@@ -27,7 +27,7 @@ abstract class LoadingBarMixin {
     private void piclient$screen(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, float seen, CallbackInfo ci) {
         if (Feature.LOADING.on()) {
             float came = fadeIn ? Math.clamp((System.nanoTime() / 1_000_000 - fadeInStart) / 500f, 0, 1) : 1;
-            Loading.draw(new Canvas(g), currentProgress, seen * came);
+            Loading.draw(new Canvas(g), seen < 1 ? 1 : currentProgress, seen * came); // it goes when all is done, before the bar is full
             ci.cancel();
         }
     }

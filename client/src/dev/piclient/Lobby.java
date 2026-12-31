@@ -37,7 +37,7 @@ import org.slf4j.LoggerFactory;
  * buttons, draws them another way, and puts the buttons that other mods added into a column of their own.
  */
 public final class Lobby {
-    private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
+    static final Logger LOG = LoggerFactory.getLogger("Pi Client");
     private static final boolean TEST = Boolean.getBoolean("piclient.test");
     private static final boolean NAKED = TEST && Boolean.getBoolean("piclient.test.naked"); // to see what the body underneath is good for
     private static final int EDGE = 8;
@@ -104,6 +104,7 @@ public final class Lobby {
     private static net.minecraft.client.gui.components.Button friends;
     private static List<GuiEventListener> arranged = List.of();
     private static int side = 92; // width of the column on the left, as wide as its longest text
+    private static AbstractWidget essential; // the stand-in for its player
     private static int modsAt; // where the column of the other mods begins, or 0
     private static boolean broken;
     private static long drawnAt;
@@ -234,6 +235,9 @@ public final class Lobby {
                 // in the middle of the party, and the button for the wardrobe is there twice
                 if (widget.getClass().getSimpleName().equals("UIPlayerProxy") || text.equals("<essential_wardrobe_2>") || text.equals("<essential_beta>") || text.equals("<essential_update>")) {
                     ((WidgetAccessor) widget).piclient$visible(false);
+                    if (text.equals("<essential_player>")) {
+                        essential = widget;
+                    }
                     if (TEST) {
                         LOG.info("Lobby: hidden {}", text);
                     }
@@ -319,7 +323,11 @@ public final class Lobby {
      */
     public static void ready(Screen screen) {
         if (on() && !screen.children().equals(arranged)) {
+            essential = null;
             arrange(screen);
+        }
+        if (on() && essential != null && EssentialBar.remove(essential) && TEST) { // it can come later than its stand-ins
+            LOG.info("Lobby: Essential's left side is gone");
         }
     }
 
@@ -545,14 +553,6 @@ public final class Lobby {
         ((Emotes.Holder) s).piclient$look(((Emotes.Holder) of).piclient$look());
         ((Emotes.Holder) s).piclient$solid(true);
         return s;
-    }
-
-    /** Asked by Essential for its red label. */
-    public static boolean noSale() {
-        if (TEST) {
-            LOG.info("Lobby: Essential asks for its sale");
-        }
-        return open();
     }
 
     private static List<Emote> favorites() {

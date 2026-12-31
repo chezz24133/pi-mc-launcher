@@ -552,11 +552,14 @@ class FriendsServerTest(unittest.TestCase):
         a, b = self.join("Ann", "game"), self.join("Bob", "game")
         self.party(a, b)
         face = "1" + "." * 32 + "ee....ee" + "." * 24 + "aabbcc" * 3 + "111"
-        for wrong in ("no", 5, face + "1", face[:-1] + "9", face + "\n"):
+        for wrong in ("no", 5, face + "d", face + "44", face[:-1] + "9", face + "\n"):
             a.do("face", face=wrong)
             self.assertIn("not a face", a.wait("error")["text"])
         a.do("face", face=face)
         self.assertEqual(a.state(lambda s: s["face"])["face"], face)
+        b.state(lambda s: any(p["id"] == a.id and p["face"] == face for p in s["party"]))
+        face += "8"  # with a height for the brows
+        a.do("face", face=face)
         b.state(lambda s: any(p["id"] == a.id and p["face"] == face for p in s["party"]))
         a.do("voice", on=True)
         self.assertEqual(a.wait("call")["members"][0]["face"], face)

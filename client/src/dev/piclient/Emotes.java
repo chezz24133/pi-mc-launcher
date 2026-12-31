@@ -23,7 +23,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,6 +59,15 @@ public final class Emotes {
         Look piclient$look();
 
         void piclient$look(Look look);
+
+        Face.Look piclient$face();
+
+        void piclient$face(Face.Look face);
+
+        /** Not null: draw all of these instead. */
+        List<Lobby.Actor> piclient$cast();
+
+        void piclient$cast(List<Lobby.Actor> cast);
     }
 
     private static boolean asked;
@@ -67,6 +75,8 @@ public final class Emotes {
     private static Set<UUID> here = Set.of();
     private static Set<UUID> told = Set.of();
     private static long ticks;
+    private static long tickedAt;
+    private static boolean inWorld;
     private static CameraType cameraBefore;
 
     private Emotes() {}
@@ -75,12 +85,21 @@ public final class Emotes {
 
     static void here(Set<UUID> players) {
         here = players;
-        PLAYING.keySet().removeIf(id -> !players.contains(id) && !isMe(id));
+        forgetStrangers();
     }
 
-    private static boolean isMe(UUID id) {
+    /** Also when the party changes. */
+    static void forgetStrangers() {
+        PLAYING.keySet().removeIf(id -> !here.contains(id) && !Friends.inParty(id) && !isMe(id));
+    }
+
+    static UUID me() {
         LocalPlayer me = Minecraft.getInstance().player;
-        return me != null && me.getUUID().equals(id);
+        return me != null ? me.getUUID() : Minecraft.getInstance().getUser().getProfileId();
+    }
+
+    static boolean isMe(UUID id) {
+        return me().equals(id);
     }
 
     /** After connecting or losing the connection. */
@@ -144,7 +163,12 @@ public final class Emotes {
 
     static void start(Minecraft mc, Emote emote) {
         LocalPlayer me = mc.player;
-        if (me == null) {
+        if (me == null) { // in the lobby. Your party sees it too
+            PLAYING.put(me(), new Playing(emote, ticks));
+            if (TEST) {
+                LOG.info("My emote: {}", emote.id());
+            }
+            Friends.send("emote", "id", emote.id());
             return;
         }
         if (me.isPassenger() || me.isFallFlying() || me.isSwimming() || me.isSleeping() || me.isDeadOrDying() || me.isSpectator()) {
@@ -167,7 +191,7 @@ public final class Emotes {
     }
 
     static void stop(Minecraft mc) {
-        if (mc.player != null && PLAYING.remove(mc.player.getUUID()) != null) {
+        if (PLAYING.remove(me()) != null) {
             Friends.send("emote", "id", "");
         }
         if (cameraBefore != null) {
@@ -187,7 +211,7 @@ public final class Emotes {
         if (TEST) {
             LOG.info("Emote of {}: {}", who, id.isEmpty() ? "stop" : id);
         }
-        if (emote == null || !here.contains(who)) { // also one from a newer version
+        if (emote == null || !here.contains(who) && !Friends.inParty(who)) { // also one from a newer version
             PLAYING.remove(who);
         } else {
             PLAYING.put(who, new Playing(emote, ticks - Math.clamp(milliseconds / 50, 0, 1_000_000)));
@@ -209,28 +233,38 @@ public final class Emotes {
             asked = true;
             askForUsualBody();
         }
-        if (mc.level == null) {
-            PLAYING.clear();
+        if (inWorld != (mc.level != null)) {
+            inWorld = !inWorld;
+            if (PLAYING.remove(me()) != null) {
+                Friends.send("emote", "id", "");
+            }
             cameraBefore = null;
         }
         if (mc.isPaused()) {
             return;
         }
         ticks++;
+        tickedAt = System.nanoTime();
         if (ticks % ASK_EVERY == 0) {
             tellWhoIsNear(mc);
         }
-        if (mc.player == null) {
-            return;
-        }
-        Playing mine = PLAYING.get(mc.player.getUUID());
-        if (mine != null && (mine.over() || moved(mc, mc.player))) {
+        Playing mine = PLAYING.get(me());
+        if (mine != null && (mine.over() || mc.player != null && moved(mc, mc.player))) {
             stop(mc);
         }
         PLAYING.values().removeIf(Playing::over);
-        if (Feature.EMOTE_SOUND.on()) {
+        if (Feature.EMOTE_SOUND.on() && mc.player != null) {
             playMusic(mc);
+        } else if (Feature.EMOTE_SOUND.on() && Lobby.open()) {
+            PLAYING.values().stream().map(p -> p.emote).distinct().limit(MOST_BANDS).forEach(emote -> {
+                Playing playing = PLAYING.values().stream().filter(p -> p.emote == emote).findFirst().orElseThrow();
+                emote.tune().play((int) playing.age(0), emote.endless(), (voice, note) -> note(mc, null, voice, note));
+            });
         }
+    }
+
+    static boolean dances(UUID id) {
+        return PLAYING.containsKey(id);
     }
 
     /** The closest ones. Two players with the same emote don't play it twice. */
@@ -251,11 +285,17 @@ public final class Emotes {
         }
     }
 
+    /** at: null for the lobby, where it comes from nowhere. */
     private static void note(Minecraft mc, Player at, String voice, int note) {
         float pitch = (float) Math.pow(2, (note - 12) / 12.0);
         Identifier sound = Identifier.withDefaultNamespace("block.note_block." + voice);
         if (mc.getSoundManager().getSoundEvent(sound) == null) { // 1.21.11 has no trumpet yet
             sound = Identifier.withDefaultNamespace("block.note_block.bit");
+        }
+        if (at == null) {
+            mc.getSoundManager().play(new SimpleSoundInstance(sound, SoundSource.RECORDS, voice.equals("hat") ? 0.15f : 0.35f, pitch,
+                    SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.NONE, 0, 0, 0, true));
+            return;
         }
         mc.getSoundManager().play(new SimpleSoundInstance(sound, SoundSource.RECORDS, voice.equals("hat") ? 0.3f : 0.6f, pitch,
                 SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.LINEAR, at.getX(), at.getY() + 1, at.getZ(), false));
@@ -263,8 +303,13 @@ public final class Emotes {
 
     // Drawing
 
-    public static Look look(Entity player, float part) {
-        Playing playing = PLAYING.isEmpty() ? null : PLAYING.get(player.getUUID());
+    /** For the lobby, which has no time of its own. */
+    static Look look(UUID player) {
+        return look(player, Math.clamp((System.nanoTime() - tickedAt) / 50e6f, 0, 1));
+    }
+
+    public static Look look(UUID player, float part) {
+        Playing playing = PLAYING.isEmpty() ? null : PLAYING.get(player);
         if (playing == null || playing.over()) {
             return null;
         }

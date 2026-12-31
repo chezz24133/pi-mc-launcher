@@ -65,7 +65,7 @@ def play(mc: str, mods: list) -> None:
     two.wait("game started", lambda: game.count(two.LOADED), 240)
     time.sleep(12)
     game.shot("1-title")
-    game.click(640, 296, 8)
+    game.press("Singleplayer", 8)
     game.shot("2-create")
     game.click(440, 692)
     two.wait("world created", lambda: f"{NAME} joined the game" in game.text(), 240)

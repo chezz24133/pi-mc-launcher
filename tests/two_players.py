@@ -129,6 +129,11 @@ class Game:
         self.tool("mousemove", x - 3, y, "sleep", "0.3", "mousemove", x, y, "sleep", "0.5", "mousedown", 1, "sleep", "0.15", "mouseup", 1)
         time.sleep(pause)
 
+    def press(self, label: str, pause: float = 1.5) -> None:
+        """A button of the lobby, which writes where it put them. It is drawn at twice the size."""
+        x, y = re.findall(rf"Lobby (?:mod )?button: {re.escape(label)} (-?\d+) (-?\d+)", self.text())[-1]
+        self.click(int(x) * 2, int(y) * 2, pause)
+
     def double_click(self, x: int, y: int) -> None:
         self.tool("mousemove", x, y, "sleep", "0.5", "click", "--repeat", 2, "--delay", 120, 1)
 
@@ -152,7 +157,7 @@ def open_world(host: Game, online: Callable[[], bool]) -> None:
     wait("Ann is shown as playing", online, 30)
     time.sleep(6)
     host.shot("1-title")
-    host.click(640, 296, 8)
+    host.press("Singleplayer", 8)
     choose_creative(host)
     host.shot("2-create")
     host.click(440, 692)
@@ -356,7 +361,7 @@ def play(mc: str) -> None:
     time.sleep(3)
     guest.shot("7-kicked")
     guest.click(640, 416, 4)  # Back
-    guest.click(640, 344, 5)  # Multiplayer
+    guest.press("Multiplayer", 5)
     guest.shot("e-multiplayer")
     guest.double_click(640, 110)
     wait("Bob comes back through the Multiplayer screen", lambda: host.count(joined) == 2, 60)

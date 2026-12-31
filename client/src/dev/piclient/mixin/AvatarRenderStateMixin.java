@@ -1,6 +1,9 @@
 package dev.piclient.mixin;
 
 import dev.piclient.Emotes;
+import dev.piclient.Face;
+import dev.piclient.Lobby;
+import java.util.List;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -9,6 +12,10 @@ import org.spongepowered.asm.mixin.Unique;
 abstract class AvatarRenderStateMixin implements Emotes.Holder {
     @Unique
     private Emotes.Look piclient$look;
+    @Unique
+    private Face.Look piclient$face;
+    @Unique
+    private List<Lobby.Actor> piclient$cast;
 
     @Override
     public Emotes.Look piclient$look() {
@@ -18,5 +25,25 @@ abstract class AvatarRenderStateMixin implements Emotes.Holder {
     @Override
     public void piclient$look(Emotes.Look look) {
         piclient$look = look;
+    }
+
+    @Override
+    public Face.Look piclient$face() {
+        return piclient$face;
+    }
+
+    @Override
+    public void piclient$face(Face.Look face) {
+        piclient$face = face;
+    }
+
+    @Override
+    public List<Lobby.Actor> piclient$cast() {
+        return piclient$cast;
+    }
+
+    @Override
+    public void piclient$cast(List<Lobby.Actor> cast) {
+        piclient$cast = cast;
     }
 }

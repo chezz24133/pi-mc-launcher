@@ -76,11 +76,13 @@ MEDIA_RATE = (500_000, 240_000)  # bytes from one player: at once, then per seco
 ALL_MEDIA_RATE = (3_000_000, 2_000_000)  # bytes to everyone together, or the internet connection here is full
 SOUND, PICTURE, VIDEO_SOUND = 1, 2, 3  # the first byte of what a player sends in a call
 SHOWS = ("", "webcam", "game", "world", "video")
+# A face someone made: what each of its 8x8 pixels is, colors of lids, brows and mouth, and how lively brows, eyes and mouth are
+FACE = re.compile(r"1[.ebm]{64}[0-9a-f]{18}[0-2]{3}")
 PAGE_VIEWS = (60, 2)  # for one address: at once, then per second
 # What the website may ask for. The rest needs a game, or a player who proved it through Mojang
 WEB_ORDERS = {
     "add", "accept", "decline", "remove", "block", "unblock", "say", "invite", "enter", "party", "join", "refuse", "leave", "kick",
-    "call", "answer", "reject", "hangup", "show", "signout",
+    "call", "answer", "reject", "hangup", "voice", "show", "signout",
 }  # fmt: skip
 
 
@@ -160,6 +162,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS blocks(a TEXT, b TEXT, PRIMARY KEY(a, b)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS waiting(receiver TEXT, sender TEXT, at INTEGER, text TEXT);
             CREATE INDEX IF NOT EXISTS mail ON waiting(receiver, at);
+            CREATE TABLE IF NOT EXISTS faces(player TEXT PRIMARY KEY, face TEXT NOT NULL) WITHOUT ROWID;
             """
         )
 
@@ -181,6 +184,10 @@ class Store:
     def name(self, player: str) -> str:
         row = self.all("SELECT name FROM players WHERE id=?", player)
         return row[0][0] if row else "Unknown player"
+
+    def face(self, player: str) -> str:
+        row = self.all("SELECT face FROM faces WHERE player=?", player)
+        return row[0][0] if row else ""
 
     def find(self, name: str) -> Optional[str]:
         row = self.all("SELECT id FROM players WHERE name=?", name)
@@ -283,6 +290,7 @@ class Party:
         self.most = MOST_IN_PARTY
         self.removed: Set[str] = set()  # by the leader; they can't come back by themselves
         self.goal: Optional[dict] = None  # the server or world the leader is in
+        self.voice: Optional[Call] = None  # who talks to the whole party. Everyone chooses that for themselves
 
 
 class Caller:
@@ -300,7 +308,8 @@ class Caller:
 class Call:
     """Nothing in it is kept: sound and pictures only pass through."""
 
-    def __init__(self) -> None:
+    def __init__(self, party: Optional[Party] = None) -> None:
+        self.party = party  # whose voice chat this is. It stays open with only one player in it
         self.members: Dict[str, Caller] = {}
         self.ringing: Dict[str, tuple] = {}  # who: when it stops, and who called them
 
@@ -558,8 +567,18 @@ class FriendsServer:
             "requests": people(self.store.ids("SELECT sender FROM requests WHERE receiver=?", player)),
             "sent": people(self.store.ids("SELECT receiver FROM requests WHERE sender=?", player)),
             "blocked": people(self.store.ids("SELECT b FROM blocks WHERE a=?", player)),
-            "party": [{**p, "status": self._status(p["id"])} for p in people(party.members)] if party else [],
-            "group": {"code": party.code, "public": party.public, "most": party.most} if party else None,
+            "party": [{**p, "status": self._status(p["id"]), "face": self.store.face(p["id"])} for p in people(party.members)]
+            if party
+            else [],
+            "group": {
+                "code": party.code,
+                "public": party.public,
+                "most": party.most,
+                "voice": list(party.voice.members) if party.voice else [],
+            }
+            if party
+            else None,
+            "face": self.store.face(player),
             "parties": [
                 {"code": p.code, "id": p.members[0], "name": self.store.name(p.members[0]), "members": len(p.members), "most": p.most}
                 for p in self._all_parties()
@@ -782,6 +801,12 @@ class FriendsServer:
         party.members.append(me.player)
         self.parties[me.player] = party
         self._tell_party(party, f"{me.name} joined the party")
+        for other in (c for i in party.members if i != me.player for c in self._games(i)):
+            for mine in self._games(me.player):
+                if other.emote:
+                    self._show_emote(other, mine)
+                if mine.emote:
+                    self._show_emote(mine, other)
         self._show_the_way(party, me.player)
 
     def do_party(self, me: Connection, order: dict) -> None:
@@ -897,6 +922,10 @@ class FriendsServer:
         if party.members[0] == player:
             party.goal = None  # the next leader's game tells where that one is
         party.members.remove(player)
+        if party.voice:
+            self._stop_ringing(player, party.voice)
+            if party.voice and player in party.voice.members:
+                self._hang_up(player)
         self._touch(player)
         self._tell_party(party, f"{self.store.name(player)} left the party")
         self._end_if_alone(party)
@@ -905,6 +934,8 @@ class FriendsServer:
         if not party.members or len(party.members) + len(party.invited) < 2 and not party.public:
             if party.public:
                 self._touch(*self.online)
+            for other in list(party.voice.members) if party.voice else ():
+                self._hang_up(other)
             for other in party.members:
                 del self.parties[other]
             self._touch(*party.members, *party.invited)
@@ -936,6 +967,8 @@ class FriendsServer:
             raise Refused("You are in a call somewhere else.")
         if call and (other in call.members or other in call.ringing):
             raise Refused(f"{name} is already in this call.")
+        if call and call.party and other not in call.party.members:
+            raise Refused(f"This is the voice chat of your party. Invite {name} to the party first.")
         if call and len(call.members) + len(call.ringing) >= MOST_IN_CALL:
             raise Refused(f"A call has {MOST_IN_CALL} players at most.")
         if not me.dances.take():
@@ -948,6 +981,52 @@ class FriendsServer:
         for c in self._phones(other):
             c.send("ring", name=me.name, **{"from": me.player})
         self._show_call(call)
+
+    def do_voice(self, me: Connection, order: dict) -> None:
+        """Into the voice chat of your party, or out of it. Nobody is rung, and nobody is in it without asking for it."""
+        party = self.parties.get(me.player)
+        if order.get("on") is not True:
+            if party and party.voice and me.player in party.voice.members:
+                self._hang_up(me.player)
+            return
+        if not me.calls:
+            raise Refused("Update the launcher to talk to your party.")
+        if party is None:
+            raise Refused("You are not in a party.")
+        if party.voice and me.player in party.voice.members:
+            if party.voice.members[me.player].connection is not me:
+                raise Refused("You are in the party voice chat somewhere else.")
+            return
+        if party.voice and any(self.store.blocked(me.player, i) for i in party.voice.members):
+            raise Refused("Someone you blocked, or who blocked you, is in the voice chat.")
+        if not me.dances.take():
+            raise Refused("Wait a moment before you join again.")
+        self._hang_up(me.player)  # may have been a call with others
+        if party.voice is None:
+            party.voice = Call(party)
+            for other in party.members:
+                if other != me.player:
+                    self._tell(other, "note", text=f"{me.name} is in the party voice chat")
+        elif me.player in party.voice.ringing:
+            self._quiet(party.voice, me.player)
+        self._pick_up(party.voice, me)
+        self._show_call(party.voice)
+
+    def do_face(self, me: Connection, order: dict) -> None:
+        """How the face of this player moves while they talk. Empty: the game finds out from the skin."""
+        face = order.get("face")
+        if not isinstance(face, str) or face and not FACE.fullmatch(face):
+            raise Refused("That is not a face.")
+        if not me.moves.take():
+            raise Refused("Wait a moment before you change your face again.")
+        if face:
+            self.store.db.execute("INSERT OR REPLACE INTO faces VALUES(?, ?)", (me.player, face))
+        else:
+            self.store.db.execute("DELETE FROM faces WHERE player=?", (me.player,))
+        party, call = self.parties.get(me.player), self.calls.get(me.player)
+        self._touch(me.player, *(party.members if party else ()))
+        if call:
+            self._show_call(call)
 
     def do_answer(self, me: Connection, order: dict) -> None:
         """The id is the caller's."""
@@ -1008,20 +1087,26 @@ class FriendsServer:
             c.send("ringless", **{"from": caller})
 
     def _end_or_show(self, call: Call) -> None:
-        if len(call.members) + len(call.ringing) > 1 and call.members:
+        if call.members and (call.party or len(call.members) + len(call.ringing) > 1):
             return self._show_call(call)
         for player in list(call.ringing):
             self._stop_ringing(player, call)
         for player in list(call.members):
             self._hang_up(player)
+        if call.party and call.party.voice is call:
+            call.party.voice = None
+            self._touch(*call.party.members)
 
     def _show_call(self, call: Call) -> None:
         members = [
-            {"id": i, "name": c.connection.name, "shows": c.shows, "mic": c.mic} for i, c in call.members.items()
+            {"id": i, "name": c.connection.name, "shows": c.shows, "mic": c.mic, "face": self.store.face(i)}
+            for i, c in call.members.items()
         ]
         ringing = [{"id": i, "name": self.store.name(i)} for i in call.ringing]
         for caller in call.members.values():
-            caller.connection.send("call", members=members, ringing=ringing)
+            caller.connection.send("call", members=members, ringing=ringing, party=call.party is not None)
+        if call.party:
+            self._touch(*call.party.members)
 
     async def _media(self, socket: Socket) -> None:
         """Sound and pictures of one player, to everyone else in the call. Late ones are worthless, so a slow receiver
@@ -1094,7 +1179,9 @@ class FriendsServer:
         if name and not me.dances.take():
             return
         me.emote = (name, time.monotonic()) if name else None
-        for c in (c for i in me.here for c in self._games(i) if me.player in c.here):
+        party = self.parties.get(me.player)
+        lobby = {i for i in party.members if i != me.player} if party else set()  # they see each other on the title screen
+        for c in (c for i in me.here | lobby for c in self._games(i) if i in lobby or me.player in c.here):
             self._show_emote(me, c)
 
     def _show_props(self, who: Connection, to: Connection) -> None:

@@ -47,6 +47,7 @@ public final class Friends {
         String id = "";
         String name = "";
         String status = "";
+        String face = "";
 
         boolean online() {
             return !status.equals("offline");
@@ -83,6 +84,7 @@ public final class Friends {
         @SerializedName("public")
         boolean open;
         int most;
+        List<String> voice = List.of(); // who is in the voice chat
     }
 
     /** A public party of others. */
@@ -119,6 +121,7 @@ public final class Friends {
         List<Person> party = List.of();
         List<Person> invites = List.of();
         List<World> worlds = List.of();
+        String face = "";
     }
 
     record Line(String from, String text) {}
@@ -137,6 +140,7 @@ public final class Friends {
     private static Thread keeper;
     private static String goTo = System.getProperty("piclient.join", "");
     private static String told = "";
+    private static boolean adopt;
     private static String toldPlace = ""; // to the party
     private static Goal goal; // not asked about yet
     private static String visited = ""; // whose world, and through which door
@@ -249,9 +253,20 @@ public final class Friends {
     private static void handle(Minecraft mc, JsonObject message) {
         try {
             switch (message.get("t").getAsString()) {
-                case "welcome" -> me = text(message, "id");
+                case "welcome" -> {
+                    me = text(message, "id");
+                    adopt = Settings.face.isEmpty();
+                    if (!adopt) {
+                        send("face", "face", Settings.face);
+                    }
+                }
                 case "state" -> {
                     state = GSON.fromJson(message, State.class);
+                    if (adopt && Face.read(state.face) != null) { // made in another profile
+                        Settings.face = state.face;
+                    }
+                    adopt = false;
+                    Emotes.forgetStrangers();
                     status = "Online";
                 }
                 case "say" -> said(mc, message);
@@ -307,7 +322,23 @@ public final class Friends {
         }
     }
 
-    private static UUID uuid(String id) {
+    static String text(UUID id) {
+        return id.toString().replace("-", "");
+    }
+
+    static boolean inParty(UUID id) {
+        String text = text(id);
+        return state.party.stream().anyMatch(p -> p.id.equals(text));
+    }
+
+    /** The face this player made, or nothing. */
+    static String face(UUID id) {
+        Call.Member member = Call.member(id);
+        String text = text(id);
+        return member != null ? member.face : state.party.stream().filter(p -> p.id.equals(text)).map(p -> p.face).findFirst().orElse("");
+    }
+
+    static UUID uuid(String id) {
         return UUID.fromString(id.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5"));
     }
 

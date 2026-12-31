@@ -1,7 +1,9 @@
 package dev.piclient.mixin;
 
+import dev.piclient.Lobby;
 import dev.piclient.PiClient;
 import net.minecraft.client.MouseHandler;
+import net.minecraft.client.input.MouseButtonInfo;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -10,6 +12,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MouseHandler.class)
 abstract class MouseHandlerMixin {
+    @Inject(method = "onButton", at = @At("HEAD"))
+    private void piclient$pressed(long window, MouseButtonInfo button, int action, CallbackInfo ci) {
+        Lobby.pressed(button.button(), action != 0);
+    }
+
     @Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
     private void piclient$zoomLevel(long window, double x, double y, CallbackInfo ci) {
         if (PiClient.scrolled(y)) {

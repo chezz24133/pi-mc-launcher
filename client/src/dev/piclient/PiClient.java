@@ -40,6 +40,7 @@ public final class PiClient {
         ServerMods.tick(mc);
         Where.tick(mc);
         Emotes.tick(mc);
+        Lobby.tick(mc);
         Props.tick(mc);
         Call.tick(mc);
         Voice.wanted = mc.options.soundDevice().get();
@@ -118,6 +119,9 @@ public final class PiClient {
      * before the next frame could look at the keyboard.
      */
     public static boolean menuKeyPressed(Minecraft mc, int key, boolean repeat) {
+        if (Lobby.open()) {
+            return Lobby.key(mc, key, repeat);
+        }
         boolean menu = key == Settings.menuKey;
         boolean call = key == Settings.callKey;
         boolean music = key == Settings.musicKey;

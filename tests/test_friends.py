@@ -235,7 +235,7 @@ class FriendsServerTest(unittest.TestCase):
         bob.do("join", code="wrong-code-1")
         self.assertIn("not open", bob.wait("error")["text"])
         bob.do("join", code=party["code"])
-        self.assertEqual(bob.state(lambda s: len(s["party"]) == 2)["group"], {"code": party["code"], "public": True, "most": 3})
+        self.assertEqual(bob.state(lambda s: len(s["party"]) == 2)["group"], {"code": party["code"], "public": True, "most": 3, "voice": []})
         bob.do("party", public=False)
         self.assertIn("Only the leader", bob.wait("error")["text"])
         cat.do("join", code=party["code"])
@@ -490,6 +490,89 @@ class FriendsServerTest(unittest.TestCase):
         with self.assertRaises(Exception):
             while True:
                 media_a.receive(5)
+
+    def party(self, *players: Player) -> None:
+        for other in players[1:]:
+            self.befriend(players[0], other)
+            players[0].do("invite", id=other.id)
+            other.state(lambda s: s["invites"])
+            other.do("enter", id=players[0].id)
+            other.state(lambda s: len(s["party"]) > 1)
+
+    def test_party_voice(self) -> None:
+        a, b, c, d = (self.join(n, "game") for n in ("Ann", "Bob", "Cat", "Dan"))
+        a.do("voice", on=True)
+        self.assertIn("not in a party", a.wait("error")["text"])
+        self.party(a, b, c)
+        self.befriend(a, d)
+        a.do("voice", on=True)
+        media_a = self.media(a)
+        alone = a.wait("call")
+        self.assertEqual(([m["id"] for m in alone["members"]], alone["party"]), ([a.id], True))  # it waits for the others
+        self.assertIn("voice chat", b.wait("note", lambda m: "voice" in m["text"])["text"])
+        self.assertEqual(b.state(lambda s: s["group"]["voice"])["group"]["voice"], [a.id])
+        a.do("call", id=d.id)
+        self.assertIn("Invite Dan", a.wait("error")["text"])
+        for other in (b, c):
+            other.do("voice", on=True)
+        media_b, media_c = self.media(b), self.media(c)
+        a.wait("call", lambda m: len(m["members"]) == 3)
+        media_a.send(BINARY, b"\x01sound")
+        for media in (media_b, media_c):
+            self.assertEqual(media.receive(5), (BINARY, bytes.fromhex(a.id) + b"\x01sound"))
+        b.do("voice", on=False)
+        self.assertEqual(b.wait("call", lambda m: not m["members"])["members"], [])
+        a.wait("call", lambda m: len(m["members"]) == 2)
+        a.do("kick", id=c.id)  # out of the party is out of its voice chat
+        c.wait("call", lambda m: not m["members"])
+        self.assertEqual(len(a.wait("call", lambda m: len(m["members"]) == 1)["members"]), 1)
+        b.do("block", id=a.id)
+        a.wait("call", lambda m: not m["members"])  # that ended the party
+        a.state(lambda s: s["group"] is None)
+
+    def test_party_voice_and_other_calls(self) -> None:
+        a, b, c = (self.join(n, "game") for n in ("Ann", "Bob", "Cat"))
+        self.party(a, b)
+        self.befriend(a, c)
+        a.do("call", id=c.id)
+        c.wait("ring")
+        c.do("answer", id=a.id)
+        a.wait("call", lambda m: len(m["members"]) == 2)
+        a.do("voice", on=True)  # leaves the other call
+        c.wait("call", lambda m: not m["members"])
+        a.wait("call", lambda m: m.get("party"))
+        a.do("call", id=b.id)  # brings them in
+        b.wait("ring")
+        b.do("answer", id=a.id)
+        b.wait("call", lambda m: len(m["members"]) == 2 and m["party"])
+        a.ws.close()
+        b.wait("call", lambda m: not m["members"])  # a party of one is over
+
+    def test_faces(self) -> None:
+        a, b = self.join("Ann", "game"), self.join("Bob", "game")
+        self.party(a, b)
+        face = "1" + "." * 32 + "ee....ee" + "." * 24 + "aabbcc" * 3 + "111"
+        for wrong in ("no", 5, face + "1", face[:-1] + "9", face + "\n"):
+            a.do("face", face=wrong)
+            self.assertIn("not a face", a.wait("error")["text"])
+        a.do("face", face=face)
+        self.assertEqual(a.state(lambda s: s["face"])["face"], face)
+        b.state(lambda s: any(p["id"] == a.id and p["face"] == face for p in s["party"]))
+        a.do("voice", on=True)
+        self.assertEqual(a.wait("call")["members"][0]["face"], face)
+        a.do("face", face="")
+        b.state(lambda s: not any(p["face"] for p in s["party"]))
+
+    def test_emotes_in_the_lobby(self) -> None:
+        a, b, c = (self.join(n, "game") for n in ("Ann", "Bob", "Cat"))
+        self.party(a, b)
+        a.do("emote", id="wave")  # on no server together, only in the party
+        self.assertEqual(b.wait("emote")["id"], "wave")
+        self.befriend(a, c)
+        a.do("invite", id=c.id)
+        c.state(lambda s: s["invites"])
+        c.do("enter", id=a.id)
+        self.assertEqual(c.wait("emote")["from"], a.id)  # still dancing when they come in
 
     def test_calls_from_the_launcher(self) -> None:
         a, b, old = self.join("Ann", "phone"), self.join("Bob", "game"), self.join("Cat")

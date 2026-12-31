@@ -1,5 +1,6 @@
 package dev.piclient;
 
+import net.minecraft.world.entity.EntityType;
 import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -124,6 +125,10 @@ public final class Compat {
             bytes.putInt(i * 4, Integer.reverseBytes(colors[i] << 8 | 255)); // red comes first in memory
         }
         return bytes;
+    }
+
+    static EntityType<?> playerType() {
+        return EntityType.PLAYER;
     }
 
     static boolean loading(Minecraft mc) {

@@ -98,8 +98,11 @@ public final class MenuScreen extends BaseScreen {
         y = (height + panelH()) / 2 - 36;
         switch (tab) {
             case HUD -> {
-                list.add(new Button(x, y, third, ROW, "Move HUD…", false, "Drag each part where you want it",
-                        () -> Compat.setScreen(minecraft, new MoveHudScreen())));
+                list.add(new Button(x, y, third, ROW, "Move HUD…", false, minecraft.player == null ? "Only while you play" : "Drag each part where you want it", () -> {
+                    if (minecraft.player != null) {
+                        Compat.setScreen(minecraft, new MoveHudScreen());
+                    }
+                }));
                 list.add(new Button(x + third + GAP, y, third, ROW, "Size: " + Settings.hudSize + "%", false,
                         "How big the HUD is", () -> Settings.hudSize = after(Settings.HUD_SIZES, Settings.hudSize)));
                 list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Reset layout", false, "Put every part back",
@@ -135,6 +138,9 @@ public final class MenuScreen extends BaseScreen {
             }
             case PLACES -> {
                 list.add(new Button(x, y, half, ROW, "Save this place", false, "Only you can see it. It stays on this computer", () -> {
+                    if (minecraft.player == null) {
+                        return;
+                    }
                     startNaming(Places.add(minecraft));
                     scroll = 0;
                 }));
@@ -157,13 +163,17 @@ public final class MenuScreen extends BaseScreen {
                         Compat.canScale() ? "Fewer pixels for the world. HUD and menus stay sharp" : "Not possible with your shader, VR or LOD mod",
                         () -> Settings.resolution = Compat.canScale() ? lower(Settings.resolution) : 100));
                 list.add(new Button(x, y, third, ROW, "Benchmark", false, "Measures 20 seconds. Also saves a report", () -> {
-                    Compat.setScreen(minecraft, null);
-                    Benchmark.start(minecraft);
+                    if (minecraft.player != null) {
+                        Compat.setScreen(minecraft, null);
+                        Benchmark.start(minecraft);
+                    }
                 }));
                 list.add(new Button(x + third + GAP, y, third, ROW, "Find the best", false,
                         "Tests each change here and keeps what helps", () -> {
-                    Compat.setScreen(minecraft, null);
-                    Tuner.findBest(minecraft);
+                    if (minecraft.player != null) {
+                        Compat.setScreen(minecraft, null);
+                        Tuner.findBest(minecraft);
+                    }
                 }));
                 list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Undo tuning", false,
                         Settings.TUNED.isEmpty() ? "Nothing was changed by tuning" : "Takes back " + Settings.TUNED.size() + " changes made by tuning",
@@ -302,6 +312,9 @@ public final class MenuScreen extends BaseScreen {
         int left = (width - w) / 2;
         int top = (height - h) / 2;
         Theme theme = Settings.theme;
+        if (minecraft.level == null) {
+            g.fill(0, 0, width, height, 0xFF000000 | theme.button());
+        }
         g.fill(left, top, left + w, top + h, theme.panel());
         g.outline(left, top, w, h, theme.border());
         g.text(font, "Pi Client", left + 8, top + 7, theme.accent(), false);

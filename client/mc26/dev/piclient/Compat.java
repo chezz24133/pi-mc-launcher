@@ -18,6 +18,8 @@ import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import org.lwjgl.system.MemoryUtil;
 
 /** What is named or placed differently between Minecraft versions. This one is for 26.3 and 26.4. */
@@ -143,6 +145,10 @@ public final class Compat {
             bytes.putInt(i * 4, Integer.reverseBytes(colors[i] << 8 | 255)); // red comes first in memory
         }
         return bytes;
+    }
+
+    static EntityType<?> playerType() {
+        return EntityTypes.PLAYER;
     }
 
     static boolean loading(Minecraft mc) {

@@ -114,9 +114,16 @@ public final class FriendsScreen extends BaseScreen {
                 boolean leader = !s.party.isEmpty() && s.party.getFirst().id.equals(Friends.me);
                 for (Friends.Person p : s.party) {
                     boolean self = p.id.equals(Friends.me);
-                    List<Action> actions = self ? List.of(new Action("Chat", "", () -> openChat(Friends.PARTY)), order("Leave", "", "leave", p))
+                    boolean talks = s.group != null && s.group.voice.contains(p.id);
+                    List<Action> actions = self ? List.of(new Action(talks ? "Leave voice" : "Voice", "Talk to everyone in the party who joins too", () -> {
+                        if (talks) {
+                            Call.hangUp();
+                        } else {
+                            Friends.send("voice", "on", true);
+                        }
+                    }), new Action("Chat", "", () -> openChat(Friends.PARTY)), order("Leave", "", "leave", p))
                             : leader ? List.of(order("Remove", "", "kick", p)) : List.of();
-                    rows.add(new Row(p.name + (p == s.party.getFirst() ? "  leader" : self ? "  you" : "  " + how(p)), false, actions));
+                    rows.add(new Row(p.name + (p == s.party.getFirst() ? "  leader" : self ? "  you" : "  " + how(p)) + (talks ? ", in voice" : ""), false, actions));
                 }
                 for (Friends.Party p : s.parties) {
                     rows.add(new Row(p.name + "'s public party  " + p.members + "/" + p.most, false, List.of(new Action("Join",

@@ -79,14 +79,17 @@ public final class EmoteScreen extends BaseScreen {
     @Override
     protected void draw(Canvas g, int mx, int my) {
         Theme theme = Settings.theme;
+        if (minecraft.level == null) {
+            g.fill(0, 0, width, height, 0xFF000000 | theme.button());
+        }
         int x = left();
         int bottom = top() + panelH();
         g.fill(x - 8, top(), x - 8 + panelW(), bottom, theme.panel());
         g.outline(x - 8, top(), panelW(), panelH(), theme.border());
         g.text(font, "Emotes", x, top() + 7, theme.accent(), false);
-        String seen = !Friends.connected() ? "Only you see them until Friends is on" : Feature.PEERS.on() ? "Everyone here with Pi Client sees them" : "Only you see them";
+        String seen = minecraft.level == null && Friends.connected() ? "Your party sees them" : !Friends.connected() ? "Only you see them until Friends is on" : Feature.PEERS.on() ? "Everyone here with Pi Client sees them" : "Only you see them";
         g.text(font, seen, x + panelW() - 16 - font.width(seen), top() + 7, theme.quietText(), false);
-        String about = "Press a number for a favorite. Move to stop";
+        String about = minecraft.level == null ? "Press a number for a favorite" : "Press a number for a favorite. Move to stop";
         for (Button b : tabs()) {
             b.draw(g, font, b.has(mx, my));
         }

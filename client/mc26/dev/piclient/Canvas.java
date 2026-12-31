@@ -2,7 +2,10 @@ package dev.piclient;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 /** The few drawing calls Pi Client needs, under one name for every Minecraft version. */
 public record Canvas(GuiGraphicsExtractor g) {
@@ -33,6 +36,15 @@ public record Canvas(GuiGraphicsExtractor g) {
 
     public void item(ItemStack stack, int x, int y) {
         g.item(stack, x, y);
+    }
+
+    /** Players, standing upright: (0, 0) of theirs is in the middle of this place. scale: pixels for a block. */
+    public void players(EntityRenderState state, float scale, int x1, int y1, int x2, int y2) {
+        g.entity(state, scale, new Vector3f(), new Quaternionf().rotationZ((float) Math.PI), null, x1, y1, x2, y2);
+    }
+
+    public void gradient(int x1, int y1, int x2, int y2, int top, int bottom) {
+        g.fillGradient(x1, y1, x2, y2, top, bottom);
     }
 
     /** Draw at (0, 0) in the given place and size until {@link #pop}. */

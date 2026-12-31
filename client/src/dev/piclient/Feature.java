@@ -47,6 +47,8 @@ public enum Feature {
     NO_OVERLAYS(Tab.CLIENT, "Hide pumpkin and frost", "Nothing over your view from pumpkins or powder snow", false),
     FRIENDS(Tab.CLIENT, "Friends", "Friends, chat, parties and shared worlds. Open it from the pause menu", false),
     PEERS(Tab.CLIENT, "Pi Client players", "\u03c0 in the Tab list. They see you and your emotes too. Needs Friends", true),
+    LOBBY(Tab.CLIENT, "Lobby title screen", "You and your party stand on the title screen. Grab, throw and emote", true),
+    FACES(Tab.CLIENT, "Talking faces", "Mouth, brows and eyes move while someone in your call talks", true),
     EMOTE_SOUND(Tab.CLIENT, "Emote music", "Hear the music of emotes, yours and those of others", true),
     FOLLOW(Tab.CLIENT, "Follow the party", "Go along when the leader of your party joins a server or world. You can say no each time", true),
     CALLS(Tab.CLIENT, "Calls", "Friends and your party can call you. Off: it never rings. Needs Friends", true),

@@ -12,6 +12,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -68,11 +69,13 @@ public final class Call {
         String name = "";
         String shows = "";
         boolean mic;
+        String face = "";
     }
 
     private static final class People {
         List<Member> members = List.of();
         List<Member> ringing = List.of();
+        boolean party; // it is the voice chat of your party
     }
 
     /** what: where it comes from. You may have switched to something else since. */
@@ -145,6 +148,7 @@ public final class Call {
     static volatile boolean mic = true;
     private static final Map<String, Integer> SLOT = new HashMap<>();
     private static final Map<String, Long> SPOKE = new HashMap<>();
+    private static final Map<String, Double> LOUD = new HashMap<>();
     private static final Map<String, Long> SEEN = new HashMap<>();
     private static int bell;
 
@@ -156,6 +160,21 @@ public final class Call {
 
     static List<Member> members() {
         return people.members;
+    }
+
+    /** You are in the voice chat of your party, and not in another call. */
+    static boolean party() {
+        return active() && people.party;
+    }
+
+    static Member member(UUID id) {
+        String text = Friends.text(id);
+        for (Member m : people.members) {
+            if (m.id.equals(text)) {
+                return m;
+            }
+        }
+        return null;
     }
 
     static List<Member> ringing() {
@@ -198,6 +217,7 @@ public final class Call {
         people = new People();
         SLOT.clear();
         SPOKE.clear();
+        LOUD.clear();
         SEEN.clear();
         CALLERS.clear();
     }
@@ -318,7 +338,7 @@ public final class Call {
                         byte[] sound = Arrays.copyOfRange(data, ID + 1, data.length);
                         line.voice.hear(from, sound, Voice.RATE);
                         later(line, () -> {
-                            SPOKE.put(from, System.nanoTime());
+                            spoke(from, sound);
                             if (TEST && ++line.heard % 100 == 0) {
                                 LOG.info("Sound of {}: {}", from, Math.round(Voice.loudness(Adpcm.decode(sound, 0))));
                             }
@@ -387,7 +407,7 @@ public final class Call {
             try {
                 found = Voice.record(() -> live == line && mic, packet -> {
                     line.sound.add(packet(SOUND, packet));
-                    later(line, () -> SPOKE.put(Friends.me, System.nanoTime()));
+                    later(line, () -> spoke(Friends.me, packet));
                 });
             } finally {
                 boolean missing = !found;
@@ -505,6 +525,20 @@ public final class Call {
     /** The texture with this player's picture, or -1. */
     static int slot(String id) {
         return SEEN.containsKey(id) ? SLOT.getOrDefault(id, -1) : -1;
+    }
+
+    private static void spoke(String id, byte[] sound) {
+        SPOKE.put(id, System.nanoTime());
+        // Loudness is heard in steps: from about 250 for a whisper to 6000 for someone who shouts
+        double loud = Math.log(Math.max(1, Voice.loudness(Adpcm.decode(sound, 0))) / 250) / Math.log(6000 / 250.0);
+        LOUD.put(id, Math.clamp(loud, 0, 1));
+    }
+
+    /** How loud this player talks right now, from 0 to 1. */
+    static double loud(UUID player) {
+        String id = Friends.text(player);
+        Long last = SPOKE.get(id);
+        return last != null && System.nanoTime() - last < 150_000_000L ? LOUD.getOrDefault(id, 0.0) : 0;
     }
 
     static boolean speaks(String id) {

@@ -96,7 +96,9 @@ public final class CallScreen extends BaseScreen {
         int y = top() + panelH() - 108;
         int fifth = (w - 4 * GAP) / 5;
         if (Call.active()) {
-            list.add(new Button(x + w - 60, top() + 4, 60, 14, "Hang up", false, "", Call::hangUp));
+            list.add(new Button(x + w - 60, top() + 4, 60, 14, Call.party() ? "Leave" : "Hang up", false, "", Call::hangUp));
+            list.add(new Button(x + w - 116, top() + 4, 52, 14, "My face", false, "How your face moves while you talk",
+                    () -> Compat.setScreen(minecraft, new FaceScreen(this))));
             int i = 0;
             for (Call.Show s : Call.Show.values()) {
                 String about = switch (s) {

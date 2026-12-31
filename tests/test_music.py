@@ -177,6 +177,9 @@ class WindowsMusicTest(unittest.TestCase):
         self.addCleanup(web.shutdown)
         edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
         browser = subprocess.Popen([edge, f"--user-data-dir={root / 'edge'}", "--no-first-run", "--autoplay-policy=no-user-gesture-required",
+                                    # or it doesn't even load the sound while another window covers it
+                                    "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows",
+                                    "--disable-renderer-backgrounding",
                                     f"http://127.0.0.1:{web.server_port}/index.html"])  # fmt: skip
         self.addCleanup(lambda: subprocess.run(["taskkill", "/T", "/F", "/PID", str(browser.pid)], capture_output=True))
         players = open_players(lambda: None)

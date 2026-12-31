@@ -25,6 +25,11 @@ AT = r"{}\[.*logged in with entity id \d+ at \(\S*?\]?(-?[\d.]+), (-?[\d.]+), (-
 
 
 def capture(game: two.Game) -> None:
+    two.wait("the village", lambda: game.count(READY), 90)
+    time.sleep(2)
+    game.press("Play here", 1)
+    game.shot("0-nothing-captured")
+    assert not game.count("entering the world"), "there is nothing to enter"
     game.press("Singleplayer", 8)
     two.choose_creative(game)
     game.click(440, 692)

@@ -76,7 +76,12 @@ public final class Enter {
 
     static void start(Minecraft mc) {
         home = Scene.home();
-        if (on() || home == null) {
+        if (on()) {
+            return;
+        }
+        if (home == null) {
+            PiClient.flash(Settings.scene.equals(Scene.VILLAGE) ? "First open a world of yours, press Escape there and then Capture for title"
+                    : "This capture doesn't know its world. Open that world, press Escape and Capture for title again", 8);
             return;
         }
         if (!Backstage.exists(mc, home.world())) {

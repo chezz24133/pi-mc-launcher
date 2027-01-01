@@ -756,6 +756,9 @@ class FriendsServerTest(unittest.TestCase):
             with self.assertRaises((Closed, OSError)):
                 giver.receive(5)
             self.assertEqual(name in self.server.emotes, kept)
+            until = time.monotonic() + 5  # the server says goodbye first, and counts right after that
+            while self.server.emote_lines and time.monotonic() < until:
+                time.sleep(0.01)
             self.assertEqual(self.server.emote_lines, 0)
             takers[0].close()
             giver.close()

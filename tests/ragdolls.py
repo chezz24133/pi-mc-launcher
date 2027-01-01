@@ -18,7 +18,7 @@ from lobby import open_game  # noqa: E402
 from play_here import say  # noqa: E402
 
 two.FEATURES.update(LOOK_AROUND=True, LEAN=True)
-two.KEYS.update(BIG_HEADS="key.keyboard.u", PAPER="key.keyboard.i", FAR_CAMERA="key.keyboard.y")
+two.KEYS.update(BIG_HEADS="key.keyboard.u", PAPER="key.keyboard.g", FAR_CAMERA="key.keyboard.h")
 VIEW = r"View: (-?\d+) right, (-?\d+) down, leans (-?\d+), you look at (-?\d+)"
 STILL = r"Body of {}: lies still, (\S+) in blocks, elbows (\S+) (\S+), knees (\S+) (\S+)"
 
@@ -50,15 +50,15 @@ def switches(ann: two.Game) -> None:
         leans = [v[2] for v in views(ann)[before:]]
         print("leans", key, leans)
         assert leans and max(n * sign for n in leans) > 1, "no leaning"
-    for key, name in (("u", "big-heads"), ("i", "paper")):
+    for key, name in (("u", "big-heads"), ("g", "paper")):
         ann.key(key)
         ann.shot(f"3-{name}")
         ann.key(key)
     ann.key("F5")
     ann.shot("4-usual-camera")
-    ann.key("y")
+    ann.key("h")
     ann.shot("4-far-camera")
-    ann.key("y")
+    ann.key("h")
     ann.key("F5")
     ann.key("F5")
 
@@ -118,7 +118,11 @@ def play(mc: str) -> None:
     for game in (ann, bob):
         assert not re.search(r"InvalidInjection|Mixin apply.*failed|InvalidMixin", game.text()), "a mixin failed"
     ann.key("Shift_R")
+    ann.click(530, 210)
     ann.shot("9-menu")
+    ann.tool("mousemove", 640, 360, "click", 5, "click", 5, "click", 5, "click", 5)
+    time.sleep(1)
+    ann.shot("9-menu-below")
 
 
 if __name__ == "__main__":

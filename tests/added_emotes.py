@@ -53,7 +53,9 @@ def choose_file(game: two.Game, path: Path) -> None:
 
     found = two.wait("the system's file window opens", window, 20)
     time.sleep(2)
-    game.tool("windowfocus", found, "sleep", "0.5", "type", "--delay", "60", str(path), "sleep", "0.5", "key", "shift+End", "Delete")  # what it filled in by itself
+    game.tool("windowfocus", found, "sleep", "0.5", "type", "--delay", "60", str(path))
+    time.sleep(1)
+    game.tool("key", "--delay", "200", "shift+End", "Delete")  # what it filled in by itself
     time.sleep(1)
     game.shot("2-file-window")
     game.key("Return")

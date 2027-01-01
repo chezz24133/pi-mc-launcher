@@ -18,7 +18,7 @@ from lobby import open_game  # noqa: E402
 from play_here import say  # noqa: E402
 
 two.FEATURES.update(LOOK_AROUND=True, LEAN=True)
-two.KEYS.update(BIG_HEADS="key.keyboard.u", PAPER="key.keyboard.i", FAR_CAMERA="key.keyboard.o")
+two.KEYS.update(BIG_HEADS="key.keyboard.u", PAPER="key.keyboard.i", FAR_CAMERA="key.keyboard.y")
 VIEW = r"View: (-?\d+) right, (-?\d+) down, leans (-?\d+), you look at (-?\d+)"
 STILL = r"Body of {}: lies still, (\S+) in blocks, elbows (\S+) (\S+), knees (\S+) (\S+)"
 
@@ -56,9 +56,9 @@ def switches(ann: two.Game) -> None:
         ann.key(key)
     ann.key("F5")
     ann.shot("4-usual-camera")
-    ann.key("o")
+    ann.key("y")
     ann.shot("4-far-camera")
-    ann.key("o")
+    ann.key("y")
     ann.key("F5")
     ann.key("F5")
 
@@ -92,12 +92,12 @@ def play(mc: str) -> None:
     two.wait("Bob joins", lambda: ann.count(r"Server thread/INFO\]: .*Bob joined the game"), 240)
     time.sleep(15)
     ann.key("Escape")
-    for order in ("time set noon", "fill ~-9 149 ~-9 ~9 149 ~9 stone", "fill ~-9 149 ~6 ~9 151 ~9 oak_planks", "fill ~1 150 ~4 ~3 150 ~4 stone_slab",
-                  "tp @s ~ 150 ~ 0 10", "tp Bob ~ ~ ~4 150 0"):
+    for order in ("time set noon", "fill ~-9 249 ~-9 ~9 249 ~9 stone", "fill ~-9 249 ~6 ~9 251 ~9 oak_planks", "fill ~1 250 ~4 ~3 250 ~4 stone_slab",
+                  "tp @s ~ 250 ~ 0 10", "tp Bob ~ ~ ~4 150 0"):
         say(ann, "/" + order)
     time.sleep(3)
     switches(ann)
-    say(ann, "/tp @s ~ 150 ~ 0 10")
+    say(ann, "/tp @s ~ 250 ~ 0 10")
     say(ann, "/tp Bob ~ ~ ~4 150 0")
     time.sleep(2)
     say(ann, "/kill Bob")
@@ -108,8 +108,10 @@ def play(mc: str) -> None:
     two.wait("the body goes away", lambda: ann.count("Body of Bob: gone"), 20)
     say(ann, "/kill @s")
     falls(ann, "Ann", {})
+    two.wait("her body stays too", lambda: ann.count("Body of Ann: stays"), 5)
+    time.sleep(8)
+    assert not ann.count("Body of Ann: gone"), "her body goes away while she looks at it"
     ann.click(640, 344, 3)  # Respawn
-    two.wait("her body stays when she respawns", lambda: ann.count("Body of Ann: stays"), 10)
     two.wait("and goes away", lambda: ann.count("Body of Ann: gone"), 20)
     ann.key("F5")
     ann.shot("8-alive-again")

@@ -42,6 +42,7 @@ public final class Bodies {
     private static final class Body {
         final Ragdoll doll = new Ragdoll();
         final String name;
+        final boolean mine;
         AbstractClientPlayer who;
         long movedAt = System.nanoTime();
         double age;
@@ -51,6 +52,7 @@ public final class Bodies {
         Body(AbstractClientPlayer who) {
             this.who = who;
             name = who.getGameProfile().name();
+            mine = who == Minecraft.getInstance().player;
         }
     }
 
@@ -136,10 +138,12 @@ public final class Bodies {
             }
             cameraBefore = null;
         }
+        // The game takes you away by itself a second after you died, without telling the world
+        List.copyOf(BODIES.values()).stream().filter(b -> !isStandIn(b.who) && b.who.isRemoved()).forEach(b -> replace(level, b.who));
         for (Iterator<Body> all = BODIES.values().iterator(); all.hasNext();) {
             Body body = all.next();
             boolean standIn = isStandIn(body.who);
-            if (!Feature.LIMP.on() || body.who.isRemoved() || !standIn && !body.who.isDeadOrDying() || standIn && body.age > STAYS) {
+            if (!Feature.LIMP.on() || body.who.isRemoved() || !standIn && !body.who.isDeadOrDying() || standIn && body.age > STAYS && !(body.mine && mc.player != null && mc.player.isDeadOrDying())) {
                 all.remove();
                 if (standIn) {
                     leave(body);
@@ -191,9 +195,12 @@ public final class Bodies {
     /** The game takes this one out of the world now. */
     public static void leaves(ClientLevel from, int id) {
         Entity entity = BODIES.isEmpty() ? null : from.getEntity(id);
-        if (from != level || !(entity instanceof AbstractClientPlayer player) || isStandIn(player)) {
-            return;
+        if (from == level && entity instanceof AbstractClientPlayer player && !isStandIn(player)) {
+            replace(from, player);
         }
+    }
+
+    private static void replace(ClientLevel from, AbstractClientPlayer player) {
         Body body = BODIES.remove(player.getUUID());
         Minecraft mc = Minecraft.getInstance();
         if (body == null || !Feature.LIMP.on() || mc.getConnection() == null) {

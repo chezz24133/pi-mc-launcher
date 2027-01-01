@@ -18,10 +18,9 @@ from pathlib import Path
 sys.argv[2] = str(Path(sys.argv[2]).resolve())
 import lobby  # noqa: E402
 import two_players as two  # noqa: E402
-from play_here import IN, leave, say, then  # noqa: E402
+from play_here import IN, leave, say, then  # noqa: E402 (it also sets 5 chunks)
 
 two.FEATURES.update(KNOCKED=True, POSTCARD=True, HEAT=True, COOL_DOWN=True, READY_WORLD=False)
-two.OPTIONS = two.OPTIONS.replace("renderDistance:2", "renderDistance:6")
 OVER, UP = "Knocked over by", "Body of Ann: gets up"
 
 
@@ -70,7 +69,7 @@ def cools(game: two.Game, heat: Path) -> None:
     two.wait("it draws less", lambda: game.count(r"Cooldown: step 2, draws 4 chunks"), 30)
     game.shot("4-hot")
     heat.write_text("50000\n")
-    two.wait("and everything again", lambda: game.count(r"Cooldown: step 0, draws 6 chunks"), 40)
+    two.wait("and everything again", lambda: game.count(r"Cooldown: step 0, draws 5 chunks"), 40)
 
 
 def own_hud(game: two.Game) -> None:
@@ -88,8 +87,8 @@ def own_hud(game: two.Game) -> None:
     time.sleep(6)
     game.press("Singleplayer", 5)
     game.shot("6-worlds")
-    game.click(640, 130, 0.1)
-    game.tool("mousedown", 1, "sleep", "0.1", "mouseup", 1)
+    game.click(640, 130)
+    game.click(475, 636)  # Play Selected World
     two.wait("its own HUD when she comes back", lambda: game.count("HUD: its own here, FPS off"), 90)
     time.sleep(8)
     game.shot("6-back")

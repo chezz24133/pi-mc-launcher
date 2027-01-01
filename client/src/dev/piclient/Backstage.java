@@ -276,9 +276,9 @@ public final class Backstage {
         if (level == null) {
             return null;
         }
-        Vec3 at = !of.isSameThread() ? spot.at : safe(level, spot.at);
+        Vec3 at = !of.isSameThread() ? spot.at : safe(level, spot.at, spot.at.equals(first.at) ? 8 : 1);
         if (at == null) {
-            at = safe(level, first.at); // next to someone is better than in a wall
+            at = safe(level, first.at, 8); // at the same spot is better than in a wall or a tree
         }
         return at == null ? null : new Landing(level, at, spot.yaw);
     }
@@ -289,8 +289,8 @@ public final class Backstage {
     }
 
     /** The world can have changed since the place was captured. Returns null if nobody could stand there. */
-    private static Vec3 safe(ServerLevel level, Vec3 at) {
-        for (int up = 0; up <= 8; up++) {
+    private static Vec3 safe(ServerLevel level, Vec3 at, int most) {
+        for (int up = 0; up <= most; up++) {
             AABB body = new AABB(at.x - 0.3, at.y + up + 0.01, at.z - 0.3, at.x + 0.3, at.y + up + 1.8, at.z + 0.3);
             if (level.noCollision(body) && !level.containsAnyLiquid(body)) {
                 return level.noCollision(body.expandTowards(0, -4 - up, 0)) ? null : at.add(0, up, 0);

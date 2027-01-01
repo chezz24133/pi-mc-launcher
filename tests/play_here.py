@@ -135,14 +135,16 @@ def play(mc: str) -> None:
         two.wait("Bob is there too", lambda: game.count(IN.format("Bob")) == 1, 90)
         theirs = tuple(map(float, re.findall(AT.format("Bob"), game.text())[-1]))
         print("Bob is at", theirs)
-        assert 0.5 < ((second[0] - theirs[0]) ** 2 + (second[2] - theirs[2]) ** 2) ** 0.5 < 2, "Bob is not next to her"
+        # Or at the same spot, if there is a tree
+        assert ((second[0] - theirs[0]) ** 2 + (second[2] - theirs[2]) ** 2) ** 0.5 < 2 and abs(second[1] - theirs[1]) < 2, "Bob is not next to her"
         time.sleep(12)
         game.shot("7-with-bob")
         guest.shot("7-bob-sees")
         bob.client.do("leave")
         capture(guest)  # on a server, for him
         time.sleep(1)
-        then("a mini world of it waits", guest, WARM, lambda: guest.click(640, 408, 1), 90)
+        guest.click(640, 408, 5)  # to the list of servers
+        then("a mini world of it waits", guest, WARM, lambda: guest.key("Escape"), 90)
         two.wait("Bob sees that place", lambda: guest.count(READY) >= 2, 60)
         time.sleep(4)
         guest.shot("8-bobs-title")

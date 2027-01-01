@@ -131,6 +131,14 @@ final class Ragdoll {
         }
     }
 
+    /** Pulled along as a whole. */
+    void drag(double vx, double vy, double vz) {
+        for (Part p : parts) {
+            p.speed.add(vx, vy, vz);
+        }
+        calm = 0;
+    }
+
     /** Knocked over: the head goes first. */
     void hit(double vx, double vy, double vz) {
         for (Part p : parts) {
@@ -169,7 +177,7 @@ final class Ragdoll {
             }
         }
         double deepest = lowest();
-        if (deepest < 0) {
+        if (world == null && deepest < 0) {
             for (Part p : parts) {
                 p.at.y -= deepest;
             }

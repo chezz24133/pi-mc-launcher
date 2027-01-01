@@ -105,6 +105,9 @@ public final class PiClient {
         if (mc.player == null || Compat.screen(mc) != null) {
             return;
         }
+        if (key == Settings.limpKey) {
+            Bodies.toggle(mc);
+        }
         if (key == Settings.placeKey) {
             flash("Saved " + Places.add(mc).name, 2);
         }

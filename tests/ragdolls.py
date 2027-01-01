@@ -63,6 +63,35 @@ def switches(ann: two.Game) -> None:
     ann.key("F5")
 
 
+def limp(ann: two.Game, bob: two.Game) -> None:
+    """Bob goes limp with the key. Ann sees it, and he can't walk until he gets up."""
+    at = r"Limp: at (\S+) (\S+) (\S+), body (\S+) away"
+    bob.key("x")
+    for game in (ann, bob):
+        two.wait(f"Bob is limp in {game.name}'s game", lambda: game.count("Body of Bob: falls") == 1, 5)
+    time.sleep(3)
+    ann.shot("4-Bob-limp")
+    bob.shot("4-own-limp")
+    before = re.findall(at, bob.text())[-1]
+    bob.tool("keydown", "w", "sleep", "1", "keyup", "w")
+    time.sleep(1)
+    after = re.findall(at, bob.text())[-1]
+    print("limp at", before, after)
+    assert before[:3] == after[:3], "he walks while he is limp"
+    say(ann, "/tp Bob ~ ~3 ~4 150 0")  # falls, and the body with him
+    time.sleep(3)
+    away = [float(a[3]) for a in re.findall(at, ann.text())]
+    print("the body was away by", away)
+    assert away[-1] < 1.6 and max(away) < 6, "the body is not where he is"
+    bob.key("space")
+    for game in (ann, bob):
+        two.wait(f"he gets up in {game.name}'s game", lambda: game.count("Body of Bob: gets up") == 1, 5)
+    time.sleep(2)
+    ann.shot("4-Bob-up")
+    bob.tool("keydown", "a", "sleep", "0.5", "keyup", "a")
+    bob.shot("4-own-up")
+
+
 def falls(watcher: two.Game, who: str, before: dict) -> None:
     def more(what: str) -> bool:
         return watcher.count(f"Body of {who}: {what}") > before.get(what, 0)
@@ -100,10 +129,12 @@ def play(mc: str) -> None:
     say(ann, "/tp @s ~ 250 ~ 0 10")
     say(ann, "/tp Bob ~ ~ ~4 150 0")
     time.sleep(2)
+    limp(ann, bob)
+    lay = ann.count("Body of Bob: lies still")
     say(ann, "/kill Bob")
-    falls(ann, "Bob", {})
+    falls(ann, "Bob", {"falls": 1, "lies still": lay})
     two.wait("he stays there after the game took him away", lambda: ann.count("Body of Bob: stays"), 5)
-    assert bob.count("Body of Bob: falls") == 1, "Bob doesn't see himself fall"
+    assert bob.count("Body of Bob: falls") == 2, "Bob doesn't see himself fall"
     bob.shot("7-own-death")
     two.wait("the body goes away", lambda: ann.count("Body of Bob: gone"), 20)
     say(ann, "/kill @s")

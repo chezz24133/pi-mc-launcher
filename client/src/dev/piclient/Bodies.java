@@ -2,15 +2,18 @@ package dev.piclient;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.core.particles.ParticleTypes;
@@ -26,15 +29,22 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Players who die go limp and fall on the blocks around them. Only on your own screen. The game takes the player away after a
- * second, or when they respawn: then a stand-in that only this game knows lies there for a while.
+ * second, or when they respawn: then a stand-in that only this game knows lies there for a while. With a key you go limp while
+ * you live. The others hear of that as if it were an emote, and older versions ignore it.
  */
 public final class Bodies {
     private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
     private static final boolean TEST = Boolean.getBoolean("piclient.test");
+    /** What the friends server calls it. */
+    static final String LIMP = "ragdoll";
     private static final int MOST = 8;
+    private static final double RISES = 0.7; // seconds
+    private static final double LEASH = 0.9; // how far the body may be from where the player really is
     private static final double STAYS = 10; // seconds
     private static final double FASTEST = 14;
     private static final Map<UUID, Body> BODIES = new HashMap<>();
+    private static final Set<UUID> LIVE = new HashSet<>(); // limp because they want to be
+    private static int ticks;
     private static int nextId = -71_000_000;
     private static CameraType cameraBefore;
     private static ClientLevel level;
@@ -48,6 +58,8 @@ public final class Bodies {
         double age;
         double looked = 9; // seconds since it looked for blocks
         boolean told;
+        double rises = -1; // from 0 to 1 while it gets up
+        Ragdoll shown;
 
         Body(AbstractClientPlayer who) {
             this.who = who;
@@ -115,24 +127,80 @@ public final class Bodies {
         return BODIES.containsKey(id);
     }
 
+
+    /** You can't walk like that. */
+    public static boolean holdsStill() {
+        LocalPlayer me = Minecraft.getInstance().player;
+        return me != null && LIVE.contains(me.getUUID());
+    }
+
+    private static boolean cannot(LocalPlayer me) {
+        return me.isPassenger() || me.isFallFlying() || me.isSwimming() || me.isSleeping() || me.isDeadOrDying() || me.isSpectator();
+    }
+
+    /** The key. */
+    static void toggle(Minecraft mc) {
+        LocalPlayer me = mc.player;
+        if (LIVE.contains(me.getUUID())) {
+            up();
+            return;
+        }
+        if (!Feature.LIMP.on()) {
+            PiClient.flash("Ragdolls are switched off", 2);
+            return;
+        }
+        if (cannot(me) || Math.abs(me.getScale() - 1) >= 0.01) {
+            PiClient.flash("You can't do that right now", 2);
+            return;
+        }
+        Emotes.stop(mc);
+        LIVE.add(me.getUUID());
+        Friends.send("emote", "id", LIMP);
+        PiClient.flash(MenuScreen.keyName(Settings.limpKey) + " or jump to get up", 2);
+    }
+
+    /** You get up again. */
+    static void up() {
+        if (LIVE.remove(Emotes.me())) {
+            Friends.send("emote", "id", "");
+        }
+    }
+
+    /** What someone else does. */
+    static void shown(UUID who, boolean limp) {
+        if (limp) {
+            LIVE.add(who);
+        } else {
+            LIVE.remove(who);
+        }
+    }
+
+    static void forgetStrangers(java.util.function.Predicate<UUID> stranger) {
+        LIVE.removeIf(stranger);
+    }
+
     static void tick(Minecraft mc) {
         if (mc.level != level) {
             level = mc.level;
             BODIES.clear();
+            up();
         }
         if (level == null) {
             cameraBefore = null;
             return;
         }
+        if (holdsStill() && (!Feature.LIMP.on() || cannot(mc.player) || mc.options.keyJump.isDown() && Compat.screen(mc) == null)) {
+            up();
+        }
         if (Feature.LIMP.on()) {
             for (AbstractClientPlayer player : level.players()) {
-                if (player.isDeadOrDying() && !player.isSpectator() && !BODIES.containsKey(player.getUUID()) && BODIES.size() < MOST
+                if ((player.isDeadOrDying() || LIVE.contains(player.getUUID())) && !player.isSpectator() && !BODIES.containsKey(player.getUUID()) && BODIES.size() < MOST
                         && Math.abs(player.getScale() - 1) < 0.01) {
                     fall(mc, player);
                 }
             }
         }
-        if (cameraBefore != null && mc.player != null && !mc.player.isDeadOrDying()) {
+        if (cameraBefore != null && mc.player != null && !mc.player.isDeadOrDying() && !holdsStill()) {
             if (mc.options.getCameraType() == CameraType.THIRD_PERSON_BACK) { // or they chose another one meanwhile
                 mc.options.setCameraType(cameraBefore);
             }
@@ -143,7 +211,14 @@ public final class Bodies {
         for (Iterator<Body> all = BODIES.values().iterator(); all.hasNext();) {
             Body body = all.next();
             boolean standIn = isStandIn(body.who);
-            if (!Feature.LIMP.on() || body.who.isRemoved() || !standIn && !body.who.isDeadOrDying() || standIn && body.age > STAYS && !(body.mine && mc.player != null && mc.player.isDeadOrDying())) {
+            if (!standIn) {
+                if (body.who.isDeadOrDying() || LIVE.contains(body.who.getUUID())) {
+                    body.rises = -1;
+                } else if (body.rises < 0) {
+                    getUp(body);
+                }
+            }
+            if (!Feature.LIMP.on() || body.who.isRemoved() || body.rises >= 1 || standIn && body.age > STAYS && !(body.mine && mc.player != null && mc.player.isDeadOrDying())) {
                 all.remove();
                 if (standIn) {
                     leave(body);
@@ -151,10 +226,24 @@ public final class Bodies {
                 continue;
             }
             move(mc, body); // also if nobody looks
+            if (TEST && !standIn && !body.who.isDeadOrDying() && ++ticks % 10 == 0) {
+                Vec3 at = body.who.position();
+                LOG.info("Limp: at {}, body {} away", String.format(java.util.Locale.ROOT, "%.2f %.2f %.2f", at.x, at.y, at.z),
+                        String.format(java.util.Locale.ROOT, "%.2f", at.distanceTo(new Vec3(body.doll.x(), body.doll.y(), body.doll.z()))));
+            }
             if (standIn) {
                 body.who.setPos(body.doll.x(), body.doll.y() - 0.3, body.doll.z());
                 body.who.setOldPosAndRot();
             }
+        }
+    }
+
+    private static void getUp(Body body) {
+        body.rises = 0;
+        body.shown = new Ragdoll();
+        body.shown.world(List.of()); // not on the floor of the stage
+        if (TEST) {
+            LOG.info("Body of {}: gets up", body.name);
         }
     }
 
@@ -218,6 +307,26 @@ public final class Bodies {
         }
     }
 
+    /** Someone who lives is still where the game has them. The body must not get away from there, and comes along when they fall. */
+    private static void follow(Body body, double time) {
+        if (body.rises >= 0) {
+            body.rises += time / RISES;
+            return;
+        }
+        Vec3 way = body.who.position().add(0, 0.4, 0).subtract(body.doll.x(), body.doll.y(), body.doll.z());
+        double aside = way.horizontalDistance();
+        if (way.length() > 6) { // teleported
+            body.doll.stand(body.who.getX(), body.who.getY(), body.who.getZ(), -Math.toRadians(body.who.yBodyRot));
+            body.doll.hit(1.9, 0, 0);
+            return;
+        }
+        double pull = aside > LEASH ? (aside - LEASH) / aside * 60 * time : 0;
+        double down = Math.abs(way.y) > 1.5 ? way.y * 20 * time : 0;
+        if (pull > 0 || down != 0) {
+            body.doll.drag(way.x * pull, down, way.z * pull);
+        }
+    }
+
     private static void move(Minecraft mc, Body body) {
         long now = System.nanoTime();
         double time = Math.clamp((now - body.movedAt) / 1e9, 0, 0.1); // not everything at once after the game was stuck
@@ -240,6 +349,9 @@ public final class Bodies {
             }
             // While it lies still, the same blocks give the same list
             body.doll.world(boxes);
+        }
+        if (!isStandIn(body.who) && !body.who.isDeadOrDying()) {
+            follow(body, time);
         }
         if (!body.doll.calm()) {
             body.doll.move(time, 0, 0, 0, 0);
@@ -273,8 +385,20 @@ public final class Bodies {
         state.isAutoSpinAttack = false;
         state.isPassenger = false;
         state.isUpsideDown = false;
-        state.nameTag = null;
-        return new Emotes.Look(body.doll.poseAt(Mth.lerp(part, player.xo, player.getX()), Mth.lerp(part, player.yo, player.getY()),
-                Mth.lerp(part, player.zo, player.getZ())), 1);
+        if (isStandIn(player) || player.isDeadOrDying()) {
+            state.nameTag = null;
+        }
+        double x = Mth.lerp(part, player.xo, player.getX());
+        double y = Mth.lerp(part, player.yo, player.getY());
+        double z = Mth.lerp(part, player.zo, player.getZ());
+        Ragdoll doll = body.doll;
+        if (body.rises >= 0) {
+            Ragdoll stands = new Ragdoll();
+            stands.stand(x, y, z, -Math.toRadians(player.yBodyRot));
+            double much = Math.min(1, body.rises);
+            doll = body.shown;
+            doll.between(body.doll, stands, much * much * (3 - 2 * much));
+        }
+        return new Emotes.Look(doll.poseAt(x, y, z), 1);
     }
 }

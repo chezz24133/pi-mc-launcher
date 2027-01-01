@@ -178,6 +178,7 @@ public final class Emotes {
     static void forgetStrangers() {
         PLAYING.keySet().removeIf(id -> !here.contains(id) && !Friends.inParty(id) && !isMe(id));
         WAITING.keySet().removeIf(id -> !here.contains(id) && !Friends.inParty(id));
+        Bodies.forgetStrangers(id -> !here.contains(id) && !Friends.inParty(id) && !isMe(id));
     }
 
     static UUID me() {
@@ -262,6 +263,7 @@ public final class Emotes {
             PiClient.flash("You can't do that right now", 2);
             return;
         }
+        Bodies.up();
         PLAYING.put(me.getUUID(), new Playing(emote, ticks));
         if (TEST) {
             LOG.info("My emote: {}", emote.id());
@@ -294,6 +296,7 @@ public final class Emotes {
         if (isMe(who)) {
             return;
         }
+        Bodies.shown(who, id.equals(Bodies.LIMP) && (here.contains(who) || Friends.inParty(who)));
         Emote emote = Added.find(id);
         long since = ticks - Math.clamp(milliseconds / 50, 0, Integer.MAX_VALUE);
         WAITING.remove(who);

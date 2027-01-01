@@ -146,7 +146,7 @@ public final class Enter {
         Minecraft mc = Minecraft.getInstance();
         stop();
         if (MiniWorld.is(home.world())) {
-            PiClient.flash("A temporary copy of the place. What you build here is not kept", 8);
+            PiClient.flash(Backstage.back() ? "Your mini world, as you left it" : "A mini world of this place. It is saved when you quit", 6);
         }
         if (party && mc.getSingleplayerServer() != null) {
             Friends.host(mc); // the leader's party comes along then

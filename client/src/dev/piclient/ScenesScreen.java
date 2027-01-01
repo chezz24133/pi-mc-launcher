@@ -40,7 +40,7 @@ public final class ScenesScreen extends BaseScreen {
 
     private Button button(String name, int index) {
         String about = name.equals(Scene.VILLAGE) ? "Made of the game's own houses" : name.equals(Scene.PICTURE) ? "Not in 3D, for slow computers"
-                : name.equals(sure) ? "Right click again to delete it for good" : "Right click to delete it";
+                : name.equals(sure) ? "Right click again to delete it and its mini world for good" : "Right click to delete it";
         return new Button(8, 32 + (index - scroll) * (ROW + 2), WIDE, ROW, name.equals(sure) ? "Delete it?" : title(name), Settings.scene.equals(name), about, () -> Scene.choose(name));
     }
 
@@ -53,7 +53,7 @@ public final class ScenesScreen extends BaseScreen {
         g.text(font, "Behind the title screen", 8, 12, theme.accent(), false);
         Place3d.Home home = Scene.home();
         String about = !Scene.problem().isEmpty() || home == null ? Scene.problem()
-                : MiniWorld.is(home.world()) ? "Play here opens a temporary copy of it" : "Play here opens your world";
+                : MiniWorld.is(home.world()) ? "Play here opens a mini world of it" : "Play here opens your world";
         for (int i = scroll; i < Math.min(names.size(), scroll + rows()); i++) {
             Button b = button(names.get(i), i);
             boolean hover = b.has(mx, my);
@@ -98,6 +98,7 @@ public final class ScenesScreen extends BaseScreen {
     private void delete(String name) {
         try {
             Files.deleteIfExists(Scene.FOLDER.resolve(name));
+            MiniWorld.delete(name);
         } catch (IOException e) {
             Lobby.LOG.warn("Could not delete {}", name, e);
         }

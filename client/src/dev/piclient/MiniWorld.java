@@ -6,7 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.BlockPos;
@@ -19,7 +19,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.WorldStem;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -32,12 +34,13 @@ import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.levelgen.WorldDimensions;
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
 import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
 
 /**
  * A world that has only the blocks of a place, with nothing around them. For places from servers, the village, and whatever
- * is in none of your worlds. It is made again each time, and never in the list of worlds.
+ * is in none of your worlds. It is kept once you were in it, but never in the list of worlds.
  */
 public final class MiniWorld {
     private static final String SIGN = "*"; // no folder can be called like this
@@ -65,25 +68,85 @@ public final class MiniWorld {
         return place.sky == Place3d.Sky.END ? FAR : 0;
     }
 
-    /** A folder for the next one. The former ones are deleted, unless another game is in there. */
-    static LevelStorageAccess folder() throws Exception {
-        Files.createDirectories(FOLDER);
-        LevelStorageSource source = LevelStorageSource.createDefault(FOLDER);
-        List<Path> old;
-        try (Stream<Path> files = Files.list(FOLDER)) {
-            old = files.filter(f -> f.getFileName().toString().startsWith("mini-") && Files.isDirectory(f)).toList();
-        }
-        for (Path world : old) {
-            try (LevelStorageAccess access = source.validateAndCreateAccess(world.getFileName().toString())) {
-                access.deleteLevel();
-            } catch (Exception e) {
-                Lobby.LOG.info("Lobby: an old mini world is still in use");
-            }
-        }
-        return source.validateAndCreateAccess("mini-" + System.currentTimeMillis());
+    /** A mini world that was read or made. back: you were in it before, so you appear where you quit. */
+    record Opened(LevelStorageAccess access, PackRepository packs, WorldStem stem, boolean back) {}
+
+    private static String folder(String scene) {
+        return scene.equals(Scene.VILLAGE) ? "village" : scene.substring(0, scene.length() - Scene.ENDING.length());
     }
 
-    static WorldStem make(Minecraft mc, LevelStorageAccess access, PackRepository packs, Place3d place) throws Exception {
+    /** As you left it, or a new one. Another version of the game gets its own if it can't just open the first. */
+    static Opened open(Minecraft mc, String scene) throws Exception {
+        Place3d place = Scene.load(scene);
+        Files.createDirectories(FOLDER);
+        LevelStorageSource source = LevelStorageSource.createDefault(FOLDER);
+        for (String name : List.of(folder(scene), folder(scene) + " " + SharedConstants.getCurrentVersion().name())) {
+            LevelStorageAccess access = source.validateAndCreateAccess(name);
+            try {
+                boolean back = Files.exists(mark(access));
+                if (!back && source.levelExists(name)) { // it only waited behind the title screen
+                    access.deleteLevel();
+                    access.close();
+                    access = source.validateAndCreateAccess(name);
+                }
+                PackRepository packs = ServerPacksSource.createPackRepository(access);
+                WorldStem stem = back ? read(mc, access, packs, name) : make(mc, packs, place);
+                if (stem != null) {
+                    filling = new Filling(null, place, from(place)); // its source is known once the world is there
+                    return new Opened(access, packs, stem, back);
+                }
+            } catch (Exception | OutOfMemoryError e) {
+                access.safeClose();
+                throw e;
+            }
+            access.safeClose();
+        }
+        return null;
+    }
+
+    private static WorldStem read(Minecraft mc, LevelStorageAccess access, PackRepository packs, String name) {
+        try {
+            return Compat.readWorld(mc, access, packs, true);
+        } catch (Exception e) { // it stays as it is, in case someone can repair it
+            Lobby.LOG.warn("Lobby: can't read the mini world {}", name, e);
+            return null;
+        }
+    }
+
+    private static Path mark(LevelStorageAccess access) {
+        return access.getLevelPath(LevelResource.ROOT).resolve("pi-client-entered");
+    }
+
+    /** From now on it is kept. */
+    static void entered(LevelStorageAccess access) {
+        try {
+            Files.writeString(mark(access), "");
+        } catch (IOException e) {
+            Lobby.LOG.warn("Lobby: this mini world can't be kept", e);
+        }
+    }
+
+    /** Together with the place it was made of, as soon as nobody uses it. */
+    static void delete(String scene) {
+        Thread thread = new Thread(() -> {
+            LevelStorageSource source = LevelStorageSource.createDefault(FOLDER);
+            for (int tries = 0; tries < 30 && source.levelExists(folder(scene)); tries++) {
+                try (LevelStorageAccess access = source.validateAndCreateAccess(folder(scene))) {
+                    access.deleteLevel();
+                } catch (Exception e) {
+                    try {
+                        Thread.sleep(1000); // it is still being saved
+                    } catch (InterruptedException stop) {
+                        return;
+                    }
+                }
+            }
+        }, "Pi Client mini world");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static WorldStem make(Minecraft mc, PackRepository packs, Place3d place) throws Exception {
         return Compat.newWorld(mc, packs, "Mini world", all -> {
             HolderGetter<Biome> biomes = all.lookupOrThrow(Registries.BIOME);
             Identifier id = Identifier.tryParse(place.biome);
@@ -91,7 +154,6 @@ public final class MiniWorld {
             Holder<Biome> biome = known.orElseGet(() -> biomes.getOrThrow(place.sky == Place3d.Sky.NETHER ? Biomes.NETHER_WASTES
                     : place.sky == Place3d.Sky.END ? Biomes.THE_END : Biomes.PLAINS));
             FlatLevelSource full = empty(biome);
-            filling = new Filling(full, place, from(place));
             return new WorldDimensions(Map.of(
                     LevelStem.OVERWORLD, stem(all, BuiltinDimensionTypes.OVERWORLD, place.sky == Place3d.Sky.OPEN ? full : empty(biome)),
                     LevelStem.NETHER, stem(all, BuiltinDimensionTypes.NETHER, place.sky == Place3d.Sky.NETHER ? full : empty(biome)),
@@ -142,12 +204,19 @@ public final class MiniWorld {
     }
 
     /** On the server's thread, before someone is in it. */
-    static void settle(IntegratedServer server, Place3d.Home home) {
+    static void settle(IntegratedServer server, Place3d.Home home, boolean back) {
         Filling now = filling;
+        ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, Identifier.parse(home.dimension()));
+        ServerLevel level = server.getLevel(dimension);
+        if (now != null && level != null && level.getChunkSource().getGenerator() instanceof FlatLevelSource source) {
+            filling = new Filling(source, now.place, now.x); // also for parts that nobody has seen yet
+        }
+        if (back) {
+            return;
+        }
         if (now != null) {
             Compat.setTime(server, now.place.time);
         }
-        ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, Identifier.parse(home.dimension()));
         server.overworld().setRespawnData(LevelData.RespawnData.of(dimension, BlockPos.containing(home.x(), home.y() + 0.1, home.z()), home.yaw(), 0));
     }
 }

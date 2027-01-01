@@ -22,6 +22,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.WorldStem;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.repository.ServerPacksSource;
@@ -66,6 +67,7 @@ public final class Backstage {
     private static boolean started; // the title screen was there
     private static String world = "";
     private static boolean warm;
+    private static volatile boolean back; // into a mini world, to where you quit
     private static String next = "";
     private static int calm;
     private static final Map<UUID, Spot> SPOTS = new ConcurrentHashMap<>();
@@ -99,6 +101,9 @@ public final class Backstage {
                 forget(); // it is an ordinary world now
             }
             return;
+        }
+        if (!Enter.on()) {
+            SPOTS.clear(); // whoever didn't come has no place in the next world
         }
         Screen screen = Compat.screen(mc);
         started |= screen instanceof TitleScreen;
@@ -135,14 +140,22 @@ public final class Backstage {
             LevelStorageAccess opened = null;
             WorldStem made = null;
             PackRepository chosen = null;
+            boolean again = false;
             try {
-                boolean mini = MiniWorld.is(name);
-                opened = mini ? MiniWorld.folder() : mc.getLevelSource().validateAndCreateAccess(name);
-                chosen = ServerPacksSource.createPackRepository(opened);
-                if (mini) {
-                    made = MiniWorld.make(mc, opened, chosen, Scene.load(scene));
-                } else if (!Files.exists(opened.getLevelPath(LevelResource.MAP_RESOURCE_FILE))) {
-                    made = Compat.readWorld(mc, opened, chosen);
+                if (MiniWorld.is(name)) {
+                    MiniWorld.Opened mini = MiniWorld.open(mc, scene);
+                    if (mini != null) {
+                        opened = mini.access();
+                        chosen = mini.packs();
+                        made = mini.stem();
+                        again = mini.back();
+                    }
+                } else {
+                    opened = mc.getLevelSource().validateAndCreateAccess(name);
+                    chosen = ServerPacksSource.createPackRepository(opened);
+                    if (!Files.exists(opened.getLevelPath(LevelResource.MAP_RESOURCE_FILE))) {
+                        made = Compat.readWorld(mc, opened, chosen, false);
+                    }
                 }
             } catch (Exception e) {
                 Lobby.LOG.info("Lobby: the world {} can't wait behind the title screen: {}", name, e.toString());
@@ -152,7 +165,8 @@ public final class Backstage {
             LevelStorageAccess with = opened;
             PackRepository repository = chosen;
             WorldStem found = made;
-            mc.execute(() -> begin(mc, name, with, repository, found));
+            boolean known = again;
+            mc.execute(() -> begin(mc, name, with, repository, found, known));
         }, "Pi Client world");
         reader.setDaemon(true);
         reader.start();
@@ -172,10 +186,11 @@ public final class Backstage {
         return null;
     }
 
-    private static void begin(Minecraft mc, String name, LevelStorageAccess with, PackRepository repository, WorldStem found) {
+    private static void begin(Minecraft mc, String name, LevelStorageAccess with, PackRepository repository, WorldStem found, boolean again) {
         reader = null;
         boolean free = mc.level == null && mc.getSingleplayerServer() == null && !unwanted;
         if (found == null || !free) {
+            back = false;
             if (found == null) {
                 REFUSED.add(name);
             } else {
@@ -190,6 +205,7 @@ public final class Backstage {
         packs = repository;
         stem = found;
         world = name;
+        back = again;
         warm = false;
         load(mc, Part.LOAD);
         server = mc.getSingleplayerServer();
@@ -199,7 +215,7 @@ public final class Backstage {
     private static void load(Minecraft mc, Part what) {
         part = what;
         try {
-            Compat.openWorld(mc, access, packs, stem, MiniWorld.is(world));
+            Compat.openWorld(mc, access, packs, stem, MiniWorld.is(world) && !back);
         } finally {
             part = Part.ALL;
         }
@@ -207,6 +223,9 @@ public final class Backstage {
 
     /** Joins the world that waits. The game shows its loading screen then, which {@link Enter} draws over. */
     static void join(Minecraft mc) {
+        if (MiniWorld.is(world)) {
+            MiniWorld.entered(access);
+        }
         load(mc, Part.JOIN);
     }
 
@@ -250,7 +269,7 @@ public final class Backstage {
     /** Loads what is around the place, so that it can be sent at once. */
     private static void warm(IntegratedServer to, Place3d.Home home) {
         if (MiniWorld.is(home.world())) {
-            MiniWorld.settle(to, home);
+            MiniWorld.settle(to, home, back);
         }
         ServerLevel level = level(to, home.dimension());
         if (level != null) {
@@ -259,6 +278,11 @@ public final class Backstage {
             level.getChunkSource().addTicketAndLoadWithRadius(TicketType.PLAYER_SPAWN, middle, far)
                     .thenRun(() -> Lobby.LOG.info("Lobby: the place in that world is loaded"));
         }
+    }
+
+    /** You appear where you quit the last time. */
+    static boolean back() {
+        return back;
     }
 
     // Where players appear
@@ -272,6 +296,15 @@ public final class Backstage {
     /** Where this player appears, only once. Null: where they left. */
     public static Landing landing(MinecraftServer of, UUID who) {
         Spot spot = SPOTS.isEmpty() ? null : SPOTS.remove(who);
+        if (spot != null && back) { // you are where you quit, and the others next to you
+            ServerPlayer host = who.equals(Minecraft.getInstance().getUser().getProfileId()) ? null : of.getPlayerList().getPlayer(Minecraft.getInstance().getUser().getProfileId());
+            if (host == null) {
+                return null;
+            }
+            Vec3 at = safe(host.level(), host.position().add(spot.at.subtract(first.at)), 1);
+            at = at == null ? safe(host.level(), host.position(), 1) : at;
+            return at == null ? null : new Landing(host.level(), at, host.getYRot());
+        }
         ServerLevel level = spot == null ? null : level(of, spot.dimension);
         if (level == null) {
             return null;

@@ -160,13 +160,14 @@ public final class Compat {
         return RenderTypes.entityCutoutNoCull(texture);
     }
 
-    /** Null: opening it would ask something first. On a thread of its own. */
-    static WorldStem readWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs) throws Exception {
+    /** Null: opening it would ask something first. On a thread of its own. mini: it is one of ours, which nobody has to be warned about. */
+    static WorldStem readWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs, boolean mini) throws Exception {
         Dynamic<?> data = access.getDataTag();
         if (!Backstage.plain(access.getSummary(data))) {
             return null;
         }
-        return Backstage.plain(mc.createWorldOpenFlows().loadWorldStem(data, false, packs), WorldStem::worldData);
+        WorldStem stem = mc.createWorldOpenFlows().loadWorldStem(data, false, packs);
+        return mini ? stem : Backstage.plain(stem, WorldStem::worldData);
     }
 
     static void openWorld(Minecraft mc, LevelStorageAccess access, PackRepository packs, WorldStem stem, boolean fresh) {

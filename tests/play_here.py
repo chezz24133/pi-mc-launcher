@@ -34,6 +34,12 @@ def then(what: str, game: two.Game, pattern: str, action: Callable[[], object], 
     two.wait(what, lambda: game.count(pattern) > before, seconds)
 
 
+def say(game: two.Game, text: str) -> None:
+    game.key("t")
+    game.tool("type", "--delay", "60", text)
+    game.key("Return")
+
+
 def leave(game: two.Game) -> None:
     game.key("Escape")
     game.click(640, 408, 1)  # Save and Quit
@@ -52,10 +58,8 @@ def first_world(game: two.Game) -> None:
     capture(game)
     # Somewhere else afterwards, so that it shows who decides where she appears
     game.key("Escape")
-    game.key("t")
-    game.tool("type", "--delay", "60", "/tp @s ~200 ~40 ~")
-    game.key("Return")
-    time.sleep(6)
+    say(game, "/tp @s ~200 ~40 ~")
+    time.sleep(5)
 
 
 def enter(game: two.Game, name: str, shot: str) -> None:
@@ -100,7 +104,17 @@ def play(mc: str) -> None:
     two.wait("the village", lambda: game.count(READY), 60)
     time.sleep(3)
     enter(game, "Ann", "0-village")
+    for command in ("/tp @s ~6 ~ ~9", "/setblock ~2 ~3 ~ diamond_block"):
+        say(game, command)
     then("its mini world waits again", game, WARM, lambda: leave(game), 90)
+    game.shot("0-village-title")
+    time.sleep(2)
+    enter(game, "Ann", "0-village-again")
+    before, after = [tuple(map(float, found)) for found in re.findall(AT.format("Ann"), game.text())[-2:]]
+    print("In the mini world, Ann was at", before, "and came back at", after)
+    assert abs(after[0] - before[0] - 6) < 1 and abs(after[2] - before[2] - 9) < 1, "she is not where she quit"
+    then("what she built is still there", game, "Test passed", lambda: say(game, "/execute if block ~2 ~3 ~ diamond_block"), 10)
+    then("the mini world is saved again", game, WARM, lambda: leave(game), 90)
     first_world(game)
     then("the world of the captured place waits", game, WARM, lambda: leave(game), 90)
     time.sleep(5)

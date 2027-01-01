@@ -106,11 +106,15 @@ def play(mc: str) -> None:
     two.choose_creative(game)
     then("a new world", game, IN.format("Ann"), lambda: game.click(440, 692), 180)
     time.sleep(15)
-    game.key("Escape")
-    knocks(game)
-    dies(game)
-    cools(game, heat)
-    own_hud(game)
+    failed = []
+    for part in (lambda: knocks(game), lambda: dies(game), lambda: cools(game, heat), lambda: own_hud(game)):
+        try:
+            part()
+        except AssertionError as exc:
+            print("FAILED, and goes on:", exc)
+            failed.append(str(exc))
+            game.shot(f"failed-{len(failed)}")
+    assert not failed, "; ".join(failed)
     assert not re.search(r"InvalidInjection|Mixin apply.*failed|InvalidMixin|Could not save the postcard", game.text()), "see the log"
 
 

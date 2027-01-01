@@ -100,7 +100,7 @@ def choose_file(game: two.Game, path: Path, minecraft: str) -> None:
 
 def play(mc: str) -> None:
     sound = two.ROOT / "my sound.wav"
-    subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", str(sound), "synth", "40", "sine", str(PITCH), "gain", "-3"], check=True)
+    subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", str(sound), "synth", "182", "sine", str(PITCH), "gain", "-3"], check=True)
     os.environ["BROWSER"] = "true"  # or the folder of the example covers the game
     two.serve_friends()
     time.sleep(2)
@@ -134,12 +134,12 @@ def play(mc: str) -> None:
         assert straight in good, f"the example has no {straight} any more"
         good = good.replace(straight, bent)
     good = good.replace('"left_arm": [0, 20], ', "")
-    file.write_text(good.replace('"format": 1,', '"format": 1, "sound_start": 2, "sound_length": 4,').replace("My Emote", "Ann's Wave"))
+    file.write_text(good.replace('"format": 1,', '"format": 1, "sound_start": 2,').replace("My Emote", "Ann's Wave"))
     two.wait("it follows the file", lambda: first.count("Add emote: my-emote.piemote is Ann's Wave"), 10)
     minecraft = has_keyboard(first)
     button(first, "Choose a sound")
     choose_file(first, sound, minecraft)
-    two.wait("the sound is read", lambda: first.count(r"Add emote: sound my sound.wav 4.0 s of it"), 40)
+    two.wait("the sound is read", lambda: first.count(r"Add emote: sound my sound.wav 3:00 min"), 60)
     time.sleep(1)
     for number in range(3):
         first.shot(f"3-preview-{number}")
@@ -148,7 +148,7 @@ def play(mc: str) -> None:
     print("preview:", heard)
     assert heard > 0.5, "the preview can't be heard"
     button(first, "Add")
-    added = two.wait("it is added", lambda: re.findall(r"Emotes: added (my_[a-p]{20}) with 4 s", first.text()), 10)[0]
+    added = two.wait("it is added", lambda: re.findall(r"Emotes: added (my_[a-p]{20}) with 180 s", first.text()), 10)[0]
     first.shot("4-added")
     time.sleep(6)
     silence = tone()
@@ -156,9 +156,10 @@ def play(mc: str) -> None:
     assert silence < 0.1, "it plays although nobody does it"
 
     first.click(*MINE, 0)
-    two.wait("Bob's game gets it", lambda: second.count(f"Emotes: got {added} with 200 pieces"), 20)
+    two.wait("Bob's game gets it", lambda: second.count(f"Emotes: got {added} with 9000 pieces"), 20)
     two.wait("Bob sees and hears it", lambda: second.count(f"Emote sound: {added}"), 10)
     assert first.count(f"Emote sound: {added}"), "Ann doesn't hear it"
+    two.wait("all three minutes arrive", lambda: second.count(f"Emotes: all of {added} is here"), 60)
     time.sleep(1)
     for number in range(3):
         second.shot(f"5-bob-sees-{number}")

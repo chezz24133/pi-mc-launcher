@@ -227,7 +227,7 @@ An emote is a small text file that ends in `.piemote`. This one waves until you 
 
 1. Save it as `my-wave.piemote`.
 2. In the game or on the title screen press **B**, then **Add emote**, and choose the file or drag it onto the window. Your player shows it at once, and follows when you change and save the file.
-3. If you like, choose a sound. Any sound or video file works, and up to 30 seconds of it are used.
+3. If you like, choose a sound. Any sound or video file works, and it can be as long as you like.
 4. Press **Add**. It is now under **Added** in the emote menu, and other Pi Client players see and hear it.
 
 ![An emote in eight moments](docs/piemote-my-emote.png)

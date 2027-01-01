@@ -32,13 +32,14 @@ public final class AddEmoteScreen extends BaseScreen {
     private PiEmote emote; // without its sound
     private PiEmote whole;
     private String problem = "";
-    private byte[] sound;
+    private Sound sound;
     private String soundAbout = "";
     private boolean soundWrong;
     private boolean reading;
-    private double heardStart; // what was asked of it
+    private boolean saving;
+    private double heardStart = -1; // what was asked of it
     private double heardLength;
-    private int question; // the last one that was asked about a sound
+    private volatile int question; // the last one that was asked about a sound
     private String told = "";
     private long fileTime = -1;
     private long soundTime = -1;
@@ -99,7 +100,7 @@ public final class AddEmoteScreen extends BaseScreen {
         if (TEST) {
             LOG.info("Add emote: {} {}", file.getFileName(), emote == null ? problem : "is " + emote.name);
         }
-        if (emote != null && (heardStart != emote.soundStart || heardLength != emote.soundLength)) {
+        if (emote != null && (heardStart != emote.soundStart || heardLength != emote.soundWanted())) {
             hear();
         }
         join();
@@ -110,31 +111,61 @@ public final class AddEmoteScreen extends BaseScreen {
             return;
         }
         int mine = ++question;
-        heardStart = emote == null ? 0 : emote.soundStart;
-        heardLength = emote == null ? PiEmote.LONGEST_SOUND : emote.soundLength;
+        reading = soundWrong = false;
+        if (emote == null) { // they say which part of it is needed
+            soundAbout = "Waits for the moves";
+            heardStart = -1;
+            return;
+        }
+        heardStart = emote.soundStart;
+        heardLength = emote.soundWanted();
         reading = true;
-        soundWrong = false;
         soundAbout = "Reading…";
-        Added.sound(minecraft, soundFile, heardStart, heardLength, (pieces, more, wrong) -> {
-            if (mine != question) {
-                return;
+        Added.sound(minecraft, soundFile, heardStart, heardLength, new Added.Hearing() {
+            @Override
+            public boolean wanted() {
+                return mine == question;
             }
-            reading = false;
-            sound = pieces;
-            soundWrong = pieces == null;
-            soundAbout = pieces == null ? wrong : seconds(pieces.length / PiEmote.PIECE * (double) PiEmote.PACKET / PiEmote.RATE) + (more ? " of it" : "");
-            if (TEST) {
-                LOG.info("Add emote: sound {} {}", soundFile.getFileName(), soundAbout);
+
+            @Override
+            public void progress(double now) {
+                if (wanted() && reading) {
+                    soundAbout = "Reading… " + seconds(now);
+                }
             }
-            join();
+
+            @Override
+            public void done(Sound made, boolean more, String wrong) {
+                if (!wanted()) {
+                    return;
+                }
+                reading = false;
+                sound = made;
+                soundWrong = made == null;
+                soundAbout = made == null ? wrong : seconds(made.pieces() * (double) PiEmote.PACKET / PiEmote.RATE) + (more ? " of it" : "");
+                if (TEST) {
+                    LOG.info("Add emote: sound {} {}", soundFile.getFileName(), soundAbout);
+                }
+                join();
+            }
         });
+    }
+
+    @Override
+    public void removed() {
+        question++; // nobody waits for it any more
+        if (reading) {
+            reading = false;
+            soundTime = -1; // again, if this one comes back
+        }
+        super.removed();
     }
 
     private void join() {
         whole = emote;
         try {
             if (emote != null && sound != null) {
-                whole = emote.with(sound);
+                whole = emote.with(sound, "preview");
             }
         } catch (PiEmote.Problem e) {
             problem = e.getMessage();
@@ -154,7 +185,10 @@ public final class AddEmoteScreen extends BaseScreen {
     }
 
     private static String seconds(double seconds) {
-        return String.format(Locale.ROOT, "%.1f s", seconds);
+        long whole = (long) seconds;
+        return whole < 60 ? String.format(Locale.ROOT, "%.1f s", seconds)
+                : whole < 3600 ? String.format(Locale.ROOT, "%d:%02d min", whole / 60, whole % 60)
+                : String.format(Locale.ROOT, "%d:%02d:%02d h", whole / 3600, whole / 60 % 60, whole % 60);
     }
 
     private void use(Path path, boolean isSound) {
@@ -207,17 +241,22 @@ public final class AddEmoteScreen extends BaseScreen {
     }
 
     private void add() {
-        if (whole == null || reading) {
+        if (whole == null || reading || saving) {
             return;
         }
-        String wrong = Added.add(whole);
-        if (!wrong.isEmpty()) {
+        saving = true;
+        told = "Saving…";
+        Added.add(minecraft, whole, wrong -> {
+            saving = false;
             told = wrong;
-            return;
-        }
-        file = soundFile = null;
-        EmoteScreen.showAdded();
-        Compat.setScreen(minecraft, new EmoteScreen());
+            if (wrong.isEmpty()) {
+                file = soundFile = null;
+                EmoteScreen.showAdded();
+                if (Compat.screen(minecraft) == this) {
+                    Compat.setScreen(minecraft, new EmoteScreen());
+                }
+            }
+        });
     }
 
     @Override
@@ -284,7 +323,7 @@ public final class AddEmoteScreen extends BaseScreen {
         list.add(new Button(x, y, w, ROW, choosing ? "Choose it in the other window" : "Choose a .piemote file", false, "Or drag it onto this window", () -> choose(false)));
         y += 59;
         int half = soundFile == null ? w : w - 54;
-        list.add(new Button(x, y, half, ROW, "Choose a sound", false, "Any sound or video file. Up to 30 seconds of it are used", () -> choose(true)));
+        list.add(new Button(x, y, half, ROW, "Choose a sound", false, "Any sound or video file, as long as you like", () -> choose(true)));
         if (soundFile != null) {
             list.add(new Button(x + w - 50, y, 50, ROW, "No sound", false, "Without a sound", this::noSound));
         }
@@ -295,7 +334,7 @@ public final class AddEmoteScreen extends BaseScreen {
         list.add(new Button(x, bottom, guide, ROW, "How to make one", false, "Opens the guide in your browser", () -> ConfirmLinkScreen.confirmLinkNow(this, GUIDE)));
         list.add(new Button(next, bottom, third, ROW, "Example", false, "Puts a file to start from into the folder my-emotes", this::example));
         list.add(new Button(next + third + GAP, bottom, third, ROW, "Back", false, "", () -> Compat.setScreen(minecraft, new EmoteScreen())));
-        boolean ready = whole != null && !reading;
+        boolean ready = whole != null && !reading && !saving;
         list.add(new Button(next + 2 * (third + GAP), bottom, third, ROW, "Add", ready, ready ? "Puts it into your emotes" : "Choose a file first", this::add));
         return list;
     }

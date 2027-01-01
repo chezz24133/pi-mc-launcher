@@ -720,6 +720,62 @@ class FriendsServerTest(unittest.TestCase):
         self.assertEqual(self.emote_file(b.wait("emote_file")["ticket"]), file)
         self.assertEqual([m for m in a.seen + c.seen if m["t"].startswith("emote_")], [])
 
+    def test_emotes_with_a_long_sound(self) -> None:
+        a, b, c = (self.join(n, "game") for n in ("Ann", "Bob", "Cat"))
+        a.do("near", ids=[b.id, c.id])
+        for other in (b, c):
+            other.do("near", ids=[a.id])
+            other.wait("here")
+        for size, kept in ((2_000_000, True), (friends_server.EMOTE_KEPT + 500_000, False)):
+            file = hashlib.sha256(b"x").digest() * (size // 32)
+            name = friends_server.emote_name(hashlib.sha256(file).digest())
+            a.do("emote", id=name)
+            for other in (b, c):
+                other.wait("emote")
+                other.do("emote_get", id=name)
+            secret = a.wait("emote_want")["ticket"]
+            giver = WebSocketClient(f"ws://127.0.0.1:{self.port}/emote", "test")
+            giver.send(TEXT, f"{secret} {len(file)}".encode())
+            takers = []
+            for other in (b, c):
+                takers.append(WebSocketClient(f"ws://127.0.0.1:{self.port}/emote", "test"))
+                takers[-1].send(TEXT, other.wait("emote_file")["ticket"].encode())
+                self.assertEqual(takers[-1].receive(5)[1], str(len(file)).encode())
+            giver.send(BINARY, file[:30_000])
+            for taker in takers:  # they have the beginning before the rest was even sent
+                self.assertEqual(taker.receive(5)[1], file[:30_000])
+            self.assertNotIn(name, self.server.emotes)
+            takers.pop().close()  # one leaves, which doesn't stop the other
+            got = bytearray(file[:30_000])
+            reader = threading.Thread(target=lambda: [got.extend(takers[0].receive(10)[1]) for _ in iter(lambda: len(got) < len(file), False)])
+            reader.start()
+            for at in range(30_000, len(file), 30_000):
+                giver.send(BINARY, file[at : at + 30_000])
+            reader.join(20)
+            self.assertEqual(bytes(got), file)
+            with self.assertRaises((Closed, OSError)):
+                giver.receive(5)
+            self.assertEqual(name in self.server.emotes, kept)
+            self.assertEqual(self.server.emote_lines, 0)
+            takers[0].close()
+            giver.close()
+
+    def test_a_long_sound_that_is_another_one(self) -> None:
+        a, b = (self.join(n, "game") for n in ("Ann", "Bob"))
+        a.do("near", ids=[b.id])
+        b.do("near", ids=[a.id])
+        b.wait("here")
+        name = "my_" + "a" * 20
+        a.do("emote", id=name)
+        b.wait("emote")
+        b.do("emote_get", id=name)
+        secret = a.wait("emote_want")["ticket"]
+        sender = threading.Thread(target=self.emote_file, args=(secret, bytes(1_000_000)))
+        sender.start()
+        self.emote_file(b.wait("emote_file")["ticket"])
+        sender.join(10)
+        self.assertEqual(self.server.emotes, {})
+
     def test_too_big_emotes(self) -> None:
         a, b = (self.join(n, "game") for n in ("Ann", "Bob"))
         a.do("near", ids=[b.id])
@@ -728,7 +784,7 @@ class FriendsServerTest(unittest.TestCase):
         a.do("emote", id="my_" + "a" * 20)
         b.wait("emote")
         b.do("emote_get", id="my_" + "a" * 20)
-        self.emote_file(a.wait("emote_want")["ticket"], b"x", friends_server.EMOTE_FILE + 1)
+        self.emote_file(a.wait("emote_want")["ticket"], b"x", 10**12)
         self.assertEqual(self.server.emotes, {})
         friends_server.EMOTE_FILES, before = 100, friends_server.EMOTE_FILES
         try:

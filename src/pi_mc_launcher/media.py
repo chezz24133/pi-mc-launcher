@@ -382,15 +382,17 @@ def play_for_game() -> int:
     return 0
 
 
-EMOTE_RATE, EMOTE_SECONDS = 32_000, 30  # have to match PiEmote.java
+EMOTE_RATE = 32_000  # has to match PiEmote.java
 
 
-def sound_of_file(path: Path, start: float = 0, seconds: float = EMOTE_SECONDS) -> Tuple[bytes, bool]:
-    """The sound of any file with sound in it, also of a video: one side, 16 bits. And whether the file goes on after it."""
+def sound_of_file(path: Path, take: Callable[[bytes], Any], start: float = 0, seconds: float = 0) -> bool:
+    """Hands out the sound of any file with sound in it, also of a video, bit by bit: one side, 16 bits. seconds: 0 for all of it.
+    Returns whether the file goes on after that."""
     Gst = gst()
     if not path.is_file():
         raise MediaError("There is no such file")
-    first, most = (int(EMOTE_RATE * s) * 2 for s in (max(0.0, start), min(max(0.1, seconds), EMOTE_SECONDS)))
+    first = int(EMOTE_RATE * max(0.0, start)) * 2
+    most = int(EMOTE_RATE * max(0.1, seconds)) * 2 if seconds > 0 else None
     try:
         line = Gst.parse_launch(
             "uridecodebin name=file caps=audio/x-raw expose-all-streams=false ! audioconvert ! audioresample ! "
@@ -401,28 +403,33 @@ def sound_of_file(path: Path, start: float = 0, seconds: float = EMOTE_SECONDS) 
     line.get_by_name("file").set_property("uri", path.resolve().as_uri())
     sink, bus = line.get_by_name("sink"), line.get_bus()
     line.set_state(Gst.State.PLAYING)
-    sound, passed = bytearray(), 0
-    deadline = time.monotonic() + 60
+    given = passed = 0
+    news = time.monotonic()
     try:
-        while len(sound) <= most:
+        while most is None or passed <= first + most:
             sample = sink.emit("try-pull-sample", 200 * Gst.MSECOND)
             if sample is not None:
                 data = bytes_of(sample.get_buffer())
-                sound += data[max(0, first - passed) :]
-                passed += len(data)
+                data, passed = data[max(0, first - passed) :], passed + len(data)
+                if most is not None:
+                    data = data[: most - given]
+                if data:
+                    take(data)
+                    given += len(data)
+                news = time.monotonic()
                 continue
             problem = bus.pop_filtered(Gst.MessageType.ERROR)
             if problem is not None:
                 raise MediaError("There is no sound in this file that this computer can play")
             if sink.get_property("eos"):
                 break
-            if time.monotonic() > deadline:
+            if time.monotonic() > news + 30:
                 raise MediaError("Reading this file takes too long")
     finally:
         line.set_state(Gst.State.NULL)
-    if not sound:
+    if not given:
         raise MediaError("The sound is over before its start" if passed else "There is no sound in this file")
-    return bytes(sound[:most]), len(sound) > most
+    return most is not None and passed > first + most
 
 
 def emote_sound_for_game() -> int:
@@ -431,14 +438,27 @@ def emote_sound_for_game() -> int:
         return 1
     lines = _lines()
     path, start, seconds = (next(lines, "") for _ in range(3))
+    out = sys.stdout.buffer
+    waiting = bytearray()
+
+    def put(kind: int, data: bytes) -> None:
+        out.write(struct.pack(">BI", kind, len(data)) + data)
+        out.flush()
+
+    def take(data: bytes) -> None:
+        waiting.extend(data)
+        if len(waiting) >= EMOTE_RATE * 2:  # a second of it
+            put(SOUND, bytes(waiting))
+            waiting.clear()
+
     try:
-        sound, more = sound_of_file(Path(path), max(0.0, _number(start)), _number(seconds))
-        packets = [(SOUND, sound), (END, b"more" if more else b"")]
+        more = sound_of_file(Path(path), take, max(0.0, _number(start)), _number(seconds))
+        put(SOUND, bytes(waiting))
+        put(END, b"more" if more else b"")
+    except BrokenPipeError:  # the game doesn't need it any more
+        return 0
     except (MediaError, OSError, ValueError) as exc:
-        packets = [(NOTE, str(exc).encode())]
-    for kind, data in packets:
-        sys.stdout.buffer.write(struct.pack(">BI", kind, len(data)) + data)
-    sys.stdout.buffer.flush()
+        put(NOTE, str(exc).encode())
     return 0
 
 

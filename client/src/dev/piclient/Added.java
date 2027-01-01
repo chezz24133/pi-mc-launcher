@@ -10,11 +10,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -28,15 +32,22 @@ public final class Added {
     private static final String END = ".emote";
     private static final int MOST = 100;
     private static final int MOST_OF_OTHERS = 40;
+    private static final long MOST_BYTES_OF_OTHERS = 1L << 30; // long sounds are in files
+    private static final long FREE = 1L << 30; // bytes to leave on the disk
+    private static final long UNSEEN = 10_000_000_000L; // nanoseconds until a long sound that nobody needs stops coming
+    private static final long SHORT = 1 << 20;
     private static final long ASK_AGAIN = 20_000_000_000L; // nanoseconds
     private static final Map<String, PiEmote> MINE = new LinkedHashMap<>();
     private static final Map<String, PiEmote> OTHERS = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, PiEmote> eldest) {
-            return size() > MOST_OF_OTHERS;
+            return size() > MOST_OF_OTHERS || size() > 1 && values().stream().mapToLong(PiEmote::size).sum() > MOST_BYTES_OF_OTHERS;
         }
     };
     private static final Map<String, Long> ASKED = new HashMap<>();
+
+    /** Those that someone near does right now. For every thread. */
+    static volatile Set<String> danced = Set.of();
 
     private Added() {}
 
@@ -54,9 +65,9 @@ public final class Added {
         }
         for (Path file : files) {
             try {
-                if (Files.size(file) <= PiEmote.MOST) {
-                    keep(PiEmote.unpack(Files.readAllBytes(file)));
-                }
+                String name = file.getFileName().toString();
+                String id = name.substring(0, name.length() - END.length());
+                keep(PiEmote.open(file, PiEmote.isId(id) ? id : null));
             } catch (IOException | PiEmote.Problem | RuntimeException e) {
                 LOG.warn("Could not read the emote {}: {}", file.getFileName(), e.getMessage());
             }
@@ -69,23 +80,35 @@ public final class Added {
         Emote.ALL.put(e.id, e.emote);
     }
 
-    /** Returns what went wrong, or nothing. */
-    static String add(PiEmote e) {
-        if (MINE.size() >= MOST && !MINE.containsKey(e.id)) {
-            return "You have " + MOST + " of them. Delete one first";
+    /** told: what went wrong, or nothing. On the main thread, once it is saved. */
+    static void add(Minecraft mc, PiEmote e, Consumer<String> told) {
+        if (MINE.size() >= MOST) {
+            told.accept("You have " + MOST + " of them. Delete one first");
+            return;
         }
-        try {
-            Files.createDirectories(FOLDER);
-            Path temp = FOLDER.resolve(e.id + ".tmp");
-            Files.write(temp, e.pack());
-            Files.move(temp, FOLDER.resolve(e.id + END), StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException problem) {
-            LOG.warn("Could not save an emote", problem);
-            return "It could not be saved: " + problem.getMessage();
-        }
-        keep(e);
-        LOG.info("Emotes: added {} with {} s of sound", e.id, e.soundPieces() * PiEmote.PACKET / PiEmote.RATE);
-        return "";
+        Tunnel.start("emote saver", () -> {
+            try {
+                PiEmote whole = e.with(e.sound, null);
+                Path file = FOLDER.resolve(whole.id + END);
+                if (!Files.exists(file)) {
+                    Files.createDirectories(FOLDER);
+                    Path temp = FOLDER.resolve(whole.id + ".tmp");
+                    try (OutputStream to = Files.newOutputStream(temp)) {
+                        whole.write((data, size) -> to.write(data, 0, size));
+                    }
+                    Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+                }
+                PiEmote saved = PiEmote.open(file, whole.id);
+                mc.execute(() -> {
+                    keep(saved);
+                    LOG.info("Emotes: added {} with {} s of sound", saved.id, (long) saved.soundPieces() * PiEmote.PACKET / PiEmote.RATE);
+                    told.accept("");
+                });
+            } catch (IOException | PiEmote.Problem | RuntimeException problem) {
+                LOG.warn("Could not save an emote", problem);
+                mc.execute(() -> told.accept("It could not be saved: " + problem.getMessage()));
+            }
+        });
     }
 
     static void delete(String id) {
@@ -113,6 +136,10 @@ public final class Added {
             return usual;
         }
         PiEmote other = OTHERS.get(id);
+        if (other != null && other.sound.broken()) { // the connection was lost on the way
+            OTHERS.remove(id);
+            return null;
+        }
         return other == null ? null : other.emote;
     }
 
@@ -137,14 +164,10 @@ public final class Added {
         if (mine == null) {
             return;
         }
-        byte[] data = mine.pack();
         Tunnel.start("emote sender", () -> {
             try (Wire wire = Wire.open(Friends.SERVER + "/emote")) {
-                wire.send(ticket + " " + data.length);
-                for (int at = 0; at < data.length; at += 1 << 15) {
-                    byte[] piece = java.util.Arrays.copyOfRange(data, at, Math.min(data.length, at + (1 << 15)));
-                    wire.send(piece, piece.length);
-                }
+                wire.send(ticket + " " + mine.size());
+                mine.write(wire::send);
                 wire.receive(); // it ends by itself
             }
         });
@@ -157,30 +180,92 @@ public final class Added {
         Tunnel.start("emote", () -> {
             try (Wire wire = Wire.open(Friends.SERVER + "/emote")) {
                 wire.send(ticket);
-                int size = wire.receive() instanceof String text && text.matches("\\d{1,7}") ? Integer.parseInt(text) : 0;
-                if (size <= 0 || size > PiEmote.MOST) {
-                    return;
+                long size = wire.receive() instanceof String text && text.matches("\\d{1,12}") ? Long.parseLong(text) : 0;
+                if (size > 8) {
+                    take(mc, id, wire, size);
                 }
-                ByteArrayOutputStream all = new ByteArrayOutputStream(size);
-                while (all.size() < size) {
-                    if (wire.receive() instanceof ByteBuffer piece) {
-                        all.write(piece.array(), 0, piece.remaining());
-                    }
-                }
-                byte[] data = all.toByteArray();
-                if (data.length != size || !PiEmote.id(data).equals(id)) {
-                    return;
-                }
-                PiEmote emote = PiEmote.unpack(data);
-                mc.execute(() -> {
-                    OTHERS.put(id, emote);
-                    ASKED.remove(id);
-                    LOG.info("Emotes: got {} with {} pieces of sound", id, emote.soundPieces());
-                    Emotes.came(id);
-                });
             } catch (PiEmote.Problem | RuntimeException e) {
                 LOG.info("Emotes: someone's emote can't be read: {}", e.getMessage());
             }
+        });
+    }
+
+    /** The moves come first, so they can be seen while the sound is still on its way. */
+    private static void take(Minecraft mc, String id, Wire wire, long size) throws IOException, InterruptedException, PiEmote.Problem {
+        MessageDigest hash = PiEmote.hash();
+        ByteArrayOutputStream start = new ByteArrayOutputStream();
+        int text = -1;
+        while (text < 0 || start.size() < 8 + text) {
+            byte[] piece = next(wire, size - start.size());
+            hash.update(piece);
+            start.write(piece);
+            if (text < 0 && start.size() >= 8) {
+                text = PiEmote.textSize(Arrays.copyOf(start.toByteArray(), 8), size);
+            }
+        }
+        byte[] first = start.toByteArray();
+        long rest = size - 8 - text;
+        if (rest > SHORT) {
+            Files.createDirectories(FOLDER);
+            if (Files.getFileStore(FOLDER).getUsableSpace() < rest + FREE) {
+                LOG.info("Emotes: no room on the disk for the sound of {}", id);
+                return;
+            }
+        }
+        Sound sound = Sound.coming(FOLDER, rest);
+        PiEmote emote = new PiEmote(Arrays.copyOfRange(first, 8, 8 + text), sound, id);
+        long got = first.length;
+        sound.add(first, 8 + text, first.length - 8 - text);
+        boolean more = got < size;
+        if (more) {
+            show(mc, emote);
+        }
+        try {
+            long seen = System.nanoTime();
+            while (got < size) {
+                byte[] piece = next(wire, size - got);
+                hash.update(piece);
+                sound.add(piece, 0, piece.length);
+                got += piece.length;
+                long now = System.nanoTime();
+                seen = danced.contains(id) ? now : seen;
+                if (now - seen > UNSEEN && size - got > SHORT) {
+                    throw new IOException("Nobody does it any more");
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            sound.breakOff();
+            throw e;
+        }
+        if (!PiEmote.id(hash).equals(id)) { // another one than they said
+            sound.breakOff();
+            mc.execute(() -> OTHERS.remove(id, emote));
+            return;
+        }
+        sound.finish();
+        if (!more) {
+            show(mc, emote);
+        }
+        LOG.info("Emotes: all of {} is here", id);
+    }
+
+    private static byte[] next(Wire wire, long most) throws IOException, InterruptedException {
+        while (true) {
+            if (wire.receive() instanceof ByteBuffer piece) {
+                if (piece.remaining() > most) {
+                    throw new IOException("That was too much");
+                }
+                return Arrays.copyOf(piece.array(), piece.remaining());
+            }
+        }
+    }
+
+    private static void show(Minecraft mc, PiEmote emote) {
+        mc.execute(() -> {
+            OTHERS.put(emote.id, emote);
+            ASKED.remove(emote.id);
+            LOG.info("Emotes: got {} with {} pieces of sound", emote.id, emote.soundPieces());
+            Emotes.came(emote.id);
         });
     }
 
@@ -198,24 +283,29 @@ public final class Added {
         return parts;
     }
 
-    interface Done {
+    /** All of it runs on the main thread, but the first. */
+    interface Hearing {
+        boolean wanted();
+
+        void progress(double seconds);
+
         /** problem: empty if it worked. more: the file goes on after this. */
-        void done(byte[] pieces, boolean more, String problem);
+        void done(Sound sound, boolean more, String problem);
     }
 
-    /** Turns any file with sound in it into the sound of an emote, with the launcher's help. done runs on the main thread. */
-    static void sound(Minecraft mc, Path file, double start, double seconds, Done done) {
+    /** Turns any file with sound in it into the sound of an emote, with the launcher's help. seconds: 0 for all of it. */
+    static void sound(Minecraft mc, Path file, double start, double seconds, Hearing told) {
         List<String> command = command();
         if (command.isEmpty()) {
-            done.done(null, false, "Sounds need PiMC Launcher to start the game");
+            told.done(null, false, "Sounds need PiMC Launcher to start the game");
             return;
         }
         if (file.toString().contains("\n")) {
-            done.done(null, false, "Give this file another name");
+            told.done(null, false, "Give this file another name");
             return;
         }
         Tunnel.start("sound file", () -> {
-            byte[] sound = null;
+            Sound sound = null;
             boolean more = false;
             String problem = "The launcher could not read this file";
             try {
@@ -223,20 +313,28 @@ public final class Added {
                 try (OutputStream to = reader.getOutputStream(); DataInputStream from = new DataInputStream(reader.getInputStream())) {
                     to.write((file.toAbsolutePath() + "\n" + start + "\n" + seconds + "\n").getBytes(StandardCharsets.UTF_8));
                     to.flush();
-                    while (true) {
+                    Sound coming = Sound.coming(FOLDER, -1);
+                    Sound.Maker maker = new Sound.Maker(coming);
+                    long samples = 0;
+                    while (told.wanted()) {
                         int kind = from.readUnsignedByte();
                         int size = from.readInt();
-                        if (size < 0 || size > PiEmote.LONGEST_SOUND * PiEmote.RATE * 2) {
+                        if (size < 0 || size > 1 << 22) {
                             break;
                         }
                         byte[] data = from.readNBytes(size);
                         if (kind == Video.SOUND) {
-                            short[] samples = new short[size / 2];
-                            ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples);
-                            sound = PiEmote.pieces(samples);
+                            short[] some = new short[size / 2];
+                            ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(some);
+                            maker.add(some);
+                            samples += some.length;
+                            double now = (double) samples / PiEmote.RATE;
+                            mc.execute(() -> told.progress(now));
                         } else {
                             more = size > 0;
                             problem = kind == Video.END ? "" : new String(data, StandardCharsets.UTF_8);
+                            maker.finish();
+                            sound = coming.pieces() > 0 ? coming : null;
                             break;
                         }
                     }
@@ -246,10 +344,10 @@ public final class Added {
             } catch (IOException e) {
                 LOG.info("Emotes: {}", e.toString());
             }
-            byte[] got = sound;
+            Sound got = sound;
             boolean goesOn = more;
             String why = sound == null && problem.isEmpty() ? "There is no sound in this file" : problem;
-            mc.execute(() -> done.done(why.isEmpty() ? got : null, goesOn, why));
+            mc.execute(() -> told.done(why.isEmpty() ? got : null, goesOn, why));
         });
     }
 

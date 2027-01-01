@@ -82,7 +82,10 @@ SOUND, PICTURE, VIDEO_SOUND = 1, 2, 3  # the first byte of what a player sends i
 SHOWS = ("", "webcam", "game", "world", "video")
 # A face someone made: what each of its 8x8 pixels is, colors of lids, brows and mouth, and how lively brows, eyes and mouth are
 FACE = re.compile(r"1[.ebm]{64}[0-9a-f]{18}[0-2]{3}[0-9a-c]?")
-EMOTE_FILE = 8 + (1 << 16) + 1500 * 323  # has to match PiEmote.java
+EMOTE_FILE = 8 + (1 << 16) + 1500 * 323  # the most that games before 1.29 take. A longer one is passed on while it comes in
+EMOTE_KEPT = 4 << 20  # longer ones are only passed on, and not kept
+EMOTE_LINES = 8  # long ones that come in at once
+EMOTE_JOIN = 4.0  # seconds in which everyone who wants a long one has to be there
 EMOTE_FILES = 32 << 20  # bytes of them kept at once, in memory only
 EMOTE_RATE = (8_000_000, 600_000)  # bytes of them to everyone together: at once, then per second
 PAGE_VIEWS = (60, 2)  # for one address: at once, then per second
@@ -133,6 +136,11 @@ def clean(text: Any, longest: int) -> str:
 
 class Refused(Exception):
     """Shown to the player."""
+
+
+def emote_name(digest: bytes) -> str:
+    """Emotes that players added are named after what is in them."""
+    return "my_" + "".join(chr(97 + (b >> 4)) + chr(97 + (b & 15)) for b in digest[:10])
 
 
 class Bucket:
@@ -216,7 +224,7 @@ class Socket:
         self.joiner = ws.Joiner(limit)
         self.limit = limit
 
-    async def receive(self, timeout: float = PING_SECONDS * 3) -> tuple:
+    async def receive(self, timeout: Optional[float] = PING_SECONDS * 3) -> tuple:
         while True:
             message = await asyncio.wait_for(self._frame(), timeout)
             if message is None:
@@ -250,6 +258,16 @@ class Socket:
         if not self.writer.is_closing():
             self.send(ws.CLOSE, struct.pack("!H", 1000) + why.encode()[:120])
             self.writer.close()
+
+
+class EmoteLine:
+    """An emote with a long sound, on its way from one player to all who wait for it."""
+
+    def __init__(self, size: int, expected: int) -> None:
+        self.size, self.expected = size, expected
+        self.takers: List[Socket] = []
+        self.ready = asyncio.Event()  # all of them are here
+        self.begun = False
 
 
 class Connection:
@@ -352,6 +370,7 @@ class FriendsServer:
         self.emotes: Dict[str, bytes] = {}  # the files of added ones, the one used last at the end
         self.emote_rate = Bucket(*EMOTE_RATE)
         self.emote_tickets: Dict[str, tuple] = {}  # secret -> (which one, whether we get it, until when)
+        self.emote_lines = 0
         self.emote_waiting: Dict[str, dict] = {}  # which one -> who waits for it, until when
         self.addresses: Counter = Counter()
         self.sign_ins: Dict[str, Bucket] = {}
@@ -1259,10 +1278,72 @@ class FriendsServer:
         if not asked and owner.emote_gifts.take():
             self._emote_ticket(owner, name, True)
 
-    def _emote_ticket(self, to: Connection, name: str, give: bool) -> None:
+    def _emote_ticket(self, to: Connection, name: str, give: Any) -> None:
+        """give: True to get it from them, False if we have it, or the EmoteLine that it comes through."""
         secret = secrets.token_urlsafe(24)
         self.emote_tickets[secret] = (name, give, time.monotonic() + TICKET_SECONDS)
-        to.send("emote_want" if give else "emote_file", id=name, ticket=secret)
+        to.send("emote_want" if give is True else "emote_file", id=name, ticket=secret)
+
+    def _emote_waiters(self, name: str) -> List[Connection]:
+        now = time.monotonic()
+        waiting = self.emote_waiting.pop(name, {})
+        return [c for c, end in waiting.items() if end > now and c in self.online.get(c.player, ())]
+
+    async def _emote_piece(self, piece: bytes, takers: List[Socket]) -> None:
+        """To all of them, no faster than our connection allows. Whoever can't keep up is left behind."""
+        while not self.emote_rate.take(len(piece) * max(1, len(takers))):
+            await asyncio.sleep(0.05)
+
+        async def give(taker: Socket) -> None:
+            try:
+                taker.send(ws.BINARY, piece)
+                await asyncio.wait_for(taker.writer.drain(), 30)
+            except (OSError, asyncio.TimeoutError):
+                taker.writer.close()
+
+        await asyncio.gather(*(give(t) for t in list(takers)))
+
+    async def _emote_line(self, giver: Socket, name: str, size: int) -> None:
+        """Nobody has to wait until all of it is here, and we don't have to keep it."""
+        if self.emote_lines >= EMOTE_LINES:
+            return giver.close("Too many at once")
+        waiting = self._emote_waiters(name)
+        line = EmoteLine(size, len(waiting))
+        for c in waiting:
+            self._emote_ticket(c, name, line)
+        self.emote_lines += 1
+        whole = False
+        try:
+            if waiting:
+                try:
+                    await asyncio.wait_for(line.ready.wait(), EMOTE_JOIN)
+                except asyncio.TimeoutError:
+                    pass  # the others don't wait for them
+            line.begun = True
+            kept, digest, got = bytearray(), hashlib.sha256(), 0
+            while got < size and line.takers:
+                kind, piece = await giver.receive()
+                if kind != ws.BINARY or got + len(piece) > size:
+                    return giver.close("That is another file")
+                digest.update(piece)
+                got += len(piece)
+                if size <= EMOTE_KEPT:
+                    kept += piece
+                await self._emote_piece(piece, line.takers)
+            whole = got == size and name == emote_name(digest.digest())
+            if whole and kept:
+                self._keep_emote(name, bytes(kept))
+            giver.close("Thank you" if whole else "Nobody waits for it")
+        finally:
+            self.emote_lines -= 1
+            line.begun = True
+            for taker in line.takers:  # they close it themselves once they have everything
+                asyncio.get_running_loop().call_later(30 if whole else 0, taker.writer.close)
+
+    def _keep_emote(self, name: str, file: bytes) -> None:
+        self.emotes[name] = file
+        while sum(map(len, self.emotes.values())) > EMOTE_FILES:
+            del self.emotes[next(iter(self.emotes))]
 
     async def _emote_file(self, socket: Socket) -> None:
         """One file, from a player or to one. Nothing of it is written to the disk."""
@@ -1271,35 +1352,42 @@ class FriendsServer:
         name, give, until = self.emote_tickets.pop(secret, ("", False, 0))
         if until < time.monotonic():
             return socket.close("Ticket not valid")
+        if isinstance(give, EmoteLine):
+            if give.begun:
+                return socket.close("It has begun already")
+            give.takers.append(socket)
+            socket.send(ws.TEXT, str(give.size).encode())
+            if len(give.takers) >= give.expected:
+                give.ready.set()
+            try:
+                await socket.receive(None)
+            finally:
+                give.takers.remove(socket)
+            return
         if not give:
             file = self.emotes.pop(name, None)
             if file is None:
                 return socket.close("It is gone")
             self.emotes[name] = file  # the last one to be forgotten
-            while not self.emote_rate.take(len(file)):
-                await asyncio.sleep(0.5)
             socket.send(ws.TEXT, str(len(file)).encode())
             for at in range(0, len(file), 1 << 15):
-                socket.send(ws.BINARY, file[at : at + (1 << 15)])
-                await asyncio.wait_for(socket.writer.drain(), 30)
+                await self._emote_piece(file[at : at + (1 << 15)], [socket])
             await socket.receive(30)  # they close it once they have everything
             return
-        if not size.isdecimal() or not 8 < int(size) <= EMOTE_FILE:
-            return socket.close("That is too big")
+        if not re.fullmatch(r"[0-9]{1,12}", size) or int(size) <= 8:
+            return socket.close("That is not an emote")
+        if int(size) > EMOTE_FILE:
+            return await self._emote_line(socket, name, int(size))
         file, most = bytearray(), int(size)
         async with asyncio.timeout(60):
             while len(file) < most:
                 kind, data = await socket.receive()
                 file += data if kind == ws.BINARY else b""
-        digest = hashlib.sha256(file).digest()[:10]
-        if len(file) != most or name != "my_" + "".join(chr(97 + (b >> 4)) + chr(97 + (b & 15)) for b in digest):
+        if len(file) != most or name != emote_name(hashlib.sha256(file).digest()):
             return socket.close("That is another file")
-        self.emotes[name] = bytes(file)
-        while sum(map(len, self.emotes.values())) > EMOTE_FILES:
-            del self.emotes[next(iter(self.emotes))]
-        for c, end in self.emote_waiting.pop(name, {}).items():
-            if end > time.monotonic() and c in self.online.get(c.player, ()):
-                self._emote_ticket(c, name, False)
+        self._keep_emote(name, bytes(file))
+        for c in self._emote_waiters(name):
+            self._emote_ticket(c, name, False)
         socket.close("Thank you")
 
     def _show_props(self, who: Connection, to: Connection) -> None:

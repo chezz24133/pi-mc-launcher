@@ -57,12 +57,12 @@ It is JSON, with notes allowed. Words go in quotes, and there is a comma between
 | Word | Needed | What it is |
 |---|---|---|
 | `name` | yes | What the button says, up to 20 letters |
-| `frames` | yes | The poses, in the order of their times. Up to 400 |
-| `length` | no | How many seconds one round takes, from 0.1 to 60. Without it, the time of the last frame |
+| `frames` | yes | The poses, in the order of their times. Up to 20,000 |
+| `length` | no | How many seconds one round takes, 0.1 at least and as many as you like. Without it, the time of the last frame |
 | `loop` | no | `true`: goes on until you move. `false` or left out: plays once |
 | `author` | no | Who made it, up to 32 letters |
 | `sound_start` | no | Where in the sound file to begin, in seconds. For the best part of a song |
-| `sound_length` | no | How many seconds of the sound to use, up to 30 |
+| `sound_length` | no | How many seconds of the sound to use. Without it, all of it |
 | `comment` | no | Anything you like |
 | `format` | no | `1`. Later versions of Pi Client may know a `2` |
 
@@ -152,14 +152,16 @@ with `"length": 2`.
 
 In **Add emote**, press **Choose a sound** and pick any file with sound in it: MP3, OGG, WAV, FLAC, M4A, Opus, and also videos. The launcher turns it into what the game needs, so you don't have to convert anything. Your file is only read, never changed.
 
-- Up to 30 seconds are used. Pick the part with `sound_start` and `sound_length` in the `.piemote` file:
+- It can be as long as you like, also a whole song or an hour. To use only a part, set `sound_start` and `sound_length` in the `.piemote` file:
 
   ```js
   "sound_start": 42.5,
   "sound_length": 8,
   ```
 
-- The sound begins with the emote and ends with it. In a loop it starts over when it is at its end, so it fits best if `sound_length` is as long as one round, or two, or four.
+- The sound begins with the emote and ends with it. **For a whole song, use `"loop": true`**: the moves go around until you move, and the song plays on over them. Without `loop`, it stops with the moves.
+- In a loop the sound starts over when it is at its end, so it fits best if it is as long as one round, or two, or four.
+- A minute of sound takes about 1 MB, on your disk and on the way to others.
 - To stay on the beat: 120 beats a minute are 0.5 seconds for each beat, 100 are 0.6. That is 60 divided by the beats.
 - Very loud sounds are turned down. How loud you hear them is set by *Jukebox/Note Blocks* in Minecraft's sound settings, and **Emote music** in the Pi Client menu turns them off.
 - It needs PiMC Launcher to start the game. With the .deb on Linux, MP3 and some others need `gstreamer1.0-libav` and `gstreamer1.0-plugins-good`, which `apt` installs along with it.
@@ -170,7 +172,7 @@ Only share sounds that you may share. Others hear them.
 
 Players with Pi Client and Friends on, on the same Minecraft server or in your party, see your emote and hear its sound, as with the built-in ones. They don't have to add it.
 
-For that, your game sends the emote with its sound through the friends server, but only when someone near needs it. The server keeps it in memory for a while and never writes it to a disk. The `name` and `author` in the file go along, so don't put anything private there. Your file names stay with you.
+For that, your game sends the emote with its sound through the friends server, but only when someone near needs it. The moves come first and the sound plays while the rest of it is still on its way. The server never writes it to a disk. It keeps short ones in memory for a while, and passes long ones on without keeping them. Players with a version before 1.29 only see and hear those with up to 30 seconds of sound. The `name` and `author` in the file go along, so don't put anything private there. Your file names stay with you.
 
 If you don't want to see or hear what others made, turn off **Emotes others added** in the Pi Client menu under *Client*.
 

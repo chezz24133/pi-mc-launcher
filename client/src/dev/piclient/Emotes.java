@@ -290,7 +290,7 @@ public final class Emotes {
             return;
         }
         Emote emote = Added.find(id);
-        long since = ticks - Math.clamp(milliseconds / 50, 0, 1_000_000);
+        long since = ticks - Math.clamp(milliseconds / 50, 0, Integer.MAX_VALUE);
         WAITING.remove(who);
         if (TEST) {
             LOG.info("Emote of {}: {}", who, id.isEmpty() ? "stop" : id);
@@ -344,6 +344,8 @@ public final class Emotes {
         tickedAt = System.nanoTime();
         if (ticks % ASK_EVERY == 0) {
             tellWhoIsNear(mc);
+            List.copyOf(WAITING.values()).forEach(w -> Added.ask(w.id)); // again, if it didn't come
+            Added.danced = PLAYING.values().stream().map(p -> p.emote.id()).collect(java.util.stream.Collectors.toUnmodifiableSet());
         }
         Playing mine = PLAYING.get(me());
         if (mine != null && (mine.over() || mc.player != null && moved(mc, mc.player))) {

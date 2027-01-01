@@ -91,8 +91,12 @@ final class Jingles {
             if (track.next >= count && !now.emote.loop) {
                 return;
             }
-            short[] samples = now.emote.soundPiece((int) (track.next % count));
-            float volume = now.volume * now.emote.gain;
+            int number = (int) (track.next % count);
+            if (number >= now.emote.sound.ready()) {
+                continue; // still on its way. It stays in time with the moves meanwhile
+            }
+            short[] samples = now.emote.sound.piece(number);
+            float volume = now.volume * now.emote.gain();
             for (int i = 0; i < samples.length; i++) {
                 samples[i] = (short) (samples[i] * volume);
             }

@@ -85,6 +85,7 @@ final class Wire implements WebSocket.Listener, AutoCloseable {
         }
         try {
             mine.get();
+            heard = System.nanoTime(); // nobody answers while a long file is on its way
         } catch (ExecutionException e) {
             throw new IOException(e.getCause());
         }

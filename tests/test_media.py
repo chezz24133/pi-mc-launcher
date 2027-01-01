@@ -13,8 +13,10 @@ import tempfile
 import threading
 import time
 import unittest
+import wave
 import zipfile
 from pathlib import Path
+from typing import List, Tuple
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -204,7 +206,7 @@ class Playing(unittest.TestCase):
         got = {}
         while out:
             kind, size = struct.unpack(">BI", out[:5])
-            got[kind], out = out[5 : 5 + size], out[5 + size :]
+            got[kind], out = got.get(kind, b"") + out[5 : 5 + size], out[5 + size :]
         return len(got.get(media.SOUND, b"")) / 2 / media.EMOTE_RATE, got.get(media.END), got.get(media.NOTE, b"").decode()
 
     def test_sounds_for_emotes(self) -> None:
@@ -307,6 +309,48 @@ class Line(unittest.TestCase):
         self.assertEqual({media.jpeg_size(jpeg) for _, jpeg in pictures}, {(320, 180)})
         self.assertLess(max(len(jpeg) for _, jpeg in pictures[-5:]), 25_000)
 
+
+@needs_gstreamer
+class EmoteSounds(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file = Path(folder.name) / "song.wav"
+        with wave.open(str(self.file), "wb") as out:  # five minutes
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(8000)
+            out.writeframes(array.array("h", [9000 if i // 10 % 2 else -9000 for i in range(8000)]).tobytes() * 300)
+
+    def ask(self, start: str, seconds: str) -> Tuple[List[tuple], float]:
+        """What the game gets when it asks for a sound."""
+        code = "from pi_mc_launcher import media; raise SystemExit(media.emote_sound_for_game())"
+        env = {**os.environ, "PYTHONPATH": str(Path(media.__file__).parents[1])}
+        lines = f"{self.file}\n{start}\n{seconds}\n".encode()
+        out = subprocess.run([sys.executable, "-c", code], input=lines, capture_output=True, env=env, timeout=60, check=True).stdout
+        packets, at = [], 0
+        while at < len(out):
+            kind, size = struct.unpack_from(">BI", out, at)
+            packets.append((kind, out[at + 5 : at + 5 + size]))
+            at += 5 + size
+        sound = sum(len(data) for kind, data in packets if kind == media.SOUND)
+        return packets, sound / 2 / media.EMOTE_RATE
+
+    def test_all_of_a_long_one(self) -> None:
+        packets, seconds = self.ask("0", "0")
+        self.assertAlmostEqual(seconds, 300, delta=0.2)
+        self.assertEqual(packets[-1], (media.END, b""))
+        self.assertGreater(len(packets), 100)  # bit by bit, so nobody has to keep all of it
+        self.assertLess(max(len(data) for _, data in packets), 1 << 20)
+
+    def test_a_part(self) -> None:
+        packets, seconds = self.ask("100.5", "45")
+        self.assertAlmostEqual(seconds, 45, delta=0.001)
+        self.assertEqual(packets[-1], (media.END, b"more"))
+        packets, seconds = self.ask("290", "45")
+        self.assertAlmostEqual(seconds, 10, delta=0.2)
+        self.assertEqual(packets[-1], (media.END, b""))
+        self.assertEqual(self.ask("400", "0")[0], [(media.NOTE, b"The sound is over before its start")])
 
 if __name__ == "__main__":
     unittest.main()

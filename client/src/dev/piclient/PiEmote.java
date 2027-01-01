@@ -5,8 +5,12 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import java.io.DataInputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -26,12 +30,12 @@ final class PiEmote {
     static final int RATE = 32_000;
     static final int PACKET = 640; // samples
     static final int PIECE = Adpcm.HEAD + PACKET / 2; // bytes of sound for that many
-    static final int LONGEST_SOUND = 30; // seconds
-    static final int MOST_TEXT = 1 << 16;
-    static final int MOST = 8 + MOST_TEXT + LONGEST_SOUND * RATE / PACKET * PIECE; // has to match EMOTE_FILE in friends_server.py
+    static final int MOST_TEXT = 2 << 20;
+    private static final int LONGEST = 1_000_000; // seconds, more than eleven days: nobody is there to see the end
     static final int LONGEST_NAME = 20;
+    private static final int PART = 1 << 15;
     private static final int MAGIC = 0x50494531; // PIE1
-    private static final int MOST_FRAMES = 400;
+    private static final int MOST_FRAMES = 20_000;
     private static final Set<String> KEYS = Set.of("format", "name", "author", "comment", "loop", "length", "sound_start", "sound_length", "frames");
     private static final double LOUD = 4500; // louder sounds are turned down to this, on average
     private static final Pattern PLACE = Pattern.compile("line (\\d+) column \\d+");
@@ -68,19 +72,19 @@ final class PiEmote {
     final boolean loop;
     final double length; // seconds
     final double soundStart; // seconds of the sound file to leave out
-    final double soundLength;
-    final float gain;
+    final double soundLength; // seconds of it to use, or 0 for all of it
     final byte[] text;
-    final byte[] sound; // pieces of PIECE bytes, or none
+    final Sound sound;
     final String id;
     final Emote emote;
     private final Map<Part, List<Key>> tracks = new EnumMap<>(Part.class);
 
-    private PiEmote(byte[] text, byte[] sound) throws Problem {
+    /** id: null to work it out, which takes longer the longer the sound is. */
+    PiEmote(byte[] text, Sound sound, String id) throws Problem {
         this.text = text;
         this.sound = sound;
         if (text.length > MOST_TEXT) {
-            throw new Problem("The file is too big, 64 KB at most");
+            throw new Problem("The file is too big, 2 MB at most");
         }
         JsonObject all = json(new String(text, StandardCharsets.UTF_8));
         for (String key : all.keySet()) {
@@ -97,9 +101,9 @@ final class PiEmote {
         }
         author = words(all, "author", 32);
         loop = yes(all, "loop");
-        soundStart = all.has("sound_start") ? number(all.get("sound_start"), "sound_start", 600) : 0;
-        soundLength = all.has("sound_length") ? number(all.get("sound_length"), "sound_length", LONGEST_SOUND) : LONGEST_SOUND;
-        if (soundStart < 0 || soundLength < 0.1) {
+        soundStart = all.has("sound_start") ? number(all.get("sound_start"), "sound_start", LONGEST) : 0;
+        soundLength = all.has("sound_length") ? number(all.get("sound_length"), "sound_length", LONGEST) : 0;
+        if (soundStart < 0 || all.has("sound_length") && soundLength < 0.1) {
             throw new Problem(soundStart < 0 ? "sound_start can't be below 0" : "sound_length has to be 0.1 at least");
         }
         List<JsonObject> frames = frames(all);
@@ -107,23 +111,26 @@ final class PiEmote {
         for (int i = 0; i < frames.size(); i++) {
             last = read(frames.get(i), "Frame " + (i + 1) + ": ", i == 0 ? -1 : last);
         }
-        length = all.has("length") ? number(all.get("length"), "length", 60) : last;
+        length = all.has("length") ? number(all.get("length"), "length", LONGEST) : last;
         if (length < 0.1 || length < last) {
             throw new Problem(length < last ? "The last frame is after the \"length\"" : "It has to take 0.1 seconds at least. Set a \"length\"");
         }
-        gain = gain();
-        id = id(pack());
-        emote = new Emote(id, name, Emote.Kind.ADDED, loop ? 0 : (int) Math.ceil(length * 20), Tune.SILENT,
+        this.id = id == null ? id() : id;
+        emote = new Emote(this.id, name, Emote.Kind.ADDED, loop ? 0 : (int) Math.ceil(length * 20), Tune.SILENT,
                 (p, beat, part) -> pose(p, beat * Tune.SILENT.beatTicks() / 20));
     }
 
     static PiEmote read(byte[] text) throws Problem {
-        return new PiEmote(text, new byte[0]);
+        return new PiEmote(text, Sound.NONE, null);
     }
 
-    /** sound: as {@link #pieces} made it. */
-    PiEmote with(byte[] sound) throws Problem {
-        return new PiEmote(text, sound);
+    PiEmote with(Sound sound, String id) throws Problem {
+        return new PiEmote(text, sound, id);
+    }
+
+    /** How many seconds of its sound can be heard, or 0 for all of it. One that plays once stops with the moves. */
+    double soundWanted() {
+        return loop ? soundLength : soundLength == 0 ? length : Math.min(length, soundLength);
     }
 
     // Reading
@@ -165,7 +172,7 @@ final class PiEmote {
         if (!frame.has("time")) {
             throw new Problem(where + "it needs a \"time\"");
         }
-        double time = number(frame.get("time"), where + "time", 60);
+        double time = number(frame.get("time"), where + "time", LONGEST);
         if (time < 0 || time <= after) {
             throw new Problem(where + (time < 0 ? "the time can't be below 0" : "its time has to be later than that of the one before"));
         }
@@ -296,9 +303,14 @@ final class PiEmote {
 
     /** Between the frames that name this part. In a loop, the last one leads back to the first. */
     private double[] at(List<Key> keys, double t) {
-        int next = 0;
-        while (next < keys.size() && keys.get(next).time <= t) {
-            next++;
+        int next = 0; // the first one after t
+        for (int end = keys.size(); next < end;) {
+            int middle = (next + end) / 2;
+            if (keys.get(middle).time <= t) {
+                next = middle + 1;
+            } else {
+                end = middle;
+            }
         }
         Key first = keys.getFirst();
         Key last = keys.getLast();
@@ -330,67 +342,88 @@ final class PiEmote {
 
     // Sound
 
-    /** samples: one side, 16 bits, {@link #RATE} of them a second. */
-    static byte[] pieces(short[] samples) {
-        int count = Math.min((samples.length + PACKET - 1) / PACKET, LONGEST_SOUND * RATE / PACKET);
-        byte[] out = new byte[count * PIECE];
-        Adpcm coder = new Adpcm();
-        for (int i = 0; i < count; i++) {
-            System.arraycopy(coder.encode(Arrays.copyOfRange(samples, i * PACKET, (i + 1) * PACKET)), 0, out, i * PIECE, PIECE);
-        }
-        return out;
-    }
-
     /** So that nobody can shout at the others. */
-    private float gain() {
-        double sum = 0;
-        int count = soundPieces();
-        for (int i = 0; i < count; i++) {
-            for (short s : soundPiece(i)) {
-                sum += (double) s * s;
-            }
-        }
-        return count == 0 ? 1 : (float) Math.min(1, LOUD / Math.sqrt(sum / count / PACKET + 1));
+    float gain() {
+        return (float) Math.min(1, LOUD / Math.sqrt(sound.power() + 1));
     }
 
     int soundPieces() {
-        return sound.length / PIECE;
-    }
-
-    short[] soundPiece(int number) {
-        return Adpcm.decode(Arrays.copyOfRange(sound, number * PIECE, (number + 1) * PIECE), 0);
+        return sound.pieces();
     }
 
     // The way it is kept and sent: the text as it was written, then the sound
 
-    byte[] pack() {
-        return ByteBuffer.allocate(8 + text.length + sound.length).putInt(MAGIC).putInt(text.length).put(text).put(sound).array();
+    interface Out {
+        void take(byte[] data, int size) throws IOException, InterruptedException;
     }
 
-    static PiEmote unpack(byte[] data) throws Problem {
-        ByteBuffer in = ByteBuffer.wrap(data);
-        if (data.length < 8 || data.length > MOST || in.getInt() != MAGIC) {
+    long size() {
+        return 8L + text.length + sound.bytes();
+    }
+
+    /** All of it, in parts that fit into one message. */
+    void write(Out out) throws IOException, InterruptedException {
+        byte[] start = ByteBuffer.allocate(8 + text.length).putInt(MAGIC).putInt(text.length).put(text).array();
+        for (int at = 0; at < start.length; at += PART) {
+            byte[] part = Arrays.copyOfRange(start, at, Math.min(start.length, at + PART));
+            out.take(part, part.length);
+        }
+        for (long at = 0; at < sound.bytes(); at += PART) {
+            byte[] part = sound.read(at, (int) Math.min(PART, sound.bytes() - at));
+            out.take(part, part.length);
+        }
+    }
+
+    /** One that was written into a file. id: null if its name doesn't say. */
+    static PiEmote open(Path path, String id) throws Problem, IOException {
+        byte[] text;
+        try (DataInputStream in = new DataInputStream(Files.newInputStream(path))) {
+            long size = Files.size(path);
+            byte[] start = in.readNBytes(8);
+            text = in.readNBytes(textSize(start, size));
+        }
+        return new PiEmote(text, Sound.in(path, 8 + text.length), id);
+    }
+
+    /** start: the first 8 bytes. all: how many there are in the end. */
+    static int textSize(byte[] start, long all) throws Problem {
+        ByteBuffer in = ByteBuffer.wrap(start);
+        if (start.length < 8 || in.getInt() != MAGIC) {
             throw new Problem("That is not an emote");
         }
         int size = in.getInt();
-        if (size < 0 || size > in.remaining() || (in.remaining() - size) % PIECE != 0) {
+        if (size < 0 || size > MOST_TEXT || size > all - 8 || (all - 8 - size) % PIECE != 0) {
             throw new Problem("That emote is damaged");
         }
-        return new PiEmote(Arrays.copyOfRange(data, 8, 8 + size), Arrays.copyOfRange(data, 8 + size, data.length));
+        return size;
     }
 
-    /** Made from the contents, so nobody can pass off one emote as another. Only letters, as older servers want it. */
-    static String id(byte[] packed) {
+    static MessageDigest hash() {
         try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(packed);
-            StringBuilder id = new StringBuilder("my_");
-            for (int i = 0; i < 10; i++) {
-                id.append((char) ('a' + (hash[i] >> 4 & 15))).append((char) ('a' + (hash[i] & 15)));
-            }
-            return id.toString();
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e); // every Java has it
         }
+    }
+
+    private String id() {
+        MessageDigest hash = hash();
+        try {
+            write((data, size) -> hash.update(data, 0, size));
+        } catch (IOException | InterruptedException e) {
+            throw new IllegalStateException(e); // nothing here waits
+        }
+        return id(hash);
+    }
+
+    /** Made from the contents, so nobody can pass off one emote as another. Only letters, as older servers want it. */
+    static String id(MessageDigest contents) {
+        byte[] hash = contents.digest();
+        StringBuilder id = new StringBuilder("my_");
+        for (int i = 0; i < 10; i++) {
+            id.append((char) ('a' + (hash[i] >> 4 & 15))).append((char) ('a' + (hash[i] & 15)));
+        }
+        return id.toString();
     }
 
     static boolean isId(String id) {

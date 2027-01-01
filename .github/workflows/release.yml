@@ -51,7 +51,7 @@ jobs:
           cmp docs/examples/my-emote.piemote client/resources/assets/piclient/my-emote.piemote
           jars="$(ls build/client-cache/joml-1*.jar | head -1):build/client-cache/gson-2.13.2.jar"
           javac --release 21 -proc:none -cp "$jars" -d build/piemotes \
-            client/src/dev/piclient/{Pose,Joint,Hand,Tune,Emote,Adpcm,PiEmote}.java tests/{EmoteCheck,PiEmoteCheck,PiEmotePictures}.java
+            client/src/dev/piclient/{Pose,Joint,Hand,Tune,Emote,Adpcm,Sound,PiEmote}.java tests/{EmoteCheck,PiEmoteCheck,PiEmotePictures}.java
           java -Djava.awt.headless=true -cp "$jars:build/piemotes" dev.piclient.PiEmoteCheck docs/examples/*.piemote
       - name: Throw the players of the lobby around
         run: |

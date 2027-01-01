@@ -36,6 +36,7 @@ public final class PiClient {
         }
         sprinting = sprint;
         Places.tick(mc);
+        FreeLook.tick(mc);
         Friends.tick(mc);
         ServerMods.tick(mc);
         Where.tick(mc);

@@ -8,6 +8,7 @@ Needs Xvfb, xdotool, ImageMagick, Java 25 and about 6 GB of free memory. Mojang 
 from __future__ import annotations
 
 import functools
+import json
 import os
 import queue
 import re
@@ -41,6 +42,7 @@ friends.prove_login = functools.partial(friends.prove_login, url=f"http://127.0.
 LOADED = r"Sound engine started|Created: .*blocks\.png-atlas"  # there may be no sound device
 BROKEN = r"BackendCreationException: Failed.*|---- Minecraft Crash Report ----"
 processes: List[subprocess.Popen] = []
+FEATURES = {"MUSIC": True}
 
 
 def serve_video() -> None:
@@ -103,7 +105,7 @@ class Game:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "options.txt").write_text(OPTIONS)
         (folder / "config").mkdir(exist_ok=True)
-        (folder / "config/pi-client.json").write_text('{"features": {"MUSIC": true}}')
+        (folder / "config/pi-client.json").write_text(json.dumps({"features": FEATURES}))
         profile.env_vars = f"DISPLAY={self.display} {DRIVER} LP_NUM_THREADS=2 PIMC_TEST_LOCAL=1"
         cfg = LauncherConfig(friends=True, friends_server=URL)
         flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true", *more]

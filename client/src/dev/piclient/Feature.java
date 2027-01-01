@@ -37,6 +37,7 @@ public enum Feature {
 
     ZOOM(Tab.CLIENT, "Zoom", "Hold the zoom key to look closer, scroll to change how close", true),
     SPRINT(Tab.CLIENT, "Always sprint", "Sprint without holding the sprint key", false),
+    FREE_LOOK(Tab.CLIENT, "Look all the way around", "Look past straight up and down, until you are upside down", false),
     FULLBRIGHT(Tab.CLIENT, "Full brightness", "See in the dark. Some servers don't allow this", false),
     LOW_FIRE(Tab.CLIENT, "Hide fire overlay", "No flames across the screen while burning", false),
     NO_HURT_TILT(Tab.CLIENT, "No damage shake", "The camera doesn't tilt when you are hit", false),

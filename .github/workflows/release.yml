@@ -266,7 +266,7 @@ jobs:
       fail-fast: false
       matrix:
         mc: ["26.4.1", "26.3", "1.21.11"]
-        what: [two_players, call_of_two, modded_world, lobby, play_here, added_emotes]
+        what: [two_players, call_of_two, modded_world, lobby, play_here, added_emotes, free_look]
         include: # Fresh Moves: a resource pack that gives players another body
           - { mc: "26.3", what: added_emotes, mods: "sodium iris 3dskinlayers entity-model-features pack:BX6pU42f" }
     steps:

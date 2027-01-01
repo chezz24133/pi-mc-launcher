@@ -204,7 +204,8 @@ class FriendsServerTest(unittest.TestCase):
 
         refused("Ann", "")  # not set up
         key = self.dev_key("Ann")
-        self.assertEqual((Path(self.folder.name) / dev_menu.FILE).stat().st_mode & 0o777, 0o600)
+        if sys.platform != "win32":  # which has no such thing. The server runs on Linux
+            self.assertEqual((Path(self.folder.name) / dev_menu.FILE).stat().st_mode & 0o777, 0o600)
         self.assertGreater(len(key), 200)
         refused("Bob", key)  # a stolen menu
         refused("Ann", "x" * 256)  # a menu someone made, on her account
@@ -685,8 +686,8 @@ class FriendsServerTest(unittest.TestCase):
                     length = int(data)
                 else:
                     got += data
-        except Closed as why:
-            self.why = str(why)
+        except (Closed, OSError):  # refused, maybe while this was still sending
+            pass
         finally:
             line.close()
         return got

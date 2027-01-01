@@ -53,7 +53,7 @@ def choose_file(game: two.Game, path: Path) -> None:
 
     found = two.wait("the system's file window opens", window, 20)
     time.sleep(2)
-    game.tool("windowfocus", found, "sleep", "0.5", "type", "--delay", "60", str(path))
+    game.tool("windowfocus", found, "sleep", "0.5", "type", "--delay", "60", str(path), "sleep", "0.5", "key", "shift+End", "Delete")  # what it filled in by itself
     time.sleep(1)
     game.shot("2-file-window")
     game.key("Return")
@@ -62,6 +62,7 @@ def choose_file(game: two.Game, path: Path) -> None:
 def play(mc: str) -> None:
     sound = two.ROOT / "my sound.wav"
     subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", str(sound), "synth", "40", "sine", str(PITCH), "gain", "-3"], check=True)
+    os.environ["BROWSER"] = "true"  # or the folder of the example covers the game
     two.serve_friends()
     time.sleep(2)
     ann, bob = two.Launcher("Ann"), two.Launcher("Bob")

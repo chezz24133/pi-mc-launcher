@@ -44,6 +44,7 @@ public final class AddEmoteScreen extends BaseScreen {
     private long soundTime = -1;
     private long since;
     private int ticks;
+    private boolean listed;
     private static boolean choosing; // the window stays open when this screen closes
 
     public AddEmoteScreen() {
@@ -249,7 +250,7 @@ public final class AddEmoteScreen extends BaseScreen {
             ((Emotes.Holder) s).piclient$look(new Emotes.Look(whole.emote.pose(age() * 20), 1));
         }
         AvatarRenderState all = Lobby.standing(skin, now);
-        ((Emotes.Holder) all).piclient$cast(List.of(new Lobby.Actor(s, Lobby.under(new AvatarRenderState(), s), 0, -1.0f, 0, 0.9f)));
+        ((Emotes.Holder) all).piclient$cast(List.of(new Lobby.Actor(s, Lobby.under(new AvatarRenderState(), s), 0, -0.2f, 0, 0.9f)));
         g.players(all, (y2 - y1) / 2.9f, x1, y1, x2, y2);
     }
 
@@ -288,12 +289,14 @@ public final class AddEmoteScreen extends BaseScreen {
             list.add(new Button(x + w - 50, y, 50, ROW, "No sound", false, "Without a sound", this::noSound));
         }
         int bottom = top() + panelH() - 36;
-        int third = (panelW() - 16 - 3 * GAP) / 4;
-        list.add(new Button(x, bottom, third, ROW, "How to make one", false, "Opens the guide in your browser", () -> ConfirmLinkScreen.confirmLinkNow(this, GUIDE)));
-        list.add(new Button(x + third + GAP, bottom, third, ROW, "Example", false, "Puts a file to start from into the folder my-emotes", this::example));
-        list.add(new Button(x + 2 * (third + GAP), bottom, third, ROW, "Back", false, "", () -> Compat.setScreen(minecraft, new EmoteScreen())));
+        int guide = 92;
+        int third = (panelW() - 16 - 3 * GAP - guide) / 3;
+        int next = x + guide + GAP;
+        list.add(new Button(x, bottom, guide, ROW, "How to make one", false, "Opens the guide in your browser", () -> ConfirmLinkScreen.confirmLinkNow(this, GUIDE)));
+        list.add(new Button(next, bottom, third, ROW, "Example", false, "Puts a file to start from into the folder my-emotes", this::example));
+        list.add(new Button(next + third + GAP, bottom, third, ROW, "Back", false, "", () -> Compat.setScreen(minecraft, new EmoteScreen())));
         boolean ready = whole != null && !reading;
-        list.add(new Button(x + 3 * (third + GAP), bottom, third, ROW, "Add", ready, ready ? "Puts it into your emotes" : "Choose a file first", this::add));
+        list.add(new Button(next + 2 * (third + GAP), bottom, third, ROW, "Add", ready, ready ? "Puts it into your emotes" : "Choose a file first", this::add));
         return list;
     }
 
@@ -335,8 +338,8 @@ public final class AddEmoteScreen extends BaseScreen {
         }
         preview(g, x + wide() + 8, top() + 22, x + panelW() - 16, bottom - 42);
         g.text(font, font.plainSubstrByWidth(help, panelW() - 16), x, bottom - 13, theme.quietText(), false);
-        if (TEST && ticks == 5) {
-            ticks++;
+        if (TEST && ticks >= 5 && !listed) {
+            listed = true;
             buttons().forEach(b -> LOG.info("Add emote button: {} {} {}", b.label(), b.x() + b.w() / 2, b.y() + b.h() / 2));
         }
     }

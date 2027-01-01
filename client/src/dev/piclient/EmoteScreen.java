@@ -11,13 +11,21 @@ public final class EmoteScreen extends BaseScreen {
     private static final int ROW = 18;
     private static final int GAP = 4;
     private static final int COLUMNS = 3;
-    private static final String[] TABS = {"Favorites", "Dances", "Tricks", "Moods"};
+    private static final String[] TABS = {"Favorites", "Dances", "Tricks", "Moods", "Added"};
+
+    private static final int ADDED = TABS.length - 1;
+    private static final int CROSS = 14; // how wide the x of an added one is
 
     private static int tab;
     private int scroll;
+    private String deleting = ""; // asked about once already
 
     public EmoteScreen() {
         super("Emotes");
+    }
+
+    static void showAdded() {
+        tab = ADDED;
     }
 
     private int panelW() {
@@ -48,23 +56,44 @@ public final class EmoteScreen extends BaseScreen {
     private Button button(Emote e, int index) {
         int w = (panelW() - 16 - (COLUMNS - 1) * GAP) / COLUMNS;
         int number = Settings.EMOTES.indexOf(e.id()) + 1;
+        boolean added = tab == ADDED;
+        if (e.id().equals(deleting)) {
+            return new Button(left() + index % COLUMNS * (w + GAP), top() + 48 + (index / COLUMNS - scroll) * (ROW + 2), w, ROW,
+                    "Delete it?", true, "Click the x again to delete it, or the name to keep it", () -> deleting = "");
+        }
         String label = number > 0 && number < 10 ? number + "  " + e.title() : e.title();
         String about = number > 0 ? "Right click: take it out of your favorites" : "Right click: add it to your favorites";
         return new Button(left() + index % COLUMNS * (w + GAP), top() + 48 + (index / COLUMNS - scroll) * (ROW + 2), w, ROW,
-                font.plainSubstrByWidth(label, w - 4), tab > 0 && number > 0, about, () -> play(e));
+                font.plainSubstrByWidth(label, w - 4 - (added ? 2 * CROSS : 0)), tab > 0 && number > 0, about, () -> play(e));
     }
 
     private List<Button> tabs() {
         List<Button> list = new ArrayList<>();
-        int w = (panelW() - 16 - 3 * GAP) / 4;
+        int w = (panelW() - 16 - (TABS.length - 1) * GAP) / TABS.length;
         for (int i = 0; i < TABS.length; i++) {
             int to = i;
             list.add(new Button(left() + i * (w + GAP), top() + 22, w, ROW, TABS[i], i == tab, "", () -> {
                 tab = to;
                 scroll = 0;
+                deleting = "";
             }));
         }
+        list.add(new Button(left() + panelW() - 16 - 70, top() + panelH() - 20, 70, 16, "Add emote", tab == ADDED, "Your own, from a .piemote file",
+                () -> Compat.setScreen(minecraft, new AddEmoteScreen())));
         return list;
+    }
+
+    private boolean onCross(Button b, double mx, double my) {
+        return tab == ADDED && b.has(mx, my) && mx >= b.x() + b.w() - CROSS;
+    }
+
+    private void cross(Emote e) {
+        if (e.id().equals(deleting)) {
+            Added.delete(e.id());
+            deleting = "";
+        } else {
+            deleting = e.id();
+        }
     }
 
     private boolean shows(int index) {
@@ -89,9 +118,10 @@ public final class EmoteScreen extends BaseScreen {
         g.text(font, "Emotes", x, top() + 7, theme.accent(), false);
         String seen = minecraft.level == null && Friends.connected() ? "Your party sees them" : !Friends.connected() ? "Only you see them until Friends is on" : Feature.PEERS.on() ? "Everyone here with Pi Client sees them" : "Only you see them";
         g.text(font, seen, x + panelW() - 16 - font.width(seen), top() + 7, theme.quietText(), false);
-        String about = minecraft.level == null ? "Press a number for a favorite" : "Press a number for a favorite. Move to stop";
+        String about = minecraft.level == null ? "Number keys: favorites" : "Number keys: favorites. Move to stop";
         for (Button b : tabs()) {
             b.draw(g, font, b.has(mx, my));
+            about = b.has(mx, my) && !b.about().isEmpty() ? b.about() : about;
         }
         List<Emote> emotes = emotes();
         int rows = (emotes.size() + COLUMNS - 1) / COLUMNS;
@@ -102,10 +132,15 @@ public final class EmoteScreen extends BaseScreen {
                 boolean hover = b.has(mx, my);
                 b.draw(g, font, hover);
                 about = hover ? b.about() : about;
+                if (tab == ADDED) {
+                    boolean on = onCross(b, mx, my);
+                    g.text(font, "x", b.x() + b.w() - 9, b.y() + 5, on ? 0xFFFF6B6B : theme.quietText(), false);
+                    about = on && deleting.isEmpty() ? "Delete it" : about;
+                }
             }
         }
         if (emotes.isEmpty()) {
-            g.text(font, "Right click an emote to keep it here", x, top() + 53, theme.quietText(), false);
+            g.text(font, tab == ADDED ? "Make your own emotes, or add those of friends" : "Right click an emote to keep it here", x, top() + 53, theme.quietText(), false);
         }
         if (rows > visibleRows()) {
             int track = visibleRows() * (ROW + 2) - 2;
@@ -113,7 +148,7 @@ public final class EmoteScreen extends BaseScreen {
             int barY = top() + 48 + (track - bar) * scroll / (rows - visibleRows());
             g.fill(x + panelW() - 14, barY, x + panelW() - 11, barY + bar, theme.accent());
         }
-        g.text(font, about, x, bottom - 13, theme.quietText(), false);
+        g.text(font, font.plainSubstrByWidth(about, panelW() - 16 - 74), x, bottom - 15, theme.quietText(), false);
     }
 
     @Override
@@ -135,7 +170,11 @@ public final class EmoteScreen extends BaseScreen {
         for (int i = 0; i < emotes.size(); i++) {
             Emote e = emotes.get(i);
             if (shows(i) && button(e, i).has(event.x(), event.y())) {
-                if (left) {
+                if (left && onCross(button(e, i), event.x(), event.y())) {
+                    cross(e);
+                } else if (left && e.id().equals(deleting)) {
+                    deleting = "";
+                } else if (left) {
                     play(e);
                 } else if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && !Settings.EMOTES.remove(e.id())) {
                     Settings.EMOTES.add(e.id());

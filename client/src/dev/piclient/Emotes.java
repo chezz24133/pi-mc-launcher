@@ -137,6 +137,10 @@ public final class Emotes {
 
     private static boolean asked;
     private static final Map<UUID, Playing> PLAYING = new HashMap<>();
+    private static final Map<UUID, Waiting> WAITING = new HashMap<>(); // for emotes that are still on their way
+
+    private record Waiting(String id, long since) {}
+
     private static Set<UUID> here = Set.of();
     private static Set<UUID> told = Set.of();
     private static long ticks;
@@ -156,6 +160,7 @@ public final class Emotes {
     /** Also when the party changes. */
     static void forgetStrangers() {
         PLAYING.keySet().removeIf(id -> !here.contains(id) && !Friends.inParty(id) && !isMe(id));
+        WAITING.keySet().removeIf(id -> !here.contains(id) && !Friends.inParty(id));
     }
 
     static UUID me() {
@@ -269,17 +274,31 @@ public final class Emotes {
 
     /** Someone else started or stopped one. */
     static void shown(UUID who, String id, long milliseconds) {
-        Emote emote = Emote.ALL.get(id);
         if (isMe(who)) {
             return;
         }
+        Emote emote = Added.find(id);
+        long since = ticks - Math.clamp(milliseconds / 50, 0, 1_000_000);
+        WAITING.remove(who);
         if (TEST) {
             LOG.info("Emote of {}: {}", who, id.isEmpty() ? "stop" : id);
         }
         if (emote == null || !here.contains(who) && !Friends.inParty(who)) { // also one from a newer version
             PLAYING.remove(who);
+            if (emote == null && (here.contains(who) || Friends.inParty(who)) && Added.ask(id)) {
+                WAITING.put(who, new Waiting(id, since));
+            }
         } else {
-            PLAYING.put(who, new Playing(emote, ticks - Math.clamp(milliseconds / 50, 0, 1_000_000)));
+            PLAYING.put(who, new Playing(emote, since));
+        }
+    }
+
+    /** An emote of someone else has arrived. */
+    static void came(String id) {
+        for (Map.Entry<UUID, Waiting> waiting : List.copyOf(WAITING.entrySet())) {
+            if (waiting.getValue().id.equals(id)) {
+                shown(waiting.getKey(), id, (ticks - waiting.getValue().since) * 50);
+            }
         }
     }
 
@@ -306,6 +325,7 @@ public final class Emotes {
             cameraBefore = null;
         }
         if (mc.isPaused()) {
+            Jingles.now(List.of());
             return;
         }
         ticks++;
@@ -318,14 +338,23 @@ public final class Emotes {
             stop(mc);
         }
         PLAYING.values().removeIf(Playing::over);
+        List<Jingles.Now> jingles = new ArrayList<>();
+        if (Compat.screen(mc) instanceof AddEmoteScreen screen) { // what you try out now, and nothing else
+            Jingles.Now trying = screen.playing();
+            Jingles.now(trying == null ? jingles : List.of(new Jingles.Now(trying.who(), trying.emote(), trying.age(),
+                    trying.volume() * mc.options.getFinalSoundSourceVolume(SoundSource.RECORDS))));
+            return;
+        }
         if (Feature.EMOTE_SOUND.on() && mc.player != null) {
-            playMusic(mc);
+            playMusic(mc, jingles);
         } else if (Feature.EMOTE_SOUND.on() && Lobby.open()) {
             PLAYING.values().stream().map(p -> p.emote).distinct().limit(MOST_BANDS).forEach(emote -> {
                 Playing playing = PLAYING.values().stream().filter(p -> p.emote == emote).findFirst().orElseThrow();
                 emote.tune().play((int) playing.age(0), emote.endless(), (voice, note) -> note(mc, null, voice, note));
+                jingle(mc, jingles, "lobby " + emote.id(), playing, 0.7f);
             });
         }
+        Jingles.now(jingles);
     }
 
     static boolean dances(UUID id) {
@@ -333,7 +362,7 @@ public final class Emotes {
     }
 
     /** The closest ones. Two players with the same emote don't play it twice. */
-    private static void playMusic(Minecraft mc) {
+    private static void playMusic(Minecraft mc, List<Jingles.Now> jingles) {
         List<Player> bands = new ArrayList<>();
         for (Player player : mc.level.players()) {
             if (PLAYING.containsKey(player.getUUID()) && player.distanceTo(mc.player) < HEARD) {
@@ -346,6 +375,19 @@ public final class Emotes {
             Playing playing = PLAYING.get(player.getUUID());
             if (heard.size() < MOST_BANDS && heard.add(playing.emote)) {
                 playing.emote.tune().play((int) playing.age(0), playing.emote.endless(), (voice, note) -> note(mc, player, voice, note));
+                jingle(mc, jingles, player.getUUID().toString(), playing, (float) (1 - player.distanceTo(mc.player) / HEARD));
+            }
+        }
+    }
+
+    /** The sound of an added emote, if this is one with a sound. */
+    private static void jingle(Minecraft mc, List<Jingles.Now> jingles, String who, Playing playing, float near) {
+        PiEmote added = playing.emote.kind() == Emote.Kind.ADDED ? Added.get(playing.emote.id()) : null;
+        float volume = near * mc.options.getFinalSoundSourceVolume(SoundSource.RECORDS);
+        if (added != null && added.soundPieces() > 0 && volume > 0) {
+            jingles.add(new Jingles.Now(who, added, playing.age(0) * 50, volume));
+            if (TEST && TOLD.add("sound " + added.id)) {
+                LOG.info("Emote sound: {}", added.id);
             }
         }
     }

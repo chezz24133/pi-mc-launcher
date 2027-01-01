@@ -31,7 +31,7 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 - See who is online, chat, make a party and join each other's worlds with one click. See [Friends](#friends).
 - Public parties that anyone can join. When the leader joins a server or world, the party goes along.
 - Your status on Discord, also with Legcord. See [Discord](#discord).
-- 59 emotes with music that other Pi Client players on your server see and hear.
+- 59 emotes with music that other Pi Client players on your server see and hear. Add your own with any sound, see [Make your own emotes](#make-your-own-emotes).
 - A title screen with you on it, in a 3D village or a place you captured in your world: grab your player, throw it around like a ragdoll, dance, and your party stands next to you. Your faces talk and blink in calls.
 - [A website](#website) to write to and call your friends from any browser, with your Discord account.
 - Voice and video calls with friends, in the game and in the launcher: show your webcam, your game, a video, or what a camera in your world films, on screens you put anywhere.
@@ -175,7 +175,7 @@ Friends is off until you turn it on, on the launcher's **Friends** page or with 
 - **Host a world:** open a single-player world, then pause menu > **Pi Friends** > **Worlds** > **Host this world**. Friends and your party can join, up to 8 players in all. Guests can't use commands.
 - **Public:** while this switch is on, everyone who uses Friends sees your world and can join it. It is off each time you start hosting. You can kick or block guests.
 - **Multiplayer screen:** worlds you can join are listed there too, below your saved servers.
-- **Emotes:** press B in the game and pick one of 59 dances, tricks and moods, or press B and then a number for a favorite. Right-click an emote to add it to your favorites. Move to stop. The moves and the music are Pi Client's own.
+- **Emotes:** press B in the game and pick one of 59 dances, tricks and moods, or press B and then a number for a favorite. Right-click an emote to add it to your favorites. Move to stop. The moves and the music are Pi Client's own. **Add emote** in that menu adds yours, see [Make your own emotes](#make-your-own-emotes).
 - **Title screen:** your player and your party stand on it. Click one to make it hop, drag it to pick it up and throw it, and drag with the right button to turn it. The number keys start your favorite emotes, and the party sees them. **Singleplayer** and **Multiplayer** are at the bottom right, everything else is on the left. Buttons that other mods add, such as Mod Menu's, are listed there under **Mods**. For the usual title screen, turn off **Lobby title screen** in the Pi Client menu.
 - **Loading screen:** Pi Client's own, with a turning logo, the last lines of the log and the memory. It keeps moving while the game loads on Minecraft 26.3 and 26.4; on 1.21.11 it can stop for a moment. For Mojang's, turn off **Loading screen** in the Pi Client menu. Until Minecraft has a window, the launcher shows one with what the game is doing. Turn that off with **Loading Window** in the profile's settings.
 - **Loading animations:** 13 of them, such as a block that rolls along, one that is built from 27 pieces, or day and night passing over the logo. Choose one in the launcher's settings under *Loading Animation*, or in the game in the Pi Client menu under *Client*, *Loading screen…*. Both play a preview. They follow how far the game really is, and the launcher's window before the game shows the same one
@@ -205,9 +205,34 @@ Friends is off until you turn it on, on the launcher's **Friends** page or with 
 - **Watching together:** players with Pi Client and Friends on the same Minecraft server see each other's screens and cameras. The video on a screen plays for them too, at the same moment. Videos of friends, your party and players in your call start by themselves when you are near. For a stranger's video, press N and then **Watch**: your computer loads an address that they chose, so that site sees your internet address. What someone shows from a call is only visible to those in the call. **Shared screens** in the Pi Client menu turns all of this off, for both directions.
   - The .deb needs GStreamer for videos and launcher calls. `apt` installs it along with the launcher: `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad` and `gstreamer1.0-libav`. The AppImage and the Windows app bring it along.
 
-What others can see: friends see whether you are online, in the game or hosting. Pi Client players on the same Minecraft server see that you use it, your emotes, and your screens and camera with the address of the video you play. Don't play private links there, or turn off **Shared screens** first. For that, your game tells the friends server which players are on the server you are on. It keeps that list in memory only, and shows two players to each other only when both of their games list the other. Nobody sees your internet address, because all traffic goes through the server. The server checks your name with Mojang, the way Minecraft servers do, and never gets your login. It stores names, friends, blocks and unread messages. Messages are not end-to-end encrypted, so whoever runs the server could read them. Calls pass through the friends server, which never keeps sound or pictures; like messages, they are not end-to-end encrypted. Only friends and your party can call you, nobody you blocked is ever in a call with you, and your webcam stays off until you choose it.
+What others can see: friends see whether you are online, in the game or hosting. Pi Client players on the same Minecraft server see that you use it, your emotes, with the files and sounds of those you added, and your screens and camera with the address of the video you play. Don't play private links there, or turn off **Shared screens** first. For that, your game tells the friends server which players are on the server you are on. It keeps that list in memory only, and shows two players to each other only when both of their games list the other. Nobody sees your internet address, because all traffic goes through the server. An emote you added is sent through the server when someone near sees it. The server keeps it in memory for a while and never on its disk. The server checks your name with Mojang, the way Minecraft servers do, and never gets your login. It stores names, friends, blocks and unread messages. Messages are not end-to-end encrypted, so whoever runs the server could read them. Calls pass through the friends server, which never keeps sound or pictures; like messages, they are not end-to-end encrypted. Only friends and your party can call you, nobody you blocked is ever in a call with you, and your webcam stays off until you choose it.
 
 Hosting also opens the world to your home network, like Minecraft's own "Open to LAN". On 1.21.11 that part ends only when you leave the world.
+
+### Make your own emotes
+
+An emote is a small text file that ends in `.piemote`. This one waves until you move:
+
+```js
+{
+  "name": "My Wave",
+  "loop": true,
+  "length": 1,
+  "frames": [
+    { "time": 0.0, "right_arm": [0, 165], "head": [0, 15] },
+    { "time": 0.5, "right_arm": [0, 120] }
+  ]
+}
+```
+
+1. Save it as `my-wave.piemote`.
+2. In the game or on the title screen press **B**, then **Add emote**, and choose the file or drag it onto the window. Your player shows it at once, and follows when you change and save the file.
+3. If you like, choose a sound. Any sound or video file works, and up to 30 seconds of it are used.
+4. Press **Add**. It is now under **Added** in the emote menu, and other Pi Client players see and hear it.
+
+![An emote in eight moments](docs/piemote-my-emote.png)
+
+**[The full guide](docs/piemote.md)** explains every number with pictures, how to stay on the beat, and what to do when something is wrong. **How to make one** in the game opens it, and **Example** there gives you a file to start from. More to learn from are in [docs/examples](docs/examples).
 
 ### Running your own server
 

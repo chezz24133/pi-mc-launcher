@@ -136,6 +136,7 @@ public final class Friends {
     static boolean hosting;
     static boolean open; // the hosted world is public
 
+    static boolean emotes; // this server passes on emotes that players added
     private static volatile Wire wire; // only while signed in
     private static Thread keeper;
     private static String goTo = System.getProperty("piclient.join", "");
@@ -213,6 +214,8 @@ public final class Friends {
                 told = "";
                 toldPlace = "";
                 goal = null;
+                emotes = false;
+                Added.forget();
                 Emotes.forget();
                 Shared.forget();
                 Call.over();
@@ -255,6 +258,7 @@ public final class Friends {
             switch (message.get("t").getAsString()) {
                 case "welcome" -> {
                     me = text(message, "id");
+                    emotes = message.has("emotes");
                     adopt = Settings.face.isEmpty();
                     if (!adopt) {
                         send("face", "face", Settings.face);
@@ -282,6 +286,8 @@ public final class Friends {
                 }
                 case "props" -> Shared.got(GSON.fromJson(message, Shared.Player.class));
                 case "emote" -> Emotes.shown(uuid(text(message, "from")), text(message, "id"), message.get("age").getAsLong());
+                case "emote_want" -> Added.give(text(message, "id"), text(message, "ticket"));
+                case "emote_file" -> Added.take(mc, text(message, "id"), text(message, "ticket"));
                 case "ring" -> Call.ring(mc, text(message, "from"), text(message, "name"));
                 case "ringless" -> Call.ringless(text(message, "from"));
                 case "media" -> Call.begin(text(message, "ticket"));

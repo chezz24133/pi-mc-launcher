@@ -382,6 +382,66 @@ def play_for_game() -> int:
     return 0
 
 
+EMOTE_RATE, EMOTE_SECONDS = 32_000, 30  # have to match PiEmote.java
+
+
+def sound_of_file(path: Path, start: float = 0, seconds: float = EMOTE_SECONDS) -> Tuple[bytes, bool]:
+    """The sound of any file with sound in it, also of a video: one side, 16 bits. And whether the file goes on after it."""
+    Gst = gst()
+    if not path.is_file():
+        raise MediaError("There is no such file")
+    first, most = (int(EMOTE_RATE * s) * 2 for s in (max(0.0, start), min(max(0.1, seconds), EMOTE_SECONDS)))
+    try:
+        line = Gst.parse_launch(
+            "uridecodebin name=file caps=audio/x-raw expose-all-streams=false ! audioconvert ! audioresample ! "
+            f"audio/x-raw,format=S16LE,rate={EMOTE_RATE},channels=1 ! appsink name=sink sync=false max-buffers=50"
+        )
+    except Exception as exc:  # GLib.Error, when a part is not installed
+        raise MediaError(f"{exc}. Install what is missing with: {INSTALL}") from None
+    line.get_by_name("file").set_property("uri", path.resolve().as_uri())
+    sink, bus = line.get_by_name("sink"), line.get_bus()
+    line.set_state(Gst.State.PLAYING)
+    sound, passed = bytearray(), 0
+    deadline = time.monotonic() + 60
+    try:
+        while len(sound) <= most:
+            sample = sink.emit("try-pull-sample", 200 * Gst.MSECOND)
+            if sample is not None:
+                data = bytes_of(sample.get_buffer())
+                sound += data[max(0, first - passed) :]
+                passed += len(data)
+                continue
+            problem = bus.pop_filtered(Gst.MessageType.ERROR)
+            if problem is not None:
+                raise MediaError("There is no sound in this file that this computer can play")
+            if sink.get_property("eos"):
+                break
+            if time.monotonic() > deadline:
+                raise MediaError("Reading this file takes too long")
+    finally:
+        line.set_state(Gst.State.NULL)
+    if not sound:
+        raise MediaError("The sound is over before its start" if passed else "There is no sound in this file")
+    return bytes(sound[:most]), len(sound) > most
+
+
+def emote_sound_for_game() -> int:
+    """The other side is Added.java. Its input: the file, where to start, and how many seconds."""
+    if sys.stdin is None or sys.stdout is None:
+        return 1
+    lines = _lines()
+    path, start, seconds = (next(lines, "") for _ in range(3))
+    try:
+        sound, more = sound_of_file(Path(path), max(0.0, _number(start)), _number(seconds))
+        packets = [(SOUND, sound), (END, b"more" if more else b"")]
+    except (MediaError, OSError, ValueError) as exc:
+        packets = [(NOTE, str(exc).encode())]
+    for kind, data in packets:
+        sys.stdout.buffer.write(struct.pack(">BI", kind, len(data)) + data)
+    sys.stdout.buffer.flush()
+    return 0
+
+
 def _number(text: str) -> float:
     """Below 0: from the beginning, whenever that is."""
     try:
@@ -406,7 +466,7 @@ def player_flags(command: List[str]) -> List[str]:
     """Tells Pi Client how to start the player."""
     parts = [*command, "--play"]
     flags = [f"-Dpiclient.player={len(parts)}", *(f"-Dpiclient.player.{i}={part}" for i, part in enumerate(parts))]
-    for name in ("music", "webcam") if sys.platform == "linux" else ("music",):
+    for name in ("music", "emote-sound", "webcam") if sys.platform == "linux" else ("music", "emote-sound"):
         parts[-1] = f"--{name}"
         flags += [f"-Dpiclient.{name}={len(parts)}", *(f"-Dpiclient.{name}.{i}={part}" for i, part in enumerate(parts))]
     return flags

@@ -1,0 +1,70 @@
+package dev.piclient;
+
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
+
+/**
+ * Draws the pictures of docs/piemote.md with the same code that moves the players.
+ * Arguments: the picture of all parts, then pairs of a .piemote file and its picture.
+ */
+public class PiEmotePictures {
+    private static final int W = 104;
+    private static final int H = 148;
+    private static final String[][] PARTS = {
+        {"\"right_arm\": 90", "\"right_arm\": 180", "\"right_arm\": [0, 90]", "\"right_arm\": [90, 0, 45]", "\"right_arm\": -40", "\"left_arm\": 90"},
+        {"\"body\": 40", "\"body\": [0, 45]", "\"body\": [0, 0, 30]", "\"head\": 30", "\"head\": [0, 45]", "\"head\": [0, 0, 25]"},
+        {"\"right_leg\": 60", "\"right_leg\": [0, 40]", "\"left_leg\": 60", "\"hips\": 4", "\"hips\": [0, 4]", "\"up\": 12"},
+        {"\"spin\": 90", "\"spin\": 180", "\"flip\": 90", "\"flip\": -90", "\"flip\": [0, 90]", "\"flip\": [180, 0, 12]"},
+    };
+
+    private static Graphics2D paper(BufferedImage image) {
+        Graphics2D g = image.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setColor(new Color(0x30343C));
+        g.fillRect(0, 0, image.getWidth(), image.getHeight());
+        g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+        return g;
+    }
+
+    private static void cell(Graphics2D g, Pose pose, String label, int column, int row) {
+        int x = column * W;
+        int floor = row * H + H - 34;
+        g.setColor(new Color(0x555B66));
+        g.drawLine(x + 8, floor, x + W - 8, floor);
+        EmoteCheck.draw(g, pose, x + W / 2, floor, 2.3f);
+        g.setColor(Color.WHITE);
+        g.drawString(label, x + (W - g.getFontMetrics().stringWidth(label)) / 2, row * H + H - 10);
+    }
+
+    public static void main(String[] args) throws Exception {
+        BufferedImage all = new BufferedImage(PARTS[0].length * W, PARTS.length * H, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = paper(all);
+        for (int row = 0; row < PARTS.length; row++) {
+            for (int column = 0; column < PARTS[row].length; column++) {
+                String text = "{\"name\": \"x\", \"length\": 1, \"frames\": [{\"time\": 0, " + PARTS[row][column] + "}]}";
+                cell(g, PiEmote.read(text.getBytes(StandardCharsets.UTF_8)).emote.pose(0), PARTS[row][column].replace("\"", ""), column, row);
+            }
+        }
+        ImageIO.write(all, "png", new File(args[0]));
+        for (int i = 1; i + 1 < args.length; i += 2) {
+            PiEmote e = PiEmote.read(Files.readAllBytes(Path.of(args[i])));
+            int frames = 8;
+            BufferedImage strip = new BufferedImage(frames * W, H, BufferedImage.TYPE_INT_RGB);
+            Graphics2D s = paper(strip);
+            for (int f = 0; f < frames; f++) {
+                double at = e.length * f / (e.loop ? frames : frames - 1);
+                cell(s, e.emote.pose(at * 20), String.format(java.util.Locale.ROOT, "%.2f s", at), f, 0);
+            }
+            ImageIO.write(strip, "png", new File(args[i + 1]));
+        }
+    }
+}

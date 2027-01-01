@@ -16,6 +16,7 @@ import argparse
 import asyncio
 import getpass
 import html
+import hashlib
 import ipaddress
 import json
 import math
@@ -45,6 +46,7 @@ PLAYER_ID = re.compile(r"[0-9a-f]{32}")
 DIMENSION = re.compile(r"[\w:./ \[\]-]{1,120}")
 WEB_ADDRESS = re.compile(r"(?:https?|rtsp)://[^\s\x00-\x1f]{1,2000}", re.I)
 EMOTE = re.compile(r"[a-z_]{1,24}")
+ADDED_EMOTE = re.compile(r"my_[a-p]{20}")  # one that a player added. The letters are a fingerprint of its file
 PARTY_CODE = re.compile(r"[A-Za-z0-9_-]{12}")
 SERVER_ADDRESS = re.compile(r"(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9_-][A-Za-z0-9._-]{0,252})(?::(\d{1,5}))?")
 MOD_ID = re.compile(r"[a-z][a-z0-9_-]{1,63}")
@@ -80,6 +82,9 @@ SOUND, PICTURE, VIDEO_SOUND = 1, 2, 3  # the first byte of what a player sends i
 SHOWS = ("", "webcam", "game", "world", "video")
 # A face someone made: what each of its 8x8 pixels is, colors of lids, brows and mouth, and how lively brows, eyes and mouth are
 FACE = re.compile(r"1[.ebm]{64}[0-9a-f]{18}[0-2]{3}[0-9a-c]?")
+EMOTE_FILE = 8 + (1 << 16) + 1500 * 323  # has to match PiEmote.java
+EMOTE_FILES = 32 << 20  # bytes of them kept at once, in memory only
+EMOTE_RATE = (8_000_000, 600_000)  # bytes of them to everyone together: at once, then per second
 PAGE_VIEWS = (60, 2)  # for one address: at once, then per second
 # What the website may ask for. The rest needs a game, or a player who proved it through Mojang
 WEB_ORDERS = {
@@ -263,6 +268,8 @@ class Connection:
         self.near: Set[str] = set()  # who this game says is on the same Minecraft server
         self.here: Set[str] = set()  # those of them who say the same, as last told
         self.emote: Optional[tuple] = None  # which one, and since when
+        self.emote_asks = Bucket(20, 1 / 3)  # for emotes that others added
+        self.emote_gifts = Bucket(6, 1 / 20)  # files this game sent us
 
     def send(self, kind: str, /, **data: Any) -> None:
         transport = self.socket.writer.transport
@@ -342,6 +349,10 @@ class FriendsServer:
         self.calls: Dict[str, Call] = {}  # by player
         self.media_rate = Bucket(*ALL_MEDIA_RATE)
         self.tickets: Dict[str, tuple] = {}  # secret -> (ticket, side)
+        self.emotes: Dict[str, bytes] = {}  # the files of added ones, the one used last at the end
+        self.emote_rate = Bucket(*EMOTE_RATE)
+        self.emote_tickets: Dict[str, tuple] = {}  # secret -> (which one, whether we get it, until when)
+        self.emote_waiting: Dict[str, dict] = {}  # which one -> who waits for it, until when
         self.addresses: Counter = Counter()
         self.sign_ins: Dict[str, Bucket] = {}
         self.total = 0
@@ -376,7 +387,7 @@ class FriendsServer:
                 await writer.drain()
                 return
             busy = crowded or address != "local" and not self.views.setdefault(address, Bucket(*PAGE_VIEWS)).take()
-            if path not in ("/ws", "/web", "/tunnel", "/media", "/dev") or not key or busy:
+            if path not in ("/ws", "/web", "/tunnel", "/media", "/emote", "/dev") or not key or busy:
                 if busy:
                     writer.write(b"HTTP/1.1 503 Busy\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nBusy\n")
                 else:
@@ -397,6 +408,8 @@ class FriendsServer:
                 await self._visitor(Socket(reader, writer, 1 << 13), headers)
             elif path == "/media":
                 await self._media(Socket(reader, writer, MEDIA_FRAME))
+            elif path == "/emote":
+                await self._emote_file(Socket(reader, writer, MEDIA_FRAME))
             else:
                 await self._tunnel(Socket(reader, writer, TUNNEL_FRAME))
         except (OSError, EOFError, ValueError, TypeError, RecursionError, asyncio.LimitOverrunError, asyncio.TimeoutError):
@@ -473,7 +486,7 @@ class FriendsServer:
         if len(self.online[me.player]) >= MOST_PER_PLAYER:
             self.online[me.player][0].socket.close("Signed in somewhere else")
         self.online[me.player].append(me)
-        me.send("welcome", id=me.player, name=me.name)
+        me.send("welcome", id=me.player, name=me.name, emotes=True)
         self._touch_circle(me.player)
         self._deliver(me)
         try:
@@ -544,6 +557,8 @@ class FriendsServer:
             self.sign_ins = {a: b for a, b in self.sign_ins.items() if time.monotonic() - b.at < b.burst / b.rate}
             self.views = {a: b for a, b in self.views.items() if time.monotonic() - b.at < b.burst / b.rate}
             self.web.clean_up()
+            self.emote_tickets = {k: t for k, t in self.emote_tickets.items() if t[2] > time.monotonic()}
+            self.emote_waiting = {k: w for k, w in self.emote_waiting.items() if max(w.values()) > time.monotonic()}
             self.store.db.execute("DELETE FROM waiting WHERE at<?", (int(time.time()) - KEEP_WAITING,))
 
     # What everyone sees
@@ -1224,6 +1239,68 @@ class FriendsServer:
         lobby = {i for i in party.members if i != me.player} if party else set()  # they see each other on the title screen
         for c in (c for i in me.here | lobby for c in self._games(i) if i in lobby or me.player in c.here):
             self._show_emote(me, c)
+
+    def do_emote_get(self, me: Connection, order: dict) -> None:
+        """An emote that someone here added and this game doesn't have yet. Its file comes through /emote."""
+        name = order.get("id")
+        if me.kind != "game" or not isinstance(name, str) or not ADDED_EMOTE.fullmatch(name) or not me.emote_asks.take():
+            return
+        if name in self.emotes:
+            return self._emote_ticket(me, name, False)
+        party = self.parties.get(me.player)
+        around = me.here | set(party.members if party else ())
+        owner = next((c for i in around for c in self._games(i) if c.emote and c.emote[0] == name and c is not me), None)
+        if owner is None:
+            return
+        now = time.monotonic()
+        waiting = self.emote_waiting.setdefault(name, {})
+        asked = any(until > now for until in waiting.values())
+        waiting[me] = now + TICKET_SECONDS
+        if not asked and owner.emote_gifts.take():
+            self._emote_ticket(owner, name, True)
+
+    def _emote_ticket(self, to: Connection, name: str, give: bool) -> None:
+        secret = secrets.token_urlsafe(24)
+        self.emote_tickets[secret] = (name, give, time.monotonic() + TICKET_SECONDS)
+        to.send("emote_want" if give else "emote_file", id=name, ticket=secret)
+
+    async def _emote_file(self, socket: Socket) -> None:
+        """One file, from a player or to one. Nothing of it is written to the disk."""
+        kind, data = await socket.receive(10)
+        secret, _, size = data.decode(errors="replace").partition(" ") if kind == ws.TEXT else ("", "", "")
+        name, give, until = self.emote_tickets.pop(secret, ("", False, 0))
+        if until < time.monotonic():
+            return socket.close("Ticket not valid")
+        if not give:
+            file = self.emotes.pop(name, None)
+            if file is None:
+                return socket.close("It is gone")
+            self.emotes[name] = file  # the last one to be forgotten
+            while not self.emote_rate.take(len(file)):
+                await asyncio.sleep(0.5)
+            socket.send(ws.TEXT, str(len(file)).encode())
+            for at in range(0, len(file), 1 << 15):
+                socket.send(ws.BINARY, file[at : at + (1 << 15)])
+                await asyncio.wait_for(socket.writer.drain(), 30)
+            await socket.receive(30)  # they close it once they have everything
+            return
+        if not size.isdecimal() or not 8 < int(size) <= EMOTE_FILE:
+            return socket.close("That is too big")
+        file, most = bytearray(), int(size)
+        async with asyncio.timeout(60):
+            while len(file) < most:
+                kind, data = await socket.receive()
+                file += data if kind == ws.BINARY else b""
+        digest = hashlib.sha256(file).digest()[:10]
+        if len(file) != most or name != "my_" + "".join(chr(97 + (b >> 4)) + chr(97 + (b & 15)) for b in digest):
+            return socket.close("That is another file")
+        self.emotes[name] = bytes(file)
+        while sum(map(len, self.emotes.values())) > EMOTE_FILES:
+            del self.emotes[next(iter(self.emotes))]
+        for c, end in self.emote_waiting.pop(name, {}).items():
+            if end > time.monotonic() and c in self.online.get(c.player, ()):
+                self._emote_ticket(c, name, False)
+        socket.close("Thank you")
 
     def _show_props(self, who: Connection, to: Connection) -> None:
         props, since = who.props or ({"screens": [], "camera": None, "video": None}, time.monotonic())

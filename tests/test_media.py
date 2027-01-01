@@ -197,6 +197,30 @@ class Playing(unittest.TestCase):
         making.get_bus().timed_pop_filtered(30 * GST.SECOND, GST.MessageType.EOS | GST.MessageType.ERROR)
         making.set_state(GST.State.NULL)
 
+    def sound(self, path: Path, start: float = 0, seconds: float = 30) -> tuple:
+        """What the game gets for an emote."""
+        order = f"{path}\n{start}\n{seconds}\n".encode()
+        out = subprocess.run([sys.executable, ROOT / "launcher.py", "--emote-sound"], input=order, stdout=subprocess.PIPE, timeout=60).stdout
+        got = {}
+        while out:
+            kind, size = struct.unpack(">BI", out[:5])
+            got[kind], out = out[5 : 5 + size], out[5 + size :]
+        return len(got.get(media.SOUND, b"")) / 2 / media.EMOTE_RATE, got.get(media.END), got.get(media.NOTE, b"").decode()
+
+    def test_sounds_for_emotes(self) -> None:
+        self.make("with a video & #1.webm", 30, 94)  # two seconds of sound
+        path = self.folder / "with a video & #1.webm"
+        for start, seconds, length, rest in ((0, 30, 2, b""), (0, 0.5, 0.5, b"more"), (1.5, 30, 0.5, b"")):
+            got, end, note = self.sound(path, start, seconds)
+            self.assertEqual((end, note), (rest, ""))
+            self.assertAlmostEqual(got, length, delta=0.06)
+        self.assertIn("over before", self.sound(path, 60)[2])
+        (self.folder / "text.mp3").write_text("not a sound")
+        self.assertIn("no sound", self.sound(self.folder / "text.mp3")[2])
+        self.make("silent.webm", 10, 0)
+        self.assertIn("no sound", self.sound(self.folder / "silent.webm")[2])
+        self.assertIn("no such file", self.sound(self.folder / "gone.mp3")[2])
+
     def test_start_in_the_middle(self) -> None:
         self.make("long.webm", "240", "375")  # 8 seconds
         pictures, sound, end, at = self.play("long.webm", "4")

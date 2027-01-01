@@ -46,6 +46,13 @@ jobs:
           javac --release 21 -proc:none -cp "$(ls build/client-cache/joml-1*.jar | head -1)" -d build/emotes \
             client/src/dev/piclient/{Pose,Tune,Emote}.java tests/EmoteCheck.java
           java -Djava.awt.headless=true -cp "$(ls build/client-cache/joml-1*.jar | head -1):build/emotes" dev.piclient.EmoteCheck
+      - name: Try the .piemote files of the guide, and broken ones
+        run: |
+          cmp docs/examples/my-emote.piemote client/resources/assets/piclient/my-emote.piemote
+          jars="$(ls build/client-cache/joml-1*.jar | head -1):build/client-cache/gson-2.13.2.jar"
+          javac --release 21 -proc:none -cp "$jars" -d build/piemotes \
+            client/src/dev/piclient/{Pose,Tune,Emote,Adpcm,PiEmote}.java tests/{EmoteCheck,PiEmoteCheck,PiEmotePictures}.java
+          java -Djava.awt.headless=true -cp "$jars:build/piemotes" dev.piclient.PiEmoteCheck docs/examples/*.piemote
       - name: Throw the players of the lobby around
         run: |
           javac --release 21 -proc:none -cp "$(ls build/client-cache/joml-1*.jar | head -1)" -d build/lobby \
@@ -259,7 +266,7 @@ jobs:
       fail-fast: false
       matrix:
         mc: ["26.4.1", "26.3", "1.21.11"]
-        what: [two_players, call_of_two, modded_world, lobby, play_here]
+        what: [two_players, call_of_two, modded_world, lobby, play_here, added_emotes]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
@@ -273,7 +280,7 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 pulseaudio pulseaudio-utils sox \
-            dbus-daemon python3-gi gir1.2-gdkpixbuf-2.0 gir1.2-gstreamer-1.0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+            dbus-daemon zenity python3-gi gir1.2-gdkpixbuf-2.0 gir1.2-gstreamer-1.0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=speakers
           pactl load-module module-null-sink sink_name=voice

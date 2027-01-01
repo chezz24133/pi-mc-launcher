@@ -29,6 +29,7 @@ def main() -> int:
     parser.add_argument("--version", action="version", version=f"PiMC Launcher {__version__}")
     parser.add_argument("--self-test", action="store_true", help="check that the window opens, then exit")
     parser.add_argument("--play", action="store_true", help=argparse.SUPPRESS)  # for the screens in Pi Client
+    parser.add_argument("--emote-sound", action="store_true", help=argparse.SUPPRESS)  # for emotes added to Pi Client
     parser.add_argument("--music", action="store_true", help=argparse.SUPPRESS)  # for the music display in Pi Client
     parser.add_argument("--webcam", action="store_true", help=argparse.SUPPRESS)  # the camera in Pi Client as a webcam
     parser.add_argument("--join", metavar="PLAYER", default="", help=argparse.SUPPRESS)  # from Pi Client, to come back with mods
@@ -45,6 +46,10 @@ def main() -> int:
         from pi_mc_launcher.media import play_for_game
 
         return play_for_game()
+    if args.emote_sound:
+        from pi_mc_launcher.media import emote_sound_for_game
+
+        return emote_sound_for_game()
     if args.music:
         from pi_mc_launcher.music import for_game
 

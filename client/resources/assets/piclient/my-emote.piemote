@@ -1,0 +1,22 @@
+{
+  // Everything after two slashes is a note for people. The game skips it.
+  "format": 1,
+  "name": "My Emote",
+  "author": "you",
+  "loop": true,    // goes on until you move. false: plays once
+  "length": 2,     // seconds for one round
+
+  "frames": [
+    // The right arm is up at the side, and you look a little to the left
+    { "time": 0.0, "right_arm": [0, 165], "left_arm": [0, 20], "head": [0, 20], "hips": 1, "up": 0 },
+
+    // The hand goes out, back in, and out again: a wave
+    { "time": 0.5, "right_arm": [0, 120] },
+    { "time": 1.0, "right_arm": [0, 165], "head": [0, -20], "hips": -1, "up": 0 },
+
+    // And a small hop
+    { "time": 1.5, "right_arm": [0, 120], "up": 4 }
+
+    // After the last frame, a loop moves back to the first one by itself
+  ]
+}

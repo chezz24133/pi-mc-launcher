@@ -25,9 +25,9 @@ final class Video {
     static final int HEIGHT = 360;
     static final int SLOT = Call.SLOTS; // the texture after the ones of a call
     private static final int PICTURE = 1;
-    private static final int SOUND = 2;
+    static final int SOUND = 2;
     private static final int NOTE = 3;
-    private static final int END = 4;
+    static final int END = 4;
     private static final int TIME = 5;
     private static final int OFF = 900; // milliseconds apart from the others that nobody notices
     private static final long SETTLE = 6_000_000_000L; // nanoseconds until a jump shows its effect

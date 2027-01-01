@@ -1,5 +1,6 @@
 package dev.piclient.mixin;
 
+import dev.piclient.Added;
 import dev.piclient.Monitor;
 import dev.piclient.PiClient;
 import dev.piclient.Settings;
@@ -14,6 +15,7 @@ abstract class MinecraftMixin {
     @Inject(method = "<init>", at = @At("TAIL"))
     private void piclient$load(CallbackInfo ci) {
         Settings.load();
+        Added.load();
     }
 
     @Inject(method = "runTick", at = @At("HEAD"))

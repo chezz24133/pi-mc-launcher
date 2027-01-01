@@ -28,7 +28,7 @@ public class EmoteCheck {
     };
     private static final int[] COLORS = {0, 0xE0A97E, 0x2FA7B5, 0xE07A3F, 0x4A7DD6, 0x7A4FB5, 0x47418F};
     private static final int[][] FACES = {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 3, 7, 5}};
-    private static final List<String> PROBLEMS = new ArrayList<>();
+    static final List<String> PROBLEMS = new ArrayList<>();
 
     private static Vector3f[] corners(Pose pose, int part) {
         Matrix4f m = new Matrix4f();
@@ -48,7 +48,7 @@ public class EmoteCheck {
         PROBLEMS.add(e.id() + ": " + what);
     }
 
-    private static void check(Emote e) {
+    static void check(Emote e) {
         int length = e.endless() ? e.tune().beatTicks() * 32 : e.ticks();
         Vector3f[][] before = null;
         float deepest = 0;
@@ -92,10 +92,10 @@ public class EmoteCheck {
         }
     }
 
-    private static void draw(Graphics2D g, Pose pose, int left, int top, float size) {
+    static void draw(Graphics2D g, Pose pose, int left, int top, float size) {
         record Face(Path2D shape, float depth, Color color) {}
         List<Face> faces = new ArrayList<>();
-        Matrix4f view = new Matrix4f().rotateX(-0.25f).rotateY(0.55f);
+        Matrix4f view = new Matrix4f().rotateX(-0.25f).rotateY(-0.55f);
         for (int part = 1; part < 7; part++) {
             Vector3f[] c = corners(pose, part);
             for (int f = 0; f < 6; f++) {
@@ -104,7 +104,7 @@ public class EmoteCheck {
                 for (int i = 0; i < 4; i++) {
                     Vector3f v = view.transformPosition(new Vector3f(c[FACES[f][i]]).sub(0, 24, 0));
                     depth += v.z;
-                    float x = left - v.x * size; // as seen from the front
+                    float x = left + v.x * size; // as seen from the front, so the right arm is on the left side
                     float y = top + v.y * size;
                     if (i == 0) {
                         shape.moveTo(x, y);

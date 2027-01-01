@@ -9,7 +9,7 @@ import java.util.Map;
  * move. A move gets the time in beats of its music, and for short ones also how far it is, from 0 to 1.
  */
 record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move) {
-    enum Kind { DANCE, TRICK, MOOD }
+    enum Kind { DANCE, TRICK, MOOD, ADDED }
 
     interface Move {
         void at(Pose p, double beat, double part);

@@ -19,7 +19,11 @@ import net.minecraft.server.WorldStem;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
 import net.minecraft.world.entity.EntityType;
+import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.tinyfd.TinyFileDialogs;
+import java.nio.file.Path;
+import java.util.function.BiConsumer;
 import java.nio.ByteBuffer;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -46,6 +50,27 @@ public final class Compat {
     public static Identifier bloom;
 
     private Compat() {}
+
+    static void openFolder(Path folder) {
+        net.minecraft.util.Util.getPlatform().openPath(folder);
+    }
+
+    /** The system's own window for that. ending: null for every file. done: on any thread, with the file, or with what went wrong. */
+    static void chooseFile(Minecraft mc, String title, String ending, BiConsumer<Path, String> done) {
+        Tunnel.start("file window", () -> { // it waits until the window is closed
+            String chosen;
+            long asked = System.nanoTime();
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                chosen = TinyFileDialogs.tinyfd_openFileDialog(title, null, ending == null ? null : stack.pointers(stack.UTF8("*." + ending)),
+                        ending == null ? null : "Pi Client emote", false);
+            } catch (RuntimeException | LinkageError e) {
+                done.accept(null, e.toString());
+                return;
+            }
+            boolean never = chosen == null && System.nanoTime() - asked < 300_000_000L; // nobody is that quick
+            done.accept(chosen == null ? null : Path.of(chosen), never ? "it closed at once" : "");
+        });
+    }
 
     public static String graphics() {
         return RenderSystem.getDevice().getRenderer();

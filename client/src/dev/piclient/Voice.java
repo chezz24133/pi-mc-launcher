@@ -121,6 +121,11 @@ final class Voice {
         }
     }
 
+    /** The same, already decoded. */
+    void hear(String from, short[] samples, int rate) {
+        inbox.offer(new Heard(from, samples, AL10.AL_FORMAT_MONO16, rate));
+    }
+
     /** Both sides of a video, at 48 kHz. */
     void hear(short[] samples) {
         inbox.offer(new Heard("", samples, AL10.AL_FORMAT_STEREO16, 48_000));

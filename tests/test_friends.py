@@ -670,6 +670,76 @@ class FriendsServerTest(unittest.TestCase):
         a.do("face", face="")
         b.state(lambda s: not any(p["face"] for p in s["party"]))
 
+    def emote_file(self, secret: str, file: bytes = b"", size: int = 0) -> bytes:
+        """Sends a file with a ticket, or gets the one that the ticket is for."""
+        line = WebSocketClient(f"ws://127.0.0.1:{self.port}/emote", "test")
+        got = b""
+        try:
+            line.send(TEXT, f"{secret} {size or len(file)}".encode() if file else secret.encode())
+            for at in range(0, len(file), 30_000):
+                line.send(BINARY, file[at : at + 30_000])
+            length = None
+            while length is None or len(got) < length:
+                kind, data = line.receive(3)
+                if kind == TEXT:
+                    length = int(data)
+                else:
+                    got += data
+        except Closed as why:
+            self.why = str(why)
+        finally:
+            line.close()
+        return got
+
+    def test_emotes_that_players_added(self) -> None:
+        a, b, c = (self.join(n, "game") for n in ("Ann", "Bob", "Cat"))
+        file = bytes(range(256)) * 500
+        name = "my_" + "".join(chr(97 + (x >> 4)) + chr(97 + (x & 15)) for x in hashlib.sha256(file).digest()[:10])
+        a.do("near", ids=[b.id, c.id])
+        b.do("near", ids=[a.id])
+        b.wait("here")
+        a.do("emote", id=name)
+        self.assertEqual(b.wait("emote")["id"], name)
+        c.do("emote_get", id=name)  # not here, so nobody tells her anything
+        b.do("emote_get", id=name)
+        b.do("emote_get", id="my_../../etc/passwd")
+        ticket = a.wait("emote_want")
+        self.assertEqual(ticket["id"], name)
+        self.emote_file(ticket["ticket"], file[:-1] + b"x")  # not what the name says
+        self.assertEqual(self.server.emotes, {})
+        self.server.emote_waiting.clear()
+        b.do("emote_get", id=name)
+        secret = a.wait("emote_want")["ticket"]
+        self.emote_file(secret, file)
+        got = b.wait("emote_file")
+        self.assertEqual((got["id"], self.emote_file(got["ticket"])), (name, file))
+        self.assertEqual(self.emote_file(got["ticket"]), b"")  # only once
+        self.assertEqual(self.emote_file(secret, file), b"")
+        b.do("emote_get", id=name)  # now the server has it, and Ann isn't asked again
+        self.assertEqual(self.emote_file(b.wait("emote_file")["ticket"]), file)
+        self.assertEqual([m for m in a.seen + c.seen if m["t"].startswith("emote_")], [])
+
+    def test_too_big_emotes(self) -> None:
+        a, b = (self.join(n, "game") for n in ("Ann", "Bob"))
+        a.do("near", ids=[b.id])
+        b.do("near", ids=[a.id])
+        b.wait("here")
+        a.do("emote", id="my_" + "a" * 20)
+        b.wait("emote")
+        b.do("emote_get", id="my_" + "a" * 20)
+        self.emote_file(a.wait("emote_want")["ticket"], b"x", friends_server.EMOTE_FILE + 1)
+        self.assertEqual(self.server.emotes, {})
+        friends_server.EMOTE_FILES, before = 100, friends_server.EMOTE_FILES
+        try:
+            for i in range(3):
+                file = bytes([i]) * 60
+                name = "my_" + "".join(chr(97 + (x >> 4)) + chr(97 + (x & 15)) for x in hashlib.sha256(file).digest()[:10])
+                self.server.emote_tickets["t"] = (name, True, time.monotonic() + 9)
+                self.emote_file("t", file)
+            self.assertEqual(list(self.server.emotes), [name])  # the oldest ones make room
+        finally:
+            friends_server.EMOTE_FILES = before
+
     def test_emotes_in_the_lobby(self) -> None:
         a, b, c = (self.join(n, "game") for n in ("Ann", "Bob", "Cat"))
         self.party(a, b)

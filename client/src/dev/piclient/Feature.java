@@ -54,6 +54,7 @@ public enum Feature {
     LOADING(Tab.CLIENT, "Loading screen", "Pi Client's own instead of Mojang's. Choose its animation below", true),
     FACES(Tab.CLIENT, "Talking faces", "Mouth, brows and eyes move while someone in your call talks", true),
     EMOTE_SOUND(Tab.CLIENT, "Emote music", "Hear the music of emotes, yours and those of others", true),
+    OTHERS_EMOTES(Tab.CLIENT, "Emotes others added", "See and hear emotes that other players added. Off: only those of Pi Client", true),
     FOLLOW(Tab.CLIENT, "Follow the party", "Go along when the leader of your party joins a server or world. You can say no each time", true),
     CALLS(Tab.CLIENT, "Calls", "Friends and your party can call you. Off: it never rings. Needs Friends", true),
     CALL_PICTURES(Tab.CLIENT, "Call pictures", "Small pictures of the others at the side during a call", true),

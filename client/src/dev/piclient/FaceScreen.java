@@ -7,6 +7,7 @@ import java.util.UUID;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.component.ResolvableProfile;
@@ -43,6 +44,12 @@ public final class FaceScreen extends BaseScreen {
     }
 
     private PlayerSkin skin() {
+        return skin(minecraft);
+    }
+
+    /** Yours. */
+    static PlayerSkin skin(Minecraft minecraft) {
+        UUID me = Emotes.me();
         if (minecraft.player != null) {
             return minecraft.player.getSkin();
         }

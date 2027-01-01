@@ -43,7 +43,13 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
+import org.lwjgl.sdl.SDLDialog;
+import org.lwjgl.sdl.SDLError;
+import org.lwjgl.sdl.SDL_DialogFileCallback;
+import org.lwjgl.sdl.SDL_DialogFileFilter;
 import org.lwjgl.system.MemoryUtil;
+import java.nio.file.Path;
+import java.util.function.BiConsumer;
 
 /** What is named or placed differently between Minecraft versions. This one is for 26.3 and 26.4. */
 public final class Compat {
@@ -52,7 +58,32 @@ public final class Compat {
     public static Identifier bloom;
     public static final boolean SAME_KEYS_AS_1_4 = true;
 
+    private static SDL_DialogFileCallback fileChosen; // both have to live as long as the window is open
+    private static SDL_DialogFileFilter.Buffer fileKinds;
+
     private Compat() {}
+
+    static void openFolder(Path folder) {
+        com.mojang.blaze3d.Blaze3D.openPath(folder);
+    }
+
+    /** The system's own window for that. ending: null for every file. done: on any thread, with the file, or with what went wrong. */
+    static void chooseFile(Minecraft mc, String title, String ending, BiConsumer<Path, String> done) {
+        if (fileChosen != null) {
+            fileChosen.free(); // the last window is long closed, as only one is opened at a time
+            fileChosen = null;
+        }
+        if (fileKinds == null) {
+            fileKinds = SDL_DialogFileFilter.calloc(1);
+            fileKinds.get(0).name(MemoryUtil.memUTF8("Pi Client emote")).pattern(MemoryUtil.memUTF8("piemote"));
+        }
+        fileChosen = SDL_DialogFileCallback.create((user, files, filter) -> {
+            long first = files == 0 ? 0 : MemoryUtil.memGetAddress(files);
+            String problem = files == 0 ? String.valueOf(SDLError.SDL_GetError()) : "";
+            done.accept(first == 0 ? null : Path.of(MemoryUtil.memUTF8(first)), problem);
+        });
+        SDLDialog.SDL_ShowOpenFileDialog(fileChosen, 0, mc.getWindow().handle(), ending == null ? null : fileKinds, (CharSequence) null, false);
+    }
 
     public static String graphics() {
         return RenderSystem.getDevice().getDeviceInfo().name() + ", " + RenderSystem.getDevice().getDeviceInfo().backendName();

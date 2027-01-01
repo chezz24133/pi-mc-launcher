@@ -75,6 +75,10 @@ public class PiEmoteCheck {
         check(Math.abs(Math.toDegrees(bent.bends[Pose.RIGHT_ARM]) + 90) < 0.01 && Math.abs(Math.toDegrees(bent.bends[Pose.LEFT_ARM]) - 20) < 0.01
                 && Math.abs(Math.toDegrees(bent.bends[Pose.RIGHT_LEG]) - 45) < 0.01 && bent.bends[Pose.LEFT_LEG] == 0, "elbows and knees");
         wrong(frames("{\"time\":0,\"right_elbow\":151}"), "more than 150");
+        float[][] hands = read(frames("{\"time\":0,\"right_fingers\":80,\"left_fingers\":[10,20]}")).emote.pose(0).hands;
+        check(Math.abs(Math.toDegrees(hands[0][4]) - 80) < 0.01 && Math.toDegrees(hands[0][5]) < 5 && Math.abs(Math.toDegrees(hands[1][1]) - 20) < 0.01
+                && hands[1][2] == 0, "fingers");
+        wrong(frames("{\"time\":0,\"right_fingers\":[1,2,3,4,5,6,7]}"), "6 numbers");
         wrong(frames("{\"time\":0,\"left_knee\":[1,2]}"), "1 number");
 
         wrong("", "start with {");

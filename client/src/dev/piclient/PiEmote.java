@@ -38,7 +38,8 @@ final class PiEmote {
 
     enum Part {
         BODY(3, 3600), HEAD(3, 3600), RIGHT_ARM(3, 3600), LEFT_ARM(3, 3600), RIGHT_LEG(2, 3600), LEFT_LEG(2, 3600),
-        RIGHT_ELBOW(1, 150), LEFT_ELBOW(1, 150), RIGHT_KNEE(1, 150), LEFT_KNEE(1, 150), HIPS(2, 10), UP(1, 48),
+        RIGHT_ELBOW(1, 150), LEFT_ELBOW(1, 150), RIGHT_KNEE(1, 150), LEFT_KNEE(1, 150),
+        RIGHT_FINGERS(Hand.NUMBERS, 100), LEFT_FINGERS(Hand.NUMBERS, 100), HIPS(2, 10), UP(1, 48),
         SPIN(1, 36_000), FLIP(3, 36_000);
 
         final String key = name().toLowerCase(java.util.Locale.ROOT);
@@ -202,6 +203,14 @@ final class PiEmote {
         for (int i = 0; i < list.size(); i++) {
             out[i] = number(list.get(i), where, part == Part.FLIP && i == 2 ? 32 : part.most);
         }
+        if (part == Part.RIGHT_FINGERS || part == Part.LEFT_FINGERS) {
+            if (!value.isJsonArray()) {
+                Arrays.fill(out, 0, 5, out[0]); // one number is for all five
+            }
+            if (list.size() < Hand.NUMBERS) {
+                out[5] = 2;
+            }
+        }
         boolean turns = part != Part.HIPS && part != Part.UP;
         for (int i = 0; turns && i < (part == Part.FLIP ? 2 : out.length); i++) {
             out[i] = Math.toRadians(out[i]);
@@ -267,12 +276,22 @@ final class PiEmote {
                 case LEFT_ELBOW -> p.bend(Pose.LEFT_ARM, v[0]);
                 case RIGHT_KNEE -> p.bend(Pose.RIGHT_LEG, v[0]);
                 case LEFT_KNEE -> p.bend(Pose.LEFT_LEG, v[0]);
+                case RIGHT_FINGERS -> p.rightHand(floats(v), 1);
+                case LEFT_FINGERS -> p.leftHand(floats(v), 1);
                 case HIPS -> p.hips(v[0], v[1]);
                 case UP -> p.up(v[0]);
                 case SPIN -> p.spin(v[0]);
                 case FLIP -> p.tumble(v[0], v[1], v[2]);
             }
         }
+    }
+
+    private static float[] floats(double[] from) {
+        float[] out = new float[from.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (float) from[i];
+        }
+        return out;
     }
 
     /** Between the frames that name this part. In a loop, the last one leads back to the first. */

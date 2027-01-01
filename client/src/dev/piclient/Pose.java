@@ -22,10 +22,31 @@ public final class Pose {
     private static final float ARM_Y = 2;
     private static final float LEG_X = 1.9f;
 
+    static final float[] RELAXED = hand(15, 12, 17, 22, 27, 2);
+    static final float[] FLAT = hand(35, 0, 0, 0, 0, 0);
+    static final float[] OPEN = hand(-20, 2, 2, 2, 2, 13);
+    static final float[] FIST = hand(80, 88, 88, 88, 88, 0);
+    static final float[] GRIP = hand(70, 75, 75, 75, 75, 0);
+    static final float[] POINTING = hand(75, 0, 88, 88, 88, 0);
+    static final float[] PEACE = hand(90, 0, 0, 90, 90, 18);
+    static final float[] THUMB = hand(-40, 90, 90, 90, 90, 0);
+    static final float[] HORNS = hand(85, 0, 90, 90, 0, 8);
+    static final float[] CLAW = hand(0, 45, 45, 45, 45, 10);
+
+    private static float[] hand(double... degrees) {
+        float[] out = new float[degrees.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (float) Math.toRadians(degrees[i]);
+        }
+        return out;
+    }
+
     /** For each part: x, y, z and the turns around x, y and z. */
     final float[][] parts = new float[7][6];
     /** For each part: how far its lower half turns around x at the joint. Only arms and legs have one. */
     final float[] bends = new float[7];
+    /** The right and the left hand, see {@link Hand#NUMBERS}. Nobody holds their fingers quite straight. */
+    final float[][] hands = {RELAXED.clone(), RELAXED.clone()};
 
     // What an emote sets
     private float lean, twist, sway;
@@ -96,6 +117,26 @@ public final class Pose {
 
     Pose bend(int part, double much) {
         bends[part] = (float) (part == RIGHT_ARM || part == LEFT_ARM ? -much : much);
+        return this;
+    }
+
+    /** much: from 0 for a hand at rest to 1 for this shape. */
+    Pose rightHand(float[] shape, double much) {
+        return hand(0, shape, much);
+    }
+
+    Pose leftHand(float[] shape, double much) {
+        return hand(1, shape, much);
+    }
+
+    Pose bothHands(float[] shape, double much) {
+        return hand(0, shape, much).hand(1, shape, much);
+    }
+
+    private Pose hand(int which, float[] shape, double much) {
+        for (int i = 0; i < shape.length; i++) {
+            hands[which][i] = (float) (RELAXED[i] + (shape[i] - RELAXED[i]) * much);
+        }
         return this;
     }
 

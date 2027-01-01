@@ -17,7 +17,7 @@ import org.joml.Vector3f;
 
 /**
  * Tries every emote without the game: moves without jumps, feet on the ground, notes a note block can play. With a file
- * name it also draws them all. Compile together with Pose, Joint, Tune and Emote; needs only JOML.
+ * name it also draws them all. Compile together with Pose, Joint, Hand, Tune and Emote; needs only JOML.
  */
 public class EmoteCheck {
     private static final Set<String> VOICES = Set.of("harp", "bit", "pling", "bass", "xylophone", "iron_xylophone", "guitar", "chime", "bell",
@@ -64,22 +64,42 @@ public class EmoteCheck {
         return out;
     }
 
-    /** One side of a part as the game draws it, in two pieces if it is bent there. */
-    private static List<Vector3f[]> pieces(Pose pose, int part, int[] face) {
+    private record Piece(Vector3f[] corners, int face) {}
+
+    /** All sides of a part as the game draws them. */
+    private static List<Piece> pieces(Pose pose, int part) {
         Vector3f[] box = box(part);
-        Joint.Corner[] corners = new Joint.Corner[4];
-        for (int i = 0; i < 4; i++) {
-            Vector3f v = box[face[i]];
-            corners[i] = new Joint.Corner(v.x, v.y, v.z, 0, 0);
+        Joint.Corner[][] sides = new Joint.Corner[6][4];
+        for (int f = 0; f < 6; f++) {
+            for (int i = 0; i < 4; i++) {
+                Vector3f v = box[FACES[f][i]];
+                sides[f][i] = new Joint.Corner(v.x, v.y, v.z, 0, 0);
+            }
         }
-        List<Joint.Corner[]> sides = new ArrayList<>();
-        if (Joint.bent(pose.bends[part])) {
-            Joint.side(corners, pose.bends[part], joint(part), (four, lower) -> sides.add(four));
-        } else {
-            sides.add(corners);
-        }
+        List<Piece> out = new ArrayList<>();
         Matrix4f m = place(pose, part);
-        return sides.stream().map(four -> java.util.Arrays.stream(four).map(c -> m.transformPosition(new Vector3f(c.x(), c.y(), c.z()))).toArray(Vector3f[]::new)).toList();
+        boolean right = part == Pose.RIGHT_ARM;
+        if (right || part == Pose.LEFT_ARM) {
+            Hand.draw(sides, right, pose.hands[right ? 0 : 1], pose.bends[part], (four, normal) -> out.add(piece(m, four, normal.z < -0.7f ? 0 : normal.z > 0.7f ? 1 : 2)));
+            return out;
+        }
+        for (int f = 0; f < 6; f++) {
+            int face = f;
+            if (Joint.bent(pose.bends[part])) {
+                Joint.side(sides[f], pose.bends[part], joint(part), (four, lower) -> out.add(piece(m, four, face)));
+            } else {
+                out.add(piece(m, sides[f], f));
+            }
+        }
+        return out;
+    }
+
+    private static Piece piece(Matrix4f m, Joint.Corner[] four, int face) {
+        Vector3f[] to = new Vector3f[4];
+        for (int i = 0; i < 4; i++) {
+            to[i] = m.transformPosition(new Vector3f(four[i].x(), four[i].y(), four[i].z()));
+        }
+        return new Piece(to, face);
     }
 
     private static void problem(Emote e, String what) {
@@ -120,6 +140,50 @@ public class EmoteCheck {
             Vector3f hand = Joint.move(new Vector3f(0, 10, 0), turn, Joint.ELBOW);
             if (Math.abs(hand.distance(0, Joint.ELBOW, 0) - 6) > 0.01) {
                 PROBLEMS.add("a forearm bent by " + turn + " is longer or shorter");
+            }
+        }
+    }
+
+    /** Arms of both widths and a sleeve, in every shape: sides that face outward, skin from this arm only, nothing far away. */
+    private static void checkHands() {
+        float[][] shapes = {Pose.RELAXED, Pose.FLAT, Pose.OPEN, Pose.FIST, Pose.GRIP, Pose.POINTING, Pose.PEACE, Pose.THUMB, Pose.HORNS, Pose.CLAW};
+        int[][] rings = {{0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}}; // seen from outside, like the game's
+        for (float[] shape : shapes) {
+            for (int kind = 0; kind < 8; kind++) {
+                boolean right = kind % 2 == 0;
+                float wide = kind % 4 < 2 ? 4 : 3;
+                float more = kind < 4 ? 0 : 0.25f;
+                float turn = kind * 0.3f;
+                float x = (right ? 1 - wide : -1) - more;
+                Joint.Corner[][] box = new Joint.Corner[6][4];
+                for (int f = 0; f < 6; f++) {
+                    for (int i = 0; i < 4; i++) {
+                        int c = rings[f][i];
+                        box[f][i] = new Joint.Corner(x + (c & 1) * (wide + 2 * more), -2 - more + (c >> 1 & 1) * (12 + 2 * more), -2 - more + (c >> 2) * (4 + 2 * more), f + 0.1f + (i == 1 || i == 2 ? 0.8f : 0), i > 1 ? 1 : 0);
+                    }
+                }
+                int[] quads = {0};
+                String name = java.util.Arrays.toString(shape) + " on arm " + kind;
+                boolean drawn = Hand.draw(box, right, shape, turn, (four, normal) -> {
+                    quads[0]++;
+                    Vector3f a = new Vector3f(four[0].x(), four[0].y(), four[0].z());
+                    Vector3f b = new Vector3f(four[1].x(), four[1].y(), four[1].z()).sub(a);
+                    Vector3f c = new Vector3f(four[2].x(), four[2].y(), four[2].z()).sub(a);
+                    Vector3f way = b.cross(c);
+                    if (way.length() > 0.01f && way.dot(normal) < 0) {
+                        PROBLEMS.add("a side is inside out: " + name);
+                    }
+                    for (Joint.Corner p : four) {
+                        float far = new Vector3f(p.x(), p.y(), p.z()).distance(0, 4, 0);
+                        float in = p.u() - (float) Math.floor(p.u());
+                        if (!(far < 11) || !(in > 0.09f && in < 0.91f) || !(p.v() >= -0.001f && p.v() <= 1.001f)) {
+                            PROBLEMS.add("a corner is wrong: " + name + " " + p);
+                        }
+                    }
+                });
+                if (!drawn || quads[0] < 60) {
+                    PROBLEMS.add("no hand: " + name);
+                }
             }
         }
     }
@@ -169,29 +233,38 @@ public class EmoteCheck {
     }
 
     static void draw(Graphics2D g, Pose pose, int left, int top, float size) {
+        draw(g, pose, left, top, size, 1, 7, new Vector3f(0, 24, 0));
+    }
+
+    /** Only the right arm, with the hand in the middle. */
+    static void drawHand(Graphics2D g, Pose pose, int left, int top, float size) {
+        Vector3f hand = Joint.move(new Vector3f(-1, 9, 0), pose.bends[Pose.RIGHT_ARM], Joint.ELBOW);
+        draw(g, pose, left, top, size, Pose.RIGHT_ARM, Pose.RIGHT_ARM + 1, place(pose, Pose.RIGHT_ARM).transformPosition(hand));
+    }
+
+    private static void draw(Graphics2D g, Pose pose, int left, int top, float size, int first, int end, Vector3f middle) {
         record Face(Path2D shape, float depth, Color color) {}
         List<Face> faces = new ArrayList<>();
         Matrix4f view = new Matrix4f().rotateX(-0.25f).rotateY(-0.55f);
-        for (int part = 1; part < 7; part++) {
-            for (int f = 0; f < 6; f++) {
-                for (Vector3f[] piece : pieces(pose, part, FACES[f])) {
-                    Path2D shape = new Path2D.Float();
-                    float depth = 0;
-                    for (int i = 0; i < 4; i++) {
-                        Vector3f v = view.transformPosition(new Vector3f(piece[i]).sub(0, 24, 0));
-                        depth += v.z;
-                        float x = left + v.x * size; // as seen from the front, so the right arm is on the left side
-                        float y = top + v.y * size;
-                        if (i == 0) {
-                            shape.moveTo(x, y);
-                        } else {
-                            shape.lineTo(x, y);
-                        }
+        for (int part = first; part < end; part++) {
+            for (Piece piece : pieces(pose, part)) {
+                Path2D shape = new Path2D.Float();
+                float depth = 0;
+                for (int i = 0; i < 4; i++) {
+                    Vector3f v = view.transformPosition(new Vector3f(piece.corners[i]).sub(middle));
+                    depth += v.z;
+                    float x = left + v.x * size; // as seen from the front, so the right arm is on the left side
+                    float y = top + v.y * size;
+                    if (i == 0) {
+                        shape.moveTo(x, y);
+                    } else {
+                        shape.lineTo(x, y);
                     }
-                    shape.closePath();
-                    Color color = new Color(COLORS[part]);
-                    faces.add(new Face(shape, depth, f == 0 ? part == Pose.HEAD ? new Color(0xFFE0B0) : color.brighter() : f < 2 ? color.darker() : color));
                 }
+                shape.closePath();
+                int f = piece.face;
+                Color color = new Color(COLORS[part]);
+                faces.add(new Face(shape, depth, f == 0 ? part == Pose.HEAD ? new Color(0xFFE0B0) : color.brighter() : f < 2 ? color.darker() : color));
             }
         }
         faces.sort(Comparator.comparingDouble(Face::depth).reversed());
@@ -205,6 +278,7 @@ public class EmoteCheck {
 
     public static void main(String[] args) throws Exception {
         checkJoint();
+        checkHands();
         Set<Integer> looks = new HashSet<>();
         for (Emote e : Emote.ALL.values()) {
             check(e);

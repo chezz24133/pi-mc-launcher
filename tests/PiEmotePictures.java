@@ -13,7 +13,7 @@ import javax.imageio.ImageIO;
 
 /**
  * Draws the pictures of docs/piemote.md with the same code that moves the players.
- * Arguments: the picture of all parts, then pairs of a .piemote file and its picture.
+ * Arguments: the picture of all parts, that of the hands, then pairs of a .piemote file and its picture.
  */
 public class PiEmotePictures {
     private static final int W = 104;
@@ -54,6 +54,24 @@ public class PiEmotePictures {
         }
     }
 
+    /** The right hand from close up, arm in the pose of someone who waves. */
+    private static void hands(String file) throws Exception {
+        String[][] shapes = {{"Open", "[-20, 0, 0, 0, 0, 13]"}, {"Fist", "88"}, {"Pointing", "[75, 0, 88, 88, 88]"}, {"Peace", "[90, 0, 0, 90, 90, 18]"},
+            {"Thumbs up", "[-40, 90, 90, 90, 90]"}, {"Rock on", "[85, 0, 90, 90, 0, 8]"}};
+        BufferedImage image = new BufferedImage(shapes.length * W, W + 24, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = paper(image);
+        for (int i = 0; i < shapes.length; i++) {
+            String arm = i == 4 ? "\"right_arm\": 45, \"right_elbow\": 45" : "\"right_arm\": [0, 90, -90], \"right_elbow\": 90";
+            String text = "{\"name\": \"x\", \"length\": 1, \"frames\": [{\"time\": 0, " + arm + ", \"right_fingers\": " + shapes[i][1] + "}]}";
+            Graphics2D part = (Graphics2D) g.create(i * W, 0, W, W);
+            part.setRenderingHints(g.getRenderingHints());
+            EmoteCheck.drawHand(part, PiEmote.read(text.getBytes(StandardCharsets.UTF_8)).emote.pose(0), W / 2, W / 2, 10);
+            g.setColor(Color.WHITE);
+            g.drawString(shapes[i][0], i * W + (W - g.getFontMetrics().stringWidth(shapes[i][0])) / 2, W + 16);
+        }
+        ImageIO.write(image, "png", new File(file));
+    }
+
     public static void main(String[] args) throws Exception {
         BufferedImage all = new BufferedImage(PARTS[0].length * W, PARTS.length * H, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = paper(all);
@@ -64,7 +82,8 @@ public class PiEmotePictures {
             }
         }
         ImageIO.write(all, "png", new File(args[0]));
-        for (int i = 1; i + 1 < args.length; i += 2) {
+        hands(args[1]);
+        for (int i = 2; i + 1 < args.length; i += 2) {
             PiEmote e = PiEmote.read(Files.readAllBytes(Path.of(args[i])));
             int frames = 8;
             BufferedImage strip = new BufferedImage(frames * W, H, BufferedImage.TYPE_INT_RGB);

@@ -26,7 +26,7 @@ abstract class PlayerModelMixin {
     private void piclient$emoteLast(AvatarRenderState state, CallbackInfo ci) {
         Emotes.Look look = ((Emotes.Holder) state).piclient$look();
         if (look != null) {
-            Emotes.applyLast(look, (HumanoidModel<?>) (Object) this);
+            Emotes.applyLast(look, (HumanoidModel<?>) (Object) this, state);
         }
         Emotes.Twin twin = ((Emotes.Holder) state).piclient$twin();
         if (twin != null) {

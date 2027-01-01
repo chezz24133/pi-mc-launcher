@@ -25,6 +25,11 @@ public final class Joint {
         float piclient$bend();
 
         float piclient$bendAt();
+
+        /** What Hand wants to know, or null for an arm that ends like those of the game. */
+        void piclient$hand(float[] fingers, boolean right);
+
+        float[] piclient$hand();
     }
 
     /** One corner: where it is, and where on the skin. */
@@ -83,7 +88,7 @@ public final class Joint {
     }
 
     /** The part of it above (-1) or below (1) the joint. Always four corners, as the game draws nothing else. */
-    private static Corner[] half(Corner[] corners, float at, int way) {
+    static Corner[] half(Corner[] corners, float at, int way) {
         List<Corner> kept = new ArrayList<>(4);
         for (int i = 0; i < corners.length; i++) {
             Corner a = corners[i];

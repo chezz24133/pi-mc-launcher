@@ -29,7 +29,7 @@ CROSS = (518, 264)
 
 
 BENT = {
-    '"right_arm": [0, 165]': '"right_arm": [0, 90, -90], "right_elbow": 110, "left_arm": [20, 5, 65], "left_elbow": 90',
+    '"right_arm": [0, 165]': '"right_arm": [0, 90, -90], "right_elbow": 110, "right_fingers": [90, 0, 0, 90, 90, 18], "left_arm": [20, 5, 65], "left_elbow": 90',
     '"right_arm": [0, 120]': '"right_arm": [0, 90, -90], "right_elbow": 50',
     '"head": [0, 20]': '"head": [0, 20], "right_leg": 45, "right_knee": 90, "left_leg": 45, "left_knee": 90',
 }
@@ -143,7 +143,7 @@ def play(mc: str) -> None:
     time.sleep(1)
     for number in range(3):
         first.shot(f"3-preview-{number}")
-    assert first.count("drew a bent arm") and first.count("drew a bent leg"), "elbows and knees stay straight"
+    assert all(first.count(f"drew a bent {part}") for part in ("arm", "leg", "finger")), "elbows, knees or fingers stay straight"
     heard = tone()
     print("preview:", heard)
     assert heard > 0.5, "the preview can't be heard"

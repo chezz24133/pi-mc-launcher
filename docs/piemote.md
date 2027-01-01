@@ -97,6 +97,7 @@ Turns are in degrees: 90 is a quarter turn, 180 a half one. Distances are in pix
 | `right_leg`, `left_leg` | kicked to the front, out to the side | `60` is a kick, `[0, 40]` a step to the side, `90` for both sits down |
 | `right_elbow`, `left_elbow` | how far the forearm is bent | `90` is a right angle, `0` straight. 150 at most |
 | `right_knee`, `left_knee` | how far the lower leg is bent back | `90` with the leg at `90` sits on a chair. 150 at most |
+| `right_fingers`, `left_fingers` | thumb, index, middle, ring and little finger, and the angle between them | `0` is a flat hand, `88` a fist. 100 at most |
 | `body` | bent forward, turned to the left, bent to the left | `40` is a bow |
 | `head` | down, turned to the left, tipped to the left | `30` looks down, `[0, 45]` looks left. It also follows the body |
 | `hips` | moved to the left, moved to the front, in pixels | `4` and `-4` in turns is a sway. The feet stay where they are. 10 at most |
@@ -122,6 +123,21 @@ Turns are in degrees: 90 is a quarter turn, 180 a half one. Distances are in pix
 | Running | `"right_arm": 50, "right_elbow": 85`, then `"right_arm": -50` |
 
 **Knees:** to crouch with the feet on the ground, bend each knee twice as far as its leg: `"right_leg": 45, "right_knee": 90`, and the same on the left.
+
+**Fingers:** one number bends all five. In a list, each finger has its own:
+
+| Hand | Numbers |
+|---|---|
+| Open, fingers spread | `[-20, 0, 0, 0, 0, 13]` |
+| Fist | `88` |
+| Pointing | `[75, 0, 88, 88, 88]` |
+| Peace | `[90, 0, 0, 90, 90, 18]` |
+| Thumbs up | `[-40, 90, 90, 90, 90]` |
+| Rock on | `[85, 0, 90, 90, 0, 8]` |
+
+![Six hands](piemote-hands.png)
+
+The palm of a hanging arm faces the body, and its thumb points forward. So the thumb is up when the arm points forward, and the palm faces forward for `"right_arm": [0, 90, -90], "right_elbow": 90`, as you would wave. A hand that holds something always grips it. Without these words, the fingers are a little bent, as they are when you don't think of them.
 
 **Spins and flips in a loop:** 0 and 360 look the same, so let one end at 360 and start over at 0 with `"jump"`:
 
@@ -180,6 +196,6 @@ To give an emote to a friend, send them the `.piemote` file and the sound.
 | There is no sound in this file that this computer can play | Try another file, or install `gstreamer1.0-libav` |
 | No window to choose files here | Drag the file onto the game's window. On Linux, `zenity` or a desktop portal provides that window |
 
-**Others don't see it:** they need Pi Client from launcher 1.28 or newer with Friends on, and *Emotes others added* switched on. For emotes with elbows or knees they need 1.29.
+**Others don't see it:** they need Pi Client from launcher 1.28 or newer with Friends on, and *Emotes others added* switched on. For emotes with elbows, knees or fingers they need 1.29.
 
 **Where they are kept:** what you add is copied to `config/pi-client-emotes` in the game folder of that profile. Changing your `.piemote` file later doesn't change the added one; add it again and delete the old one with its **x** under **Added**.

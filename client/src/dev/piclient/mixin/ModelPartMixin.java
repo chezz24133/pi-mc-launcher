@@ -3,6 +3,7 @@ package dev.piclient.mixin;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.piclient.Emotes;
+import dev.piclient.Hand;
 import dev.piclient.Joint;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,8 @@ abstract class ModelPartMixin implements Joint.Bending {
     @Shadow @Final private Map<String, ModelPart> children;
     @Unique private float piclient$turn;
     @Unique private float piclient$at;
+    @Unique private float[] piclient$fingers;
+    @Unique private boolean piclient$right;
 
     @Shadow public abstract void translateAndRotate(PoseStack poses);
 
@@ -48,21 +51,35 @@ abstract class ModelPartMixin implements Joint.Bending {
         return piclient$at;
     }
 
+    @Override
+    public void piclient$hand(float[] fingers, boolean right) {
+        piclient$fingers = fingers;
+        piclient$right = right;
+    }
+
+    @Override
+    public float[] piclient$hand() {
+        return piclient$fingers;
+    }
+
     @Inject(method = "resetPose", at = @At("HEAD"))
     private void piclient$straight(CallbackInfo ci) {
         piclient$turn = 0;
+        piclient$fingers = null;
     }
 
     @Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", at = @At("HEAD"), cancellable = true)
     private void piclient$bent(PoseStack poses, VertexConsumer out, int light, int overlay, int color, CallbackInfo ci) {
-        if (!Joint.bent(piclient$turn)) {
+        if (!Joint.bent(piclient$turn) && piclient$fingers == null) {
             return;
         }
         ci.cancel();
         if (!visible) {
             return;
         }
-        Emotes.drewBent(piclient$at == Joint.ELBOW ? "arm" : "leg");
+        if (Joint.bent(piclient$turn)) {
+            Emotes.drewBent(piclient$at == Joint.ELBOW ? "arm" : "leg");
+        }
         poses.pushPose();
         translateAndRotate(poses);
         if (!skipDraw) {
@@ -74,11 +91,14 @@ abstract class ModelPartMixin implements Joint.Bending {
             Joint.Bending bending = (Joint.Bending) (Object) child;
             float before = bending.piclient$bend();
             float beforeAt = bending.piclient$bendAt();
+            float[] hand = bending.piclient$hand();
             if (sleeve) {
+                bending.piclient$hand(piclient$fingers, piclient$right);
                 bending.piclient$bend(piclient$turn, piclient$at);
             }
             child.render(poses, out, light, overlay, color);
             bending.piclient$bend(before, beforeAt);
+            bending.piclient$hand(hand, piclient$right);
         }
         poses.popPose();
     }
@@ -86,24 +106,30 @@ abstract class ModelPartMixin implements Joint.Bending {
     @Unique
     private void piclient$draw(PoseStack.Pose pose, VertexConsumer out, int light, int overlay, int color) {
         Matrix4f place = pose.pose();
+        Hand.Out quads = (four, normal) -> {
+            Vector3f to = pose.transformNormal(normal.x, normal.y, normal.z, new Vector3f());
+            for (Joint.Corner c : four) {
+                Vector3f p = place.transformPosition(new Vector3f(c.x(), c.y(), c.z()).div(16));
+                out.addVertex(p.x, p.y, p.z, color, c.u(), c.v(), overlay, light, to.x, to.y, to.z);
+            }
+        };
         for (ModelPart.Cube cube : cubes) {
-            for (ModelPart.Polygon side : cube.polygons) {
-                ModelPart.Vertex[] from = side.vertices();
-                Joint.Corner[] corners = new Joint.Corner[from.length];
+            Joint.Corner[][] sides = new Joint.Corner[cube.polygons.length][];
+            for (int side = 0; side < sides.length; side++) {
+                ModelPart.Vertex[] from = cube.polygons[side].vertices();
+                sides[side] = new Joint.Corner[from.length];
                 for (int i = 0; i < from.length; i++) {
-                    corners[i] = new Joint.Corner(from[i].x(), from[i].y(), from[i].z(), from[i].u(), from[i].v());
+                    sides[side][i] = new Joint.Corner(from[i].x(), from[i].y(), from[i].z(), from[i].u(), from[i].v());
                 }
-                Joint.side(corners, piclient$turn, piclient$at, (four, lower) -> {
-                    Vector3f to = new Vector3f(side.normal());
-                    if (lower) {
-                        to.rotateX(piclient$turn);
-                    }
-                    pose.transformNormal(to.x, to.y, to.z, to);
-                    for (Joint.Corner c : four) {
-                        Vector3f p = place.transformPosition(new Vector3f(c.x(), c.y(), c.z()).div(16));
-                        out.addVertex(p.x, p.y, p.z, color, c.u(), c.v(), overlay, light, to.x, to.y, to.z);
-                    }
-                });
+            }
+            if (piclient$fingers != null && Hand.draw(sides, piclient$right, piclient$fingers, piclient$turn, quads)) {
+                Emotes.drewBent("finger");
+                continue;
+            }
+            for (int side = 0; side < sides.length; side++) {
+                Vector3f normal = new Vector3f(cube.polygons[side].normal());
+                Joint.side(sides[side], piclient$turn, piclient$at,
+                        (four, lower) -> quads.quad(four, lower ? new Vector3f(normal).rotateX(piclient$turn) : normal));
             }
         }
     }

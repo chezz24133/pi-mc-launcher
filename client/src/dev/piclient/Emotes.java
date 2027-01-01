@@ -16,8 +16,10 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.network.chat.Component;
@@ -63,6 +65,7 @@ public final class Emotes {
         private static Method setVariant;
         private static boolean noOtherBodies;
         private float[][] stands;
+        private float[][] hands;
 
         /** Before the pose. A resource pack can give players another body, which would only be animated in one of the two. */
         public void usualBody(HumanoidModel<?> model) {
@@ -89,7 +92,10 @@ public final class Emotes {
         public void same(HumanoidModel<?> model) {
             ModelPart[] parts = {model.root(), model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg};
             boolean first = stands == null;
+            Joint.Bending right = (Joint.Bending) (Object) model.rightArm;
+            Joint.Bending left = (Joint.Bending) (Object) model.leftArm;
             if (first) {
+                hands = new float[][] {right.piclient$hand(), left.piclient$hand()};
                 stands = new float[parts.length][];
             }
             for (int i = 0; i < parts.length; i++) {
@@ -111,6 +117,8 @@ public final class Emotes {
                 part.zScale = to[8];
                 bend(part, i, to[9]);
             }
+            right.piclient$hand(hands[0], true);
+            left.piclient$hand(hands[1], false);
         }
     }
 
@@ -430,7 +438,7 @@ public final class Emotes {
     }
 
     /** Also for armor: it has a model of its own that is posed the same way. */
-    public static void apply(Look look, HumanoidModel<?> model) {
+    public static void apply(Look look, HumanoidModel<?> model, HumanoidRenderState state) {
         ModelPart[] parts = {model.root(), model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg};
         for (int i = 0; i < parts.length; i++) {
             ModelPart part = parts[i];
@@ -443,6 +451,10 @@ public final class Emotes {
             part.zRot = turned(look.weight, part.zRot, to[5]);
             bend(part, i, look.weight * look.pose.bends[i]);
         }
+        if (model instanceof PlayerModel) { // armor has no hands
+            hand(model.rightArm, state.rightHandItemState.isEmpty() ? look.pose.hands[0] : Pose.GRIP, true);
+            hand(model.leftArm, state.leftHandItemState.isEmpty() ? look.pose.hands[1] : Pose.GRIP, false);
+        }
     }
 
     /** For the tests: the log says once that it works. */
@@ -450,6 +462,10 @@ public final class Emotes {
         if (TEST && TOLD.add("bent " + what)) {
             LOG.info("Emotes: drew a bent {}", what);
         }
+    }
+
+    private static void hand(ModelPart arm, float[] fingers, boolean right) {
+        ((Joint.Bending) (Object) arm).piclient$hand(fingers, right);
     }
 
     private static void bend(ModelPart part, int i, float turn) {
@@ -469,7 +485,7 @@ public final class Emotes {
     }
 
     /** For the player's own model. Once an emote is fully there, it replaces whatever other mods did to it. */
-    public static void applyLast(Look look, HumanoidModel<?> model) {
+    public static void applyLast(Look look, HumanoidModel<?> model, HumanoidRenderState state) {
         if (look.weight < 1) {
             return;
         }
@@ -480,7 +496,7 @@ public final class Emotes {
             part.xScale = part.yScale = part.zScale = 1;
             dropExtra(i, part);
         }
-        apply(look, model);
+        apply(look, model, state);
     }
 
     /** Once for each part, so that the log of a player with other mods says what goes on. */

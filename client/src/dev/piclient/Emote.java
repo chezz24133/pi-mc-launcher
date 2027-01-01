@@ -87,12 +87,14 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
     private static void dances() {
         dance("pixel_bounce", "Pixel Bounce",
                 new Tune(2, "bit", 3, false, "5.3.5.8.7.5.3...4.2.4.7.6.4.2...", "1144", "x...x.o.", "b.h.c.h."), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double side = snap(b, 2);
             p.up(3 * bounce(b)).body(0.1, 0.25 * side, 0.12 * side).head(0.15 * bounce(b), 0, -0.2 * side);
             p.right(0.9 + 0.7 * side, 0.2, 0.2).left(0.9 - 0.7 * side, 0.2, 0.2).elbows(1.3, 1.3).legs(0, 0.12).squat(0.4 * (1 - bounce(b)));
         });
         dance("lava_shuffle", "Lava Shuffle",
                 new Tune(2, "pling", 0, true, "1.1.3..15.4.3.1.1.1.3..17.5.4.3.", "1167", "x..x..x.", "k.h.s.hh"), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double step = wave(b, 1);
             p.rightLeg(0.7 * step, 0.05).leftLeg(-0.7 * step, 0.05).up(1.5 * bounce(2 * b)).body(0.25, 0.3 * step, 0);
             p.elbows(1.4, 1.4).knees(0.2 + positive(-step), 0.2 + positive(step));
@@ -100,6 +102,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("redstone_robot", "Redstone Robot",
                 new Tune(3, "bit", 5, true, "1...1.5.1...7...1...1.5.4.3.2...", "1155", "x.......", "k..hs..h"), (p, b, t) -> {
+            p.bothHands(Pose.FLAT, 1);
             double a = Math.floor(b * 2) / 2 + ramp(b * 2 % 1, 0, 0.35) / 2; // moves in jerks
             double other = (1 + Math.clamp(6 * wave(b, 2), -1, 1)) / 2;
             p.body(0, 0.5 * wave(a, 4), 0).head(0, -0.7 * wave(a, 4), 0);
@@ -107,6 +110,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("sneaky_creep", "Sneaky Creep",
                 new Tune(4, "bass", 7, true, "1..1..2.3..3..2.1..1..7.6..5..5.", "1165", "........", "k...h..."), (p, b, t) -> {
+            p.bothHands(Pose.CLAW, 1);
             double step = wave(b, 2);
             p.body(0.55, 0.2 * step, 0).head(-0.45, 0.5 * wave(b, 4), 0).rightLeg(positive(step) * 0.8, 0).leftLeg(positive(-step) * 0.8, 0);
             p.right(0.7 + 0.3 * step, 0.1, 0.1).left(0.7 - 0.3 * step, 0.1, 0.1).elbows(1.3, 1.3).knees(0.3 + 0.9 * positive(step), 0.3 + 0.9 * positive(-step));
@@ -119,6 +123,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("nether_stomp", "Nether Stomp",
                 new Tune(3, "guitar", 0, true, "1.11..3.1.11..2.1.11..5.4.3.2...", "1161", "x.xx..x.", "k...s...k.k.s..."), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double r = positive(wave(b, 2));
             double l = positive(-wave(b, 2));
             p.rightLeg(1.2 * r, 0.25).leftLeg(1.2 * l, 0.25).body(0.2, 0, 0.18 * (l - r)).head(0.35 * bounce(b), 0, 0);
@@ -132,12 +137,14 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("pickaxe_groove", "Pickaxe Groove",
                 new Tune(2, "banjo", 7, false, "1.3.5.6.5.3.1...4.6.8.6.5.3.2...", "1415", "x...o...", "k.h.s.h."), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double swing = ramp(b % 1, 0, 0.35) - ramp(b % 1, 0.5, 1);
             double side = Math.clamp(4 * wave(b, 8), -1, 1);
             p.body(0.1 + 0.35 * swing, 0.4 * side, 0).arms(2.4 - 1.7 * swing, -0.05, 0.35).elbows(0.9 - 0.7 * swing, 0.9 - 0.7 * swing).head(0.1, -0.3 * side, 0).legs(0, 0.2).hips(1.5 * side * wave(b, 2), 0);
         });
         dance("boat_rower", "Boat Rower",
                 new Tune(3, "flute", 0, false, "1..3..5.6..5..3.4..3..2.3..2..1.", "1415", "x...x...", "k..hk..h"), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double pull = wave(b, 2);
             double other = Math.cos(PI * b);
             p.legs(1.9, 0.12).knees(0.8, 0.8).body(0.25 * other, 0, 0).head(0.1 * other, 0, 0);
@@ -156,6 +163,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("side_slide", "Side Slide",
                 new Tune(2, "pling", 5, false, "5..5..6.8...6.5.3..3..5.6.......", "4151", "x..x..o.", "k.h.s.h.k.k.s.h."), (p, b, t) -> {
+            p.bothHands(Pose.OPEN, 0.8);
             double s = snap(b, 4);
             p.hips(3.5 * s, 0).body(0, 0, -0.2 * s).head(0, 0.6 * s, 0).rightLeg(0, 0.15 + 0.3 * positive(s)).leftLeg(0, 0.15 + 0.3 * positive(-s));
             p.right(1.57 * positive(-s), 0.3 + 1.2 * positive(-s), 0).left(1.57 * positive(s), 0.3 + 1.2 * positive(s), 0);
@@ -167,6 +175,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("disco_miner", "Disco Miner",
                 new Tune(2, "pling", 7, true, "1.1...3...4.3...1.1...5...4.3.1.", "1465", "x.o.x.o.", "b.h.b.h.b.h.c.h."), (p, b, t) -> {
+            p.bothHands(Pose.POINTING, 1);
             double high = (1 + snap(b, 2)) / 2;
             double right = (1 + Math.clamp(5 * wave(b, 16), -1, 1)) / 2; // which hand points
             double left = 1 - right;
@@ -186,6 +195,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("shoulder_pop", "Shoulder Pop",
                 new Tune(3, "bass", 5, true, "8.8.7.8...5...6.6.5.6...4...3...", "1164", "........", "k..ks..."), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double s = snap(b, 1);
             double slow = wave(b, 8);
             p.body(0.08 + 0.08 * bounce(b), 0.35 * s, 0).head(0.1, -0.35 * s + 0.4 * slow, 0).right(0.3 + 0.25 * s, 0.25, 0.6).left(0.3 - 0.25 * s, 0.25, 0.6).elbows(1.5, 1.5).legs(0, 0.15).hips(0, 0.8 * s).squat(0.2 * bounce(b));
@@ -198,11 +208,13 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("star_spinner", "Star Spinner",
                 new Tune(2, "bell", 4, false, "1.3.5.8.a.8.5.3.2.4.6.9.b.9.6.4.", "1425", "x...o...", "k.h.k.h.k.h.s.s."), (p, b, t) -> {
+            p.bothHands(Pose.OPEN, 1);
             double open = hold(b % 8, 0, 1, 6, 7.5);
             p.spin(2 * PI * (Math.floor(b / 8) * 3 + 3 * ramp(b % 8, 0.5, 7))).arms(0.3, 0.2 + 1.3 * open, 0.8 * (1 - open)).elbows(1.5 * (1 - open), 1.5 * (1 - open)).knees(0, 0.8 * open).leftLeg(-0.2 * open, 0.45 * open).head(-0.15 * open, 0, 0).up(bounce(b));
         });
         dance("drum_solo", "Drum Solo",
                 new Tune(2, "snare", 0, false, ".", "1", ".", "k.hhs.hhk.k.s.hhk.sss.kks.s.ssss"), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double fast = section(b, 4, 2) == 1 ? 0.5 : 1;
             double hit = wave(b, fast);
             p.right(0.5 + 0.2 * hit, 0.15, 0.3).left(0.5 - 0.2 * hit, 0.15, 0.3).elbows(1.2 + 0.5 * hit, 1.2 - 0.5 * hit).body(0.15, 0.3 * wave(b, 4), 0).head(0.35 * bounce(b), 0.2 * wave(b, 4), 0);
@@ -210,6 +222,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("air_guitar", "Air Guitar",
                 new Tune(2, "guitar", 0, true, "1.1.3.4.1.1.5.4.1.1.3.4.8.7.5.4.", "1161", "x.x.x.x.", "k.h.s.h.k.k.s.h."), (p, b, t) -> {
+            p.rightHand(Pose.FIST, 0.7).leftHand(Pose.CLAW, 1 + 0.3 * wave(b, 1));
             double strum = wave(b, 0.5);
             double lean = hold(b % 8, 3, 4, 7, 8);
             p.right(0.15, 0.3, 0.8).left(0.55, 0.75, 0.1).elbows(1.35 + 0.3 * strum, 1.3 + 0.2 * wave(b, 2)).body(0.2 - 0.55 * lean, -0.2, 0);
@@ -217,6 +230,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("cheer_squad", "Cheer Squad",
                 new Tune(2, "trumpet", 2, false, "1.1.5...3.3.5...4.4.3.2.1.......", "1141", "x...x...", "k.k.s...k.k.s.s."), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double s = section(b, 1, 4);
             double out = s == 0 ? 2.5 : s == 1 ? 1.57 : s == 2 ? 2.5 : 0.5;
             double from = s == 0 ? 0.5 : s == 1 ? 2.5 : s == 2 ? 1.57 : 2.5;
@@ -225,17 +239,20 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("zombie_wobble", "Zombie Wobble",
                 new Tune(4, "didgeridoo", 3, true, "1.....2.3.....2.1.....7.5.......", "1111", "x.......", "k.....s."), (p, b, t) -> {
+            p.bothHands(Pose.CLAW, 0.8);
             double s = wave(b, 2);
             p.arms(1.5, 0, 0.1).right(1.5 + 0.15 * s, 0, 0.1).left(1.5 - 0.25 * s, 0, 0.1).body(0.1, 0, 0.25 * s).head(0.1, 0, 0.45 * wave(b + 0.3, 2));
             p.rightLeg(0.4 * positive(s), 0).leftLeg(0.4 * positive(-s), 0);
         });
         dance("lets_run", "Going Nowhere",
                 new Tune(2, "bit", 5, false, "1.3.5.6.8.6.5.3.1.3.5.6.9.8.6.5.", "1645", "x.x.x.x.", "k.h.s.h."), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double s = wave(b, 1);
             p.rightLeg(1.2 * s, 0).leftLeg(-1.2 * s, 0).right(-1.1 * s, 0.1, 0.2).left(1.1 * s, 0.1, 0.2).elbows(1.5, 1.5).knees(0.4 + 1.1 * positive(-s), 0.4 + 1.1 * positive(s)).body(0.25, 0.15 * s, 0).up(2 * bounce(2 * b)).head(-0.2, 0.7 * snap(b, 8), 0);
         });
         dance("crab_step", "Crab Step",
                 new Tune(2, "banjo", 0, false, "3.3.1.3.5...3...4.4.2.4.6...4...", "1155", "x..x..o.", "k.h.k.h.k.h.s.h."), (p, b, t) -> {
+            p.bothHands(Pose.CLAW, 1 + 0.6 * wave(b, 1));
             double s = wave(b, 1);
             p.legs(0, 0.55).hips(3 * wave(b, 4), 0).rightLeg(0.3 * positive(s), 0.55).leftLeg(0.3 * positive(-s), 0.55);
             p.arms(0, 1.4, -1.57).elbows(1.5 + 0.4 * s, 1.5 - 0.4 * s).head(0, 0.6 * wave(b, 4), 0);
@@ -248,6 +265,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("lamp_flicker", "Lamp Flicker",
                 new Tune(2, "pling", 4, true, "8...7...8.7.5...6...5...6.5.3...", "1637", "x...x.x.", "b...c...b.b.c..."), (p, b, t) -> {
+            p.bothHands(Pose.OPEN, 1);
             boolean left = section(b, 1, 2) == 1;
             double open = ramp(b % 1, 0, 0.25);
             double r = left ? 1 - open : open;
@@ -256,6 +274,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         });
         dance("elytra_dream", "Elytra Dream",
                 new Tune(4, "flute", 0, false, "5...6.8.9...8...6...5.3.5.......", "4156", "x...o...", "h...h.h."), (p, b, t) -> {
+            p.bothHands(Pose.FLAT, 1);
             p.arms(0, 1.6 + 0.12 * wave(b, 1), 0).body(0.5, 0, 0.35 * wave(b, 8)).head(-0.5, 0.4 * wave(b, 8), 0).spin(0.7 * wave(b, 8)).leftLeg(-0.75, 0).up(0.8 + 0.8 * wave(b, 2));
         });
         dance("cake_walk", "Cake Walk",
@@ -278,6 +297,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
             p.tumble(2 * PI * ramp(t, 0.25, 0.75), 0, 14).up(22 * air).legs(1.8 * air, 0.1).knees(2.1 * air, 2.1 * air).squat(0.75 * crouch).arms(1.2 * air, 0.1, 0.3).elbows(0.9 * air, 0.9 * air).body(0.4 * crouch + 0.4 * air, 0, 0);
         });
         add(Kind.TRICK, "cartwheel", "Cartwheel", 30, Tune.sound(2, "xylophone", 3, "1.3.5.8.a.8.5.8", "k.....k.......s"), (p, b, t) -> {
+            p.bothHands(Pose.OPEN, 1);
             double turn = ramp(t, 0.12, 0.88);
             double open = hold(t, 0, 0.15, 0.85, 1);
             p.tumble(0, 2 * PI * turn, 13).arms(0, 0.1 + 2.5 * open, 0).legs(0, 0.65 * open).up(10 * Math.pow(Math.sin(PI * turn), 2));
@@ -287,10 +307,12 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
             p.spin(6 * PI * ramp(t, 0.1, 0.9)).arms(0, 2.2 * up, -1.57 * up).elbows(0.9 * up, 0.9 * up).rightLeg(1.1 * up, 0.4 * up).knees(1.7 * up, 0).up(1.5 * up).head(-0.2 * up, 0, 0);
         });
         add(Kind.TRICK, "star_jump", "Star Jumps", 0, new Tune(2, "bit", 2, false, "1...5...", "1", ".", "k...s..."), (p, b, t) -> {
+            p.bothHands(Pose.OPEN, 1);
             double open = bounce(b / 2);
             p.arms(0, 0.15 + 2.6 * open, 0).legs(0, 0.05 + 0.5 * open).squat(0.35 * (1 - bounce(b))).up(5 * bounce(b));
         });
         add(Kind.TRICK, "push_ups", "Push-ups", 0, new Tune(3, "bass", 0, false, "1...5...", "1", ".", "k...h..."), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double down = (1 - Math.cos(PI * b)) / 2;
             // Hands and toes stay on the ground
             p.tumble(1.12 + 0.24 * down, 0, 0).up(2).arms(1.32 - 1.01 * down, 0.1, -0.1).elbows(1.67 * down, 1.67 * down).head(-0.5, 0, 0);
@@ -298,6 +320,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
         add(Kind.TRICK, "head_spin", "Head Spin", 0, new Tune(2, "didgeridoo", 5, true, "1.1.4.3.1.1.5.4.", "1", "x...x...", "k.h.s.hhk.k.s.h."), (p, b, t) ->
                 p.tumble(PI, 0, 16).spin(PI * b).arms(0.4, 1.2, 0).rightLeg(0.3 * wave(b, 2), 0.6).leftLeg(-0.3 * wave(b, 2), 0.6).knees(0.7 + 0.7 * wave(b, 2), 0.7 - 0.7 * wave(b, 2)).elbows(1, 1));
         add(Kind.TRICK, "hand_stand", "Handstand", 0, new Tune(3, "xylophone", 0, false, "1.3.5.3.4.3.2...", "14", "x...", "k.h."), (p, b, t) -> {
+            p.bothHands(Pose.OPEN, 1);
             double s = wave(b, 2);
             p.tumble(PI, 0.06 * s, 16).up(4).right(PI, -0.1, 0).left(PI, -0.1, 0).head(-0.5, 0, 0).rightLeg(0.35 * s, 0.05).leftLeg(-0.35 * s, 0.05);
         });
@@ -317,34 +340,42 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
 
     private static void moods() {
         add(Kind.MOOD, "wave", "Wave", 40, Tune.sound(3, "bell", 5, "5..8..5..8", "."), (p, b, t) -> {
+            p.rightHand(Pose.OPEN, hold(t, 0, 0.12, 0.88, 1));
             double up = hold(t, 0, 0.12, 0.88, 1);
             p.right(0, 1.7 * up, -1.57 * up).elbows(up * (1.1 + 0.5 * wave(t, 0.25)), 0).head(0, 0, -0.15 * up).body(0, 0, -0.05 * up);
         });
         add(Kind.MOOD, "clap", "Clap", 0, new Tune(2, "harp", 0, false, ".", "1", ".", "s...s...s.s.s..."), (p, b, t) -> {
+            p.bothHands(Pose.FLAT, 1);
             double open = bounce(b);
             p.arms(0.6, 0.1, 0.62 - 0.55 * open).elbows(1.1, 1.1).head(0.05, 0, 0.08 * wave(b, 4)).up(0.4 * open);
         });
         add(Kind.MOOD, "salute", "Salute", 40, Tune.sound(2, "trumpet", 0, "1.1.5...8", "s.s.s...k"), (p, b, t) -> {
+            p.rightHand(Pose.FLAT, 1);
             double up = hold(t, 0, 0.15, 0.8, 0.95);
             p.right(1.35 * up, 0.55 * up, 0.35 * up).elbows(1.6 * up, 0).body(-0.05 * up, 0, 0).head(-0.05 * up, 0, 0);
         });
         add(Kind.MOOD, "bow", "Bow", 44, Tune.sound(4, "harp", 0, "5.4.3.2.1", "."), (p, b, t) -> {
+            p.bothHands(Pose.FLAT, 1);
             double down = hold(t, 0.05, 0.35, 0.6, 0.95);
             p.body(0.95 * down, 0, 0).head(0.25 * down, 0, 0).right(0.3 * down, 0.1, 1.2 * down).left(-0.7 * down, 0.3 * down, 0).elbows(1.55 * down, 0.4 * down).leftLeg(-0.3 * down, 0);
         });
         add(Kind.MOOD, "face_palm", "Facepalm", 50, Tune.sound(4, "bass", 5, "..3.2.1", "..s"), (p, b, t) -> {
+            p.rightHand(Pose.OPEN, 0.7);
             double up = hold(t, 0.03, 0.17, 0.85, 1);
             p.right(1.45 * up, 0, 0.62 * up).elbows(1.35 * up, 0).head(0.5 * up, 0.18 * wave(t, 0.3) * hold(t, 0.25, 0.35, 0.75, 0.85), 0).body(0.15 * up, 0, 0);
         });
         add(Kind.MOOD, "shrug", "Shrug", 36, Tune.sound(3, "banjo", 0, "3.4.2", "."), (p, b, t) -> {
+            p.bothHands(Pose.OPEN, hold(t, 0.05, 0.25, 0.7, 0.95));
             double up = hold(t, 0.05, 0.25, 0.7, 0.95);
             p.arms(0.1 * up, 0.35 * up, -0.75 * up).elbows(1.6 * up, 1.6 * up).head(0, 0, 0.3 * up).body(-0.05 * up, 0, 0);
         });
         add(Kind.MOOD, "point", "Over There", 40, Tune.sound(3, "pling", 5, "5.8", "."), (p, b, t) -> {
+            p.rightHand(Pose.POINTING, 1);
             double up = hold(t, 0, 0.12, 0.85, 1);
             p.right((1.57 + 0.12 * wave(t, 0.25)) * up, 0, 0).body(0.08 * up, 0.35 * up, 0).head(0, -0.3 * up, 0).rightLeg(0.3 * up, 0).leftLeg(-0.25 * up, 0);
         });
         add(Kind.MOOD, "flex", "Flex", 60, Tune.sound(3, "guitar", 0, "1.1.5...1.1.6...8", "k...s...k...s...k"), (p, b, t) -> {
+            p.bothHands(Pose.FIST, hold(t, 0, 0.1, 0.9, 1));
             double up = hold(t, 0, 0.1, 0.9, 1);
             double other = ramp(t, 0.45, 0.55);
             // One fist up, the other one down, and then the other way around
@@ -352,6 +383,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
             p.body(-0.1 * up, (0.35 - 0.7 * other) * up, 0).head(0, (0.7 * other - 0.35) * up, 0).legs(0, 0.2 * up).up(0.5 * up * bounce(t * 8));
         });
         add(Kind.MOOD, "cry", "Cry", 0, new Tune(4, "flute", 5, true, "5.4.3...4.3.2...", "14", "x.......", "."), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 0.8);
             double sob = bounce(b * 2);
             p.arms(1.4, 0, 0.55).elbows(1.3 + 0.08 * sob, 1.3 + 0.08 * sob).head(0.45 + 0.1 * sob, 0, 0).body(0.3 + 0.06 * sob, 0, 0).legs(0, 0.05);
         });
@@ -361,6 +393,7 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
             p.body((-0.2 + 0.08 * shake) * on, 0, 0).head((-0.35 + 0.12 * shake) * on, 0, 0.1 * on).arms(0.35 * on, 0.15 * on, 1.05 * on).elbows(1.5 * on, 1.5 * on).squat(0.15 * on).up(0.5 * on * Math.abs(shake));
         });
         add(Kind.MOOD, "think", "Hmm", 0, new Tune(4, "bass", 0, false, "1...3...2.......", "1", ".", "h...h..."), (p, b, t) -> {
+            p.rightHand(Pose.POINTING, 0.9).leftHand(Pose.FIST, 0.6);
             p.right(0.95, 0, 0.5).left(0.45, 0.05, 1.15).elbows(1.75, 1.5).head(0.1, 0.25 * snap(b, 8), 0.15).hips(0.8 * wave(b, 8), 0).rightLeg(0.12 * bounce(b), 0.05);
         });
         add(Kind.MOOD, "nod", "Yes", 24, Tune.sound(3, "bell", 7, "1.5", "."), (p, b, t) ->
@@ -370,29 +403,61 @@ record Emote(String id, String title, Kind kind, int ticks, Tune tune, Move move
             p.head(0.1 * on, 0.6 * on * Math.sin(6 * PI * t), 0).right(0.35 * on, 0.05 * on, 1.15 * on).left(0.6 * on, 0.05 * on, 1.15 * on).elbows(1.5 * on, 1.5 * on);
         });
         add(Kind.MOOD, "blow_kiss", "Blow a Kiss", 40, Tune.sound(3, "chime", 5, "..5..8.a", "."), (p, b, t) -> {
+            p.rightHand(Pose.FLAT, 1);
             double to = hold(t, 0, 0.2, 0.35, 0.5);
             double out = hold(t, 0.35, 0.55, 0.8, 1);
             p.right(1.4 * to + 1.5 * out, 0.1 * out, 0.6 * to - 0.3 * out).elbows(1.25 * to, 0).knees(0, 0.6 * out).head(0.1 * to - 0.15 * out, 0, -0.15 * out).body(0.1 * out, 0, 0).leftLeg(-0.5 * out, 0);
         });
+        add(Kind.MOOD, "thumbs_up", "Thumbs Up", 44, Tune.sound(2, "bell", 5, "..1.5.8", "..s"), (p, b, t) -> {
+            double up = hold(t, 0, 0.15, 0.85, 1);
+            double push = hold(t, 0.15, 0.25, 0.3, 0.4);
+            p.right((0.75 + 0.35 * push) * up, 0.1 * up, 0.1 * up).elbows((0.95 - 0.35 * push) * up, 0.15).rightHand(Pose.THUMB, up);
+            p.head(0.18 * wave(t, 0.3) * hold(t, 0.3, 0.4, 0.7, 0.8), 0, 0.12 * up).body(0.05 * up, 0, 0);
+        });
+        add(Kind.MOOD, "peace", "Peace", 50, Tune.sound(3, "chime", 7, "1.3.5.8", "."), (p, b, t) -> {
+            double up = hold(t, 0, 0.15, 0.85, 1);
+            p.right(0.15 * up, 1.05 * up, -1.45 * up).elbows((2 + 0.12 * wave(t, 0.35)) * up, 0.2).rightHand(Pose.PEACE, up);
+            p.head(0, 0.15 * up, 0.2 * up).body(0, 0, 0.08 * up).hips(1.2 * up, 0).leftLeg(0.1 * up, 0.15 * up);
+        });
+        add(Kind.MOOD, "rock_on", "Rock On", 0, new Tune(2, "guitar", 0, true, "1.1.4.1.5.1.4.3.", "1161", "x.x.x.x.", "k.h.s.h."), (p, b, t) -> {
+            double nod = bounce(b);
+            p.right(0, 1.5 + 0.15 * nod, -1.57).left(0.3, 0.2, 0.4).elbows(1.5 + 0.2 * nod, 1.2).rightHand(Pose.HORNS, 1).leftHand(Pose.FIST, 1);
+            p.head(0.5 * nod, 0, 0).body(0.12 * nod, 0.15, 0).legs(0, 0.18).squat(0.15 * nod);
+        });
+        add(Kind.MOOD, "count_to_five", "Count to Five", 84, Tune.sound(2, "xylophone", 0, "......1.....2.....3.....4.....5......8", "."), (p, b, t) -> {
+            double up = hold(t, 0, 0.08, 0.92, 1);
+            float[] shape = Pose.FIST.clone();
+            int[] order = {1, 2, 3, 4, 0}; // the thumb comes last
+            for (int i = 0; i < 5; i++) {
+                int finger = order[i];
+                shape[finger] += (Pose.OPEN[finger] - shape[finger]) * (float) ramp(t, 0.13 + i * 0.143, 0.17 + i * 0.143);
+            }
+            shape[5] = Pose.OPEN[5] * 0.7f;
+            p.right(0.1 * up, 1.2 * up, -1.5 * up).elbows(1.85 * up, 0.15).rightHand(shape, up).head(0.05 * up, 0.35 * up, 0);
+        });
         add(Kind.MOOD, "high_five", "High Five", 36, Tune.sound(2, "bit", 0, "......8", "......s"), (p, b, t) -> {
+            p.rightHand(Pose.OPEN, 1);
             double back = hold(t, 0, 0.2, 0.25, 0.38);
             double hit = hold(t, 0.25, 0.38, 0.75, 1);
-            p.right(2.1 * back + 2.35 * hit, 0, 0).elbows(1.2 * back, 0).body(0.15 * hit - 0.1 * back, 0.2 * hit, 0).rightLeg(0.25 * hit, 0).leftLeg(-0.2 * hit, 0);
+            p.right(0, 1.45 * (back + hit), -1.57 * (back + hit)).elbows(1.3 * back + 1.45 * hit, 0.2).body(0.2 * hit - 0.1 * back, 0.75 * hit - 0.35 * back, 0).head(0, 0.3 * back - 0.6 * hit, 0).rightLeg(0.25 * hit, 0).leftLeg(-0.2 * hit, 0);
         });
         add(Kind.MOOD, "sit", "Sit Down", 0, Tune.SILENT, (p, b, t) ->
                 p.legs(1.9, 0.15).knees(0.8, 0.8).arms(-0.35, 0.25, 0).body(-0.1, 0, 0).head(0.05 * wave(b, 8), 0.25 * wave(b, 16), 0));
         add(Kind.MOOD, "nap", "Nap", 0, new Tune(5, "harp", 0, false, "5...3...1.......4...2...1.......", "14", ".", "."), (p, b, t) ->
                 p.tumble(-1.57, 0, 0).up(2).arms(PI - 0.35, 0.35, 0).rightLeg(0.05, 0.1).leftLeg(0.05 * wave(b, 4), 0.1).head(0.1 + 0.04 * wave(b, 4), 0, 0.1));
         add(Kind.MOOD, "scared", "Scared", 50, Tune.sound(2, "bit", 3, "c.b.c.b.c.b.c.b.c.b.c", "."), (p, b, t) -> {
+            p.bothHands(Pose.CLAW, 1.3);
             double on = hold(t, 0, 0.08, 0.9, 1);
             double shake = wave(t, 0.05);
             p.arms(1.3 * on, 0.05, 0.5 * on).elbows(1.4 * on, 1.4 * on).body(0.3 * on, 0.05 * shake * on, 0).head(0.2 * on, 0.08 * shake * on, 0).hips(0.4 * shake * on, -1 * on).legs(0, 0.05).squat(0.3 * on);
         });
         add(Kind.MOOD, "victory", "Victory", 60, Tune.sound(2, "trumpet", 0, "1.1.1.5.....3.5.8", "k.k.k.s.....s.s.b"), (p, b, t) -> {
+            p.bothHands(Pose.PEACE, 1);
             double up = hold(t, 0, 0.12, 0.9, 1);
             p.arms(0, 2.55 * up, 0).up(6 * up * bounce(t * 5)).legs(0, 0.15 * up).squat(0.4 * up * (1 - bounce(t * 5))).head(-0.35 * up, 0, 0);
         });
         add(Kind.MOOD, "stretch", "Stretch", 60, Tune.sound(4, "didgeridoo", 0, "1.2.3.5...3.2.1", "."), (p, b, t) -> {
+            p.bothHands(Pose.FIST, 1);
             double up = hold(t, 0, 0.2, 0.85, 1);
             p.arms(UP * up, -0.1 * up, 0).body(-0.1 * up, 0, 0.4 * up * wave(t - 0.2, 0.6) * hold(t, 0.2, 0.3, 0.75, 0.85)).head(-0.2 * up, 0, 0);
         });

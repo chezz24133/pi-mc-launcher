@@ -36,6 +36,19 @@ BENT = {
 GEAR = ("armor.chest with diamond_chestplate", "armor.legs with golden_leggings", "armor.feet with iron_boots", "weapon.mainhand with diamond_sword")
 
 
+def dress(game: two.Game, what: str) -> None:
+    for attempt in range(4):
+        before = game.count("Replaced a slot")
+        say(game, f"/item replace entity @s {what}")
+        time.sleep(2)
+        if game.count("Replaced a slot") > before:
+            return
+        print("The chat was not open for", what)
+        game.shot(f"6-no-chat-{attempt}")
+        game.key("Escape")  # closes what the letters opened instead
+    raise AssertionError(f"no {what}")
+
+
 def button(game: two.Game, label: str, pause: float = 1.5) -> None:
     x, y = re.findall(rf"Add emote button: {re.escape(label)} (\d+) (\d+)", game.text())[-1]
     game.click(int(x) * 2, int(y) * 2, pause)
@@ -146,8 +159,10 @@ def play(mc: str) -> None:
     first.click(440, 692)
     two.wait("Ann's world created", lambda: "Ann joined the game" in first.text(), 180)
     time.sleep(12)
+    time.sleep(8)
+    first.shot("6-before")
     for what in GEAR:
-        say(first, f"/item replace entity @s {what}")
+        dress(first, what)
     time.sleep(5)  # until the chat is gone
     silence = tone()
     print("in the world, before:", silence)

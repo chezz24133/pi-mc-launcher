@@ -41,7 +41,7 @@ public enum Feature {
     LOOK_AROUND(Tab.CLIENT, "Look without turning", "Hold the look key: the camera turns, you go on straight ahead", false),
     LEAN(Tab.CLIENT, "Lean into curves", "The view tips to the side when you turn or walk sideways", false),
     FAR_CAMERA(Tab.CLIENT, "Far camera", "The camera behind you is much further away", false),
-    LIMP(Tab.CLIENT, "Ragdolls", "Players who die go limp and fall over the blocks. Only on your screen", true),
+    LIMP(Tab.CLIENT, "Ragdolls", "Players who die go limp and fall over the blocks. Others with Pi Client see it too", true),
     BIG_HEADS(Tab.CLIENT, "Big heads", "All players have huge heads. Only on your screen", false),
     PAPER(Tab.CLIENT, "Paper players", "All players are as flat as paper. Only on your screen", false),
     FULLBRIGHT(Tab.CLIENT, "Full brightness", "See in the dark. Some servers don't allow this", false),

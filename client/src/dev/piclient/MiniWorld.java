@@ -19,7 +19,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.WorldStem;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.world.level.Level;
@@ -60,8 +59,11 @@ public final class MiniWorld {
 
     /** Where you stand in the mini world of this place. */
     static Place3d.Home home(String name, Place3d place) {
-        ResourceKey<Level> dimension = place.sky == Place3d.Sky.NETHER ? Level.NETHER : place.sky == Place3d.Sky.END ? Level.END : Level.OVERWORLD;
-        return new Place3d.Home(SIGN + name, dimension.identifier().toString(), place.x + from(place), place.y + BOTTOM, place.z, (float) place.yaw);
+        return new Place3d.Home(SIGN + name, dimension(place).identifier().toString(), place.x + from(place), place.y + BOTTOM, place.z, (float) place.yaw);
+    }
+
+    private static ResourceKey<Level> dimension(Place3d place) {
+        return place.sky == Place3d.Sky.NETHER ? Level.NETHER : place.sky == Place3d.Sky.END ? Level.END : Level.OVERWORLD;
     }
 
     private static int from(Place3d place) {
@@ -92,7 +94,9 @@ public final class MiniWorld {
                 PackRepository packs = ServerPacksSource.createPackRepository(access);
                 WorldStem stem = back ? read(mc, access, packs, name) : make(mc, packs, place);
                 if (stem != null) {
-                    filling = new Filling(null, place, from(place)); // its source is known once the world is there
+                    // Before the world starts, because that makes the first chunks already. Also for parts that nobody has seen yet
+                    LevelStem full = stem.registries().compositeAccess().lookupOrThrow(Registries.LEVEL_STEM).getValue(Registries.levelToLevelStem(dimension(place)));
+                    filling = full != null && full.generator() instanceof FlatLevelSource made ? new Filling(made, place, from(place)) : null;
                     return new Opened(access, packs, stem, back);
                 }
             } catch (Exception | OutOfMemoryError e) {
@@ -153,21 +157,17 @@ public final class MiniWorld {
             Optional<Holder.Reference<Biome>> known = id == null ? Optional.empty() : biomes.get(ResourceKey.create(Registries.BIOME, id));
             Holder<Biome> biome = known.orElseGet(() -> biomes.getOrThrow(place.sky == Place3d.Sky.NETHER ? Biomes.NETHER_WASTES
                     : place.sky == Place3d.Sky.END ? Biomes.THE_END : Biomes.PLAINS));
-            FlatLevelSource full = empty(biome);
             return new WorldDimensions(Map.of(
-                    LevelStem.OVERWORLD, stem(all, BuiltinDimensionTypes.OVERWORLD, place.sky == Place3d.Sky.OPEN ? full : empty(biome)),
-                    LevelStem.NETHER, stem(all, BuiltinDimensionTypes.NETHER, place.sky == Place3d.Sky.NETHER ? full : empty(biome)),
-                    LevelStem.END, stem(all, BuiltinDimensionTypes.END, place.sky == Place3d.Sky.END ? full : empty(biome))));
+                    LevelStem.OVERWORLD, stem(all, BuiltinDimensionTypes.OVERWORLD, biome),
+                    LevelStem.NETHER, stem(all, BuiltinDimensionTypes.NETHER, biome),
+                    LevelStem.END, stem(all, BuiltinDimensionTypes.END, biome)));
         });
     }
 
-    private static LevelStem stem(HolderLookup.Provider all, ResourceKey<DimensionType> type, FlatLevelSource source) {
-        return new LevelStem(all.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(type), source);
-    }
-
     /** No layers, no structures, no trees. */
-    private static FlatLevelSource empty(Holder<Biome> biome) {
-        return new FlatLevelSource(new FlatLevelGeneratorSettings(Optional.of(HolderSet.empty()), biome, List.of()));
+    private static LevelStem stem(HolderLookup.Provider all, ResourceKey<DimensionType> type, Holder<Biome> biome) {
+        return new LevelStem(all.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(type),
+                new FlatLevelSource(new FlatLevelGeneratorSettings(Optional.of(HolderSet.empty()), biome, List.of())));
     }
 
     /** Called for each new chunk, by the threads that make them. */
@@ -207,10 +207,6 @@ public final class MiniWorld {
     static void settle(IntegratedServer server, Place3d.Home home, boolean back) {
         Filling now = filling;
         ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, Identifier.parse(home.dimension()));
-        ServerLevel level = server.getLevel(dimension);
-        if (now != null && level != null && level.getChunkSource().getGenerator() instanceof FlatLevelSource source) {
-            filling = new Filling(source, now.place, now.x); // also for parts that nobody has seen yet
-        }
         if (back) {
             return;
         }

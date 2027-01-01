@@ -6,14 +6,17 @@ import queue
 import re
 import subprocess
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Dict, List, Optional
 
+from . import after_game
 from .accounts import ensure_fresh_account, login_with_token, make_offline_account, offline_uuid
 from .browser_login import APP_ID_HELP, CLIENT_ID_RE, Cancelled, sign_in
+from .bundle import launch_command
 from .config import (
     LauncherConfig,
     LauncherPaths,
@@ -62,6 +65,8 @@ ACCENT_DARK = "#249b42"
 BORDER = "#2d3548"
 DANGER = "#e05252"
 
+
+LAUNCHER_PY = Path(__file__).resolve().parents[2] / "launcher.py"
 
 class PiMcLauncherApp:
     """Main Tkinter application window."""
@@ -1074,10 +1079,15 @@ class PiMcLauncherApp:
 
                 prepared = install_and_prepare(self.paths, vid, on_progress=self._set_progress, log=self._log)
                 if self.cfg.auto_close:
-                    launch_minecraft(self.paths, prof, acc, prepared, detach=True)
+                    after_game.run_hooks(self.paths, prof, "start", self._log)
+                    game = launch_minecraft(self.paths, prof, acc, prepared, detach=True)
+                    if after_game.wanted(self.paths, self.cfg, prof):
+                        after_game.start_helper(launch_command(LAUNCHER_PY), game.pid, prof, time.time(), self.paths.root)
                     self.root.after(0, self.root.destroy)
                     return
 
+                after_game.run_hooks(self.paths, prof, "start", self._log)
+                began_at = time.time()
                 proc = start_game(self.paths, prof, acc, prepared)
                 self._log(f"Java: {proc.args[0]} | Main: {prepared.resolved_json.get('mainClass')}")
                 self.ui_queue.put(("game_started", proc))
@@ -1086,6 +1096,8 @@ class PiMcLauncherApp:
                         self._log(line.rstrip("\n"))
                 rc = proc.wait()
                 self.ui_queue.put(("game_exited", rc))
+                if after_game.wanted(self.paths, self.cfg, prof):
+                    after_game.start_helper(launch_command(LAUNCHER_PY), 0, prof, began_at, self.paths.root, rc)
             except Exception as exc:
                 self.ui_queue.put(("error", str(exc)))
 

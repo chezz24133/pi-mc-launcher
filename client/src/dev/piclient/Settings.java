@@ -74,6 +74,16 @@ public final class Settings {
     /** Where moved HUD parts are, as a share of the free screen space (0 to 1). */
     public static final Map<Feature, float[]> POSITIONS = new EnumMap<>(Feature.class);
 
+    /** The HUD as it is in one world only, see {@link HudPresets}. */
+    static final class Look {
+        Map<String, Boolean> features = new LinkedHashMap<>();
+        Map<String, float[]> positions = new LinkedHashMap<>();
+        int hudSize = 100;
+        String theme;
+    }
+
+    static final Map<String, Look> LOOKS = new LinkedHashMap<>();
+
     private static final class Data {
         Map<String, Boolean> features = new LinkedHashMap<>();
         Map<String, float[]> positions = new LinkedHashMap<>();
@@ -109,6 +119,7 @@ public final class Settings {
         String mode;
         int goal = 30;
         Map<String, Integer> tuned = new LinkedHashMap<>();
+        Map<String, Look> looks = new LinkedHashMap<>();
     }
 
     private Settings() {}
@@ -163,6 +174,13 @@ public final class Settings {
             goal = Math.clamp(data.goal, 10, 240);
             if (data.tuned != null) {
                 TUNED.putAll(data.tuned);
+            }
+            if (data.looks != null) {
+                data.looks.forEach((world, look) -> {
+                    if (look != null && look.features != null && look.positions != null) {
+                        LOOKS.put(world, look);
+                    }
+                });
             }
             menuKey = key(data.menuKeyName, data.menuKey, menuKey);
             zoomKey = key(data.zoomKeyName, data.zoomKey, zoomKey);
@@ -231,6 +249,15 @@ public final class Settings {
         data.mode = mode.name();
         data.goal = goal;
         data.tuned.putAll(TUNED);
+        HudPresets.saved();
+        data.looks.putAll(LOOKS);
+        Look usual = HudPresets.usual();
+        if (usual != null) { // what you see now is only for this world
+            data.features.putAll(usual.features);
+            data.positions = usual.positions;
+            data.hudSize = usual.hudSize;
+            data.theme = usual.theme;
+        }
         try {
             Files.createDirectories(FILE.getParent());
             Path temp = FILE.resolveSibling(FILE.getFileName() + ".tmp");

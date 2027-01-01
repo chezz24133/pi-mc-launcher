@@ -11,6 +11,7 @@ public enum Feature {
     CLOCK(Tab.HUD, "Clock", "The real time of day", false),
     SESSION(Tab.HUD, "Play time", "Time since you started the game", false),
     MEMORY(Tab.HUD, "Memory", "How much of the game's memory is in use", false),
+    HEAT(Tab.HUD, "Processor heat", "How hot and how fast the processor is, and if it is slowed down. Not on Windows", false),
     KEYSTROKES(Tab.HUD, "Keystrokes", "Shows the movement keys you press", false),
     MOUSE(Tab.HUD, "Mouse buttons", "Shows the mouse buttons you press and your clicks per second", false),
     ARMOR(Tab.HUD, "Armor and tool", "Your armor and held item with their durability", false),
@@ -42,6 +43,7 @@ public enum Feature {
     LEAN(Tab.CLIENT, "Lean into curves", "The view tips to the side when you turn or walk sideways", false),
     FAR_CAMERA(Tab.CLIENT, "Far camera", "The camera behind you is much further away", false),
     LIMP(Tab.CLIENT, "Ragdolls", "Go limp with the Limp key, and when you die. Others with Pi Client see it too", true),
+    KNOCKED(Tab.CLIENT, "Knocked over", "Explosions and hard falls make you a ragdoll for some seconds. Needs Ragdolls", false),
     BIG_HEADS(Tab.CLIENT, "Big heads", "All players have huge heads. Only on your screen", false),
     PAPER(Tab.CLIENT, "Paper players", "All players are as flat as paper. Only on your screen", false),
     FULLBRIGHT(Tab.CLIENT, "Full brightness", "See in the dark. Some servers don't allow this", false),
@@ -50,6 +52,7 @@ public enum Feature {
     NO_BOSS_BAR(Tab.CLIENT, "Hide boss bars", "No health bars of bosses at the top", false),
     NO_SCOREBOARD(Tab.CLIENT, "Hide scoreboard", "No scoreboard at the side of the screen", false),
     DEATH_COORDS(Tab.CLIENT, "Tell where I died", "Writes the place in your chat. Only you see it", true),
+    POSTCARD(Tab.CLIENT, "Postcard when I die", "Saves a picture of it with the cause and the place, next to your screenshots", false),
     LOW_TOOL(Tab.CLIENT, "Tool warning", "Tells you when the held tool is about to break", true),
     CHAT_TIME(Tab.CLIENT, "Time in chat", "The time in front of each new message", false),
     NO_OVERLAYS(Tab.CLIENT, "Hide pumpkin and frost", "Nothing over your view from pumpkins or powder snow", false),
@@ -78,7 +81,8 @@ public enum Feature {
     STILL_TEXTURES(Tab.PERFORMANCE, "Still textures", "Water, lava, fire and portals don't animate", false),
     NEAR_ENTITIES(Tab.PERFORMANCE, "Hide far mobs", "Mobs and items over 48 blocks away. Players stay visible", false),
     NEAR_BLOCKS(Tab.PERFORMANCE, "Hide far chests", "Chests, signs and similar over 32 blocks away", false),
-    IDLE_FPS(Tab.PERFORMANCE, "Slow in background", "10 FPS while another window is in front", true);
+    IDLE_FPS(Tab.PERFORMANCE, "Slow in background", "10 FPS while another window is in front", true),
+    COOL_DOWN(Tab.PERFORMANCE, "Cool down when hot", "No bloom and a shorter view while the processor is too hot or the memory is full", false);
 
     public enum Tab {
         HUD("HUD"), LOOK("Look"), CLIENT("Client"), PLACES("Places"), PERFORMANCE("Performance"), TUNE("Tune");

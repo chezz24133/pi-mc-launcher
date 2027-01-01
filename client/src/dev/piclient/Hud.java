@@ -395,6 +395,14 @@ public final class Hud {
                 Runtime rt = Runtime.getRuntime();
                 yield (rt.totalMemory() - rt.freeMemory() >> 20) + " / " + (rt.maxMemory() >> 20) + " MB";
             }
+            case HEAT -> {
+                Monitor.Health now = Monitor.health();
+                if (now.celsius() < 0) {
+                    yield example ? "50 \u00b0C" : null;
+                }
+                yield now.celsius() + " \u00b0C" + (now.mhz() > 0 ? String.format(Locale.ROOT, ", %.1f GHz", now.mhz() / 1000.0) : "")
+                        + (now.slowed() ? ", too hot!" : now.lowPower() ? ", weak power!" : "");
+            }
             case BIOME -> mc.level.getBiome(p.blockPosition()).unwrapKey()
                     .map(key -> Component.translatable(key.identifier().toLanguageKey("biome")).getString()).orElse(null);
             case DAY -> {

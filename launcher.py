@@ -38,6 +38,7 @@ def main() -> int:
     parser.add_argument("--priority", default="", help=argparse.SUPPRESS)  # for a game that outlives the launcher
     parser.add_argument("--discord", default="", help=argparse.SUPPRESS)  # the same, for its Discord status
     parser.add_argument("--loading", default="", help=argparse.SUPPRESS)  # the window until Minecraft has its own
+    parser.add_argument("--after-game", default="", help=argparse.SUPPRESS)  # scripts and backups, for a game that outlives the launcher
     parser.add_argument("--log", default="", help=argparse.SUPPRESS)
     parser.add_argument("link", nargs="?", default="", help=argparse.SUPPRESS)  # pimc://party/…, from a browser
     args = parser.parse_args()
@@ -67,6 +68,10 @@ def main() -> int:
         from pi_mc_launcher.discord_status import look_after as show_on_discord
 
         return show_on_discord(args.discord, args.log)
+    if args.after_game:
+        from pi_mc_launcher.after_game import look_after as finish
+
+        return finish(args.after_game)
     if args.loading:
         from pi_mc_launcher.loading_window import show
 

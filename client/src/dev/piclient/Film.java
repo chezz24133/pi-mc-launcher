@@ -98,6 +98,7 @@ public final class Film {
 
     /** The world is drawn, menus and chat are not: nobody else has to read those. */
     public static void worldDrawn(Minecraft mc, GraphicsResourceAllocator pool) {
+        Postcard.worldDrawn(mc);
         Call.Show what = filming ? Call.Show.WORLD : Call.Show.GAME;
         if (forCall(what) && CALL.due()) {
             take(mc, pool, CALL, Jpeg.WIDTH, Jpeg.HEIGHT, Call.pause(), colors -> Call.filmed(what, colors));

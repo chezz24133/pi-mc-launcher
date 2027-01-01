@@ -380,6 +380,8 @@ class LauncherConfig:
     enable_mod_universe: bool = True
     enable_wavy_cape: bool = True
     keep_auto_snapshots: int = 0  # 0 = keep all automatic snapshots
+    backup_to: str = ""  # a folder on another drive, or a place of rclone; see after_game.py
+    backup_keep: int = 5  # copies of each world there, 0 = all
     check_updates: bool = True
     notify_off: List[str] = field(default_factory=list)  # kinds of notifications the player switched off
     background: bool = False  # closing the window only hides it
@@ -609,6 +611,8 @@ def load_config(paths: LauncherPaths) -> LauncherConfig:
         enable_mod_universe=bool(raw.get("enable_mod_universe", True)),
         enable_wavy_cape=bool(raw.get("enable_wavy_cape", True)),
         keep_auto_snapshots=max(0, _as_int(raw.get("keep_auto_snapshots"), 0)),
+        backup_to=str(raw.get("backup_to") or "").strip(),
+        backup_keep=max(0, _as_int(raw.get("backup_keep"), 5)),
         check_updates=bool(raw.get("check_updates", True)),
         skipped_update=str(raw.get("skipped_update") or ""),
         notify_off=[str(kind) for kind in off] if isinstance(off := raw.get("notify_off"), list) else [],
@@ -639,6 +643,8 @@ def save_config(paths: LauncherPaths, cfg: LauncherConfig) -> None:
         "enable_mod_universe": cfg.enable_mod_universe,
         "enable_wavy_cape": cfg.enable_wavy_cape,
         "keep_auto_snapshots": cfg.keep_auto_snapshots,
+        "backup_to": cfg.backup_to,
+        "backup_keep": cfg.backup_keep,
         "check_updates": cfg.check_updates,
         "skipped_update": cfg.skipped_update,
         "notify_off": cfg.notify_off,

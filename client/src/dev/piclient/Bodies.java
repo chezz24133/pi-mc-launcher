@@ -16,8 +16,11 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -44,6 +47,12 @@ public final class Bodies {
     private static final double FASTEST = 14;
     private static final Map<UUID, Body> BODIES = new HashMap<>();
     private static final Set<UUID> LIVE = new HashSet<>(); // limp because they want to be
+    private static final double HARD = 8; // blocks
+    private static final long DAZED = 2_500_000_000L;
+    private static final long SHORTEST = 800_000_000L;
+    private static long knockedAt; // 0: limp because you want to be
+    private static double fell;
+    private static int fellAgo;
     private static int ticks;
     private static int nextId = -71_000_000;
     private static CameraType cameraBefore;
@@ -153,10 +162,53 @@ public final class Bodies {
             PiClient.flash("You can't do that right now", 2);
             return;
         }
-        Emotes.stop(mc);
-        LIVE.add(me.getUUID());
-        Friends.send("emote", "id", LIMP);
+        knockedAt = 0;
+        down(mc);
         PiClient.flash(MenuScreen.keyName(Settings.limpKey) + " or jump to get up", 2);
+    }
+
+    private static void down(Minecraft mc) {
+        Emotes.stop(mc);
+        LIVE.add(mc.player.getUUID());
+        Friends.send("emote", "id", LIMP);
+    }
+
+    /** Someone is hurt. Explosions and hard falls knock you over for a moment. */
+    public static void hurt(Minecraft mc, int id, Holder<DamageType> by) {
+        LocalPlayer me = mc.player;
+        if (me == null || me.getId() != id || !Feature.KNOCKED.on() || !Feature.LIMP.on() || cannot(me) || Math.abs(me.getScale() - 1) >= 0.01) {
+            return;
+        }
+        if (!by.is(DamageTypeTags.IS_EXPLOSION) && !(by.is(DamageTypeTags.IS_FALL) && fell >= HARD)) {
+            return;
+        }
+        if (LIVE.contains(me.getUUID())) {
+            knockedAt = knockedAt == 0 ? 0 : System.nanoTime(); // whoever wants to lie there goes on
+            return;
+        }
+        knockedAt = System.nanoTime();
+        down(mc);
+        if (TEST) {
+            LOG.info("Knocked over by {}, fell {}", by.getRegisteredName(), Math.round(fell));
+        }
+    }
+
+    /** The server tells of the damage some ticks after you landed, and then the game has already forgotten how deep it was. */
+    private static void watchFall(LocalPlayer me) {
+        if (me.fallDistance > 0) {
+            fell = me.fallDistance;
+            fellAgo = 0;
+        } else if (++fellAgo > 20) {
+            fell = 0;
+        }
+    }
+
+    private static boolean wantsUp(Minecraft mc) {
+        long lies = System.nanoTime() - knockedAt;
+        if (knockedAt != 0 && lies < SHORTEST) {
+            return false;
+        }
+        return mc.options.keyJump.isDown() && Compat.screen(mc) == null || knockedAt != 0 && lies > DAZED && (mc.player.onGround() || lies > 3 * DAZED);
     }
 
     /** You get up again. */
@@ -189,7 +241,10 @@ public final class Bodies {
             cameraBefore = null;
             return;
         }
-        if (holdsStill() && (!Feature.LIMP.on() || cannot(mc.player) || mc.options.keyJump.isDown() && Compat.screen(mc) == null)) {
+        if (mc.player != null) {
+            watchFall(mc.player);
+        }
+        if (holdsStill() && (!Feature.LIMP.on() || cannot(mc.player) || wantsUp(mc))) {
             up();
         }
         if (Feature.LIMP.on()) {

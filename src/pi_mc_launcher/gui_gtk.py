@@ -31,7 +31,7 @@ from .accounts import (
     set_active_cape,
     upload_minecraft_skin,
 )
-from . import __version__, discord_status, pi_client, priority, status_icon, webcam, world_mods
+from . import __version__, after_game, discord_status, pi_client, priority, status_icon, webcam, world_mods
 from .browser_login import APP_ID_HELP, CLIENT_ID_RE, Cancelled, sign_in
 from .bundle import child_env, launch_command
 from .config import (
@@ -3208,6 +3208,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                 if overlay:
                     self._log("Discord is running and can show its overlay in the game.")
                 hide_game, x11 = self.cfg.discord and not overlay, overlay == "x11"
+                after_game.run_hooks(self.paths, prof, "start", self._log)
                 if self.cfg.auto_close:
                     detached = launch_minecraft(
                         self.paths,
@@ -3223,6 +3224,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     )
 
                     priority.start_helper(launch_command(LAUNCHER_PY), detached.pid, prof.priority, prof.gamemode, child_env())
+                    if after_game.wanted(self.paths, self.cfg, prof):
+                        after_game.start_helper(launch_command(LAUNCHER_PY), detached.pid, prof, time.time(), self.paths.root)
                     log_file = self.paths.game_dir(prof) / "logs" / "launcher-launch.log"
                     if self.cfg.loading_window:
                         LoadingWindow(launch_command(LAUNCHER_PY), detached.pid, child_env(), log_file)
@@ -3248,7 +3251,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     GLib.idle_add(_quit_app)
                     return
 
-                self._session_start_ts = time.time()
+                began_at = self._session_start_ts = time.time()
                 proc = start_game(self.paths, prof, acc, prepared, quick_play_server, quick_play_world, jvm_flags, hide_game, x11)
                 loading = LoadingWindow(launch_command(LAUNCHER_PY), proc.pid, child_env()) if self.cfg.loading_window else None
                 self._log(f"Java: {proc.args[0]} | Main: {prepared.resolved_json.get('mainClass')}")
@@ -3311,6 +3314,13 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
                     return False
 
                 GLib.idle_add(_exited)
+                if after_game.wanted(self.paths, self.cfg, prof):
+                    helper = after_game.start_helper(launch_command(LAUNCHER_PY), 0, prof, began_at, self.paths.root, rc)
+                    failed = helper.wait()
+                    for line in after_game.log_file(self.paths, prof).read_text(encoding="utf-8").splitlines():
+                        self._log(line)
+                    if failed:
+                        GLib.idle_add(lambda: (self._toast("A world could not be backed up. The log says why."), False)[1])
             except Exception as exc:
                 def _err(msg: str = str(exc)) -> bool:
                     self.game_process = None
@@ -3641,6 +3651,63 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         )
         grp.add(spin)
 
+        copies = Adw.ExpanderRow(title="Backups on Another Drive", subtitle=_esc(self.cfg.backup_to or "Off"))
+        place_row = Adw.EntryRow(title="Folder, or name:folder for rclone", text=self.cfg.backup_to)
+        folder_btn = Gtk.Button(icon_name="folder-open-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Choose a folder")
+        folder_btn.add_css_class("flat")
+        place_row.add_suffix(folder_btn)
+        copies.add_row(place_row)
+        keep_row = Adw.SpinRow(
+            title="Copies to Keep",
+            subtitle="Of each world. 0 keeps them all.",
+            adjustment=Gtk.Adjustment(value=self.cfg.backup_keep, lower=0, upper=100, step_increment=1, page_increment=10),
+        )
+        copies.add_row(keep_row)
+        test_row = Adw.ActionRow(title="After each game", subtitle="Worlds you played in are zipped and copied there")
+        test_btn = Gtk.Button(label="Check", valign=Gtk.Align.CENTER)
+        test_row.add_suffix(test_btn)
+        copies.add_row(test_row)
+        grp.add(copies)
+
+        def _folder_chosen(fd: Gtk.FileDialog, res: Gio.AsyncResult) -> None:
+            try:
+                chosen_folder = fd.select_folder_finish(res)
+            except GLib.Error:
+                return
+            if chosen_folder is not None and chosen_folder.get_path():
+                place_row.set_text(chosen_folder.get_path())
+
+        folder_btn.connect("clicked", lambda _b: Gtk.FileDialog(title="Folder for Backups").select_folder(self, None, _folder_chosen))
+
+        def _check_place(_b: Gtk.Button) -> None:
+            place = place_row.get_text().strip()
+            test_btn.set_sensitive(False)
+
+            def _told(text: str) -> bool:
+                test_btn.set_sensitive(True)
+                test_row.set_subtitle(_esc(text))
+                return False
+
+            def _work() -> None:
+                try:
+                    if not place:
+                        raise after_game.BackupError("No place is set, so nothing is copied")
+                    after_game.check_place(place)
+                    text = "That works"
+                except (after_game.BackupError, OSError) as exc:
+                    text = str(exc)
+                GLib.idle_add(_told, text)
+
+            self._run_bg(_work)
+
+        test_btn.connect("clicked", _check_place)
+
+        scripts_row = Adw.ActionRow(title="Start and Stop Scripts", subtitle="Your own commands before and after a game")
+        scripts_btn = Gtk.Button(label="Open Folder", valign=Gtk.Align.CENTER)
+        scripts_btn.connect("clicked", lambda _b: self._xdg_open(str(after_game.prepare_hooks(self.paths, self.cfg.active_profile()))))
+        scripts_row.add_suffix(scripts_btn)
+        grp.add(scripts_row)
+
         storage_row = Adw.ActionRow(title="Storage", subtitle="See what uses space and free some")
         storage_btn = Gtk.Button(label="Storage…", valign=Gtk.Align.CENTER)
         storage_btn.connect("clicked", lambda _b: (dlg.close(), self._open_storage_dialog()))
@@ -3672,6 +3739,8 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             self.cfg.enable_wavy_cape = sw_wc.get_active()
             self.cfg.auto_close = sw_ac.get_active()
             self.cfg.keep_auto_snapshots = int(spin.get_value())
+            self.cfg.backup_to = place_row.get_text().strip()
+            self.cfg.backup_keep = int(keep_row.get_value())
             self.cfg.check_updates = sw_up.get_active()
             self.cfg.background = sw_bg.get_active()
             self.cfg.discord = sw_dc.get_active()

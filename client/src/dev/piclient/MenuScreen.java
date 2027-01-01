@@ -98,15 +98,21 @@ public final class MenuScreen extends BaseScreen {
         y = (height + panelH()) / 2 - 36;
         switch (tab) {
             case HUD -> {
-                list.add(new Button(x, y, third, ROW, "Move HUD…", false, minecraft.player == null ? "Only while you play" : "Drag each part where you want it", () -> {
+                int quarter = (w - 3 * GAP) / 4;
+                list.add(new Button(x, y, quarter, ROW, "Move HUD…", false, minecraft.player == null ? "Only while you play" : "Drag each part where you want it", () -> {
                     if (minecraft.player != null) {
                         Compat.setScreen(minecraft, new MoveHudScreen());
                     }
                 }));
-                list.add(new Button(x + third + GAP, y, third, ROW, "Size: " + Settings.hudSize + "%", false,
+                list.add(new Button(x + quarter + GAP, y, quarter, ROW, "Size: " + Settings.hudSize + "%", false,
                         "How big the HUD is", () -> Settings.hudSize = after(Settings.HUD_SIZES, Settings.hudSize)));
-                list.add(new Button(x + 2 * (third + GAP), y, third, ROW, "Reset layout", false, "Put every part back",
+                list.add(new Button(x + 2 * (quarter + GAP), y, quarter, ROW, "Reset layout", false, "Put every part back",
                         Settings.POSITIONS::clear));
+                boolean own = HudPresets.own();
+                list.add(new Button(x + 3 * (quarter + GAP), y, quarter, ROW, own ? "This world" : "All worlds", own,
+                        !HudPresets.possible(minecraft) ? "Only while you play"
+                                : own ? "The HUD and theme are only for here. Click for the usual ones" : "Click to give this world or server its own HUD and theme",
+                        () -> HudPresets.toggle(minecraft)));
             }
             case LOOK -> {
                 list.add(new Button(x, y - ROW - 2, third, ROW, "Shape: " + Crosshair.SHAPES[Settings.crosshairShape], false,
@@ -305,7 +311,7 @@ public final class MenuScreen extends BaseScreen {
 
     private static void preset(Set<Feature> on) {
         for (Feature f : Feature.values()) {
-            if (f.tab == Feature.Tab.PERFORMANCE) {
+            if (f.tab == Feature.Tab.PERFORMANCE && f != Feature.COOL_DOWN) {
                 f.set(on.contains(f));
             }
         }

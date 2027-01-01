@@ -35,9 +35,11 @@ public final class PiClient {
             mc.options.keySprint.setDown(false);
         }
         sprinting = sprint;
+        HudPresets.tick(mc);
         Places.tick(mc);
         FreeLook.tick(mc);
         Bodies.tick(mc);
+        Postcard.tick(mc);
         View.tick(mc);
         Friends.tick(mc);
         ServerMods.tick(mc);
@@ -60,6 +62,7 @@ public final class PiClient {
         Monitor.tick(mc);
         Benchmark.tick(mc);
         Tuner.tick(mc);
+        Cooldown.tick(mc);
         Compat.setBloom(mc, Bloom.effect());
         boolean nowDead = mc.player != null && mc.player.isDeadOrDying();
         if (nowDead && !dead) {

@@ -24,7 +24,8 @@ public final class Monitor {
     private static final long[] TIMES = new long[FRAMES];
     /** Smaller Java downloads may leave this out, and Minecraft itself runs without it. */
     private static final boolean DETAILS = ModuleLayer.boot().findModule("jdk.management").isPresent();
-    private static final Path THERMAL = Path.of("/sys/class/thermal/thermal_zone0/temp");
+    private static final Path THERMAL = Path.of(System.getProperty("piclient.thermal", "/sys/class/thermal/thermal_zone0/temp")); // for the test
+    private static final Path SWAPPED = Path.of("/proc/vmstat");
     private static final Path CPU = Path.of("/sys/devices/system/cpu/cpufreq/policy0");
     private static final Path GPU_FILES = Path.of("/proc/self/fdinfo");
     private static final Path LOW_VOLTAGE = lowVoltageFile();
@@ -38,8 +39,10 @@ public final class Monitor {
     private static Object world;
     private static List<Path> gpuFiles = List.of();
     private static long gpuFilesRead;
+    private static long swappedPages = -1;
+    private static long pageSize;
     private static volatile Stats latest;
-    private static volatile Health health = new Health(-1, false, false, 0);
+    private static volatile Health health = new Health(-1, false, false, 0, -1, 0);
 
     /** Everything that only ever counts up. The difference between two of these describes the time between them. */
     public record Counters(long nanos, long frames, long gcMillis, long allocated, long cpuNanos, long renderNanos, long gpuNanos) {}
@@ -51,9 +54,14 @@ public final class Monitor {
 
     /**
      * slowed: the processor runs below its full speed because it is too hot. others: how busy other programs keep the
-     * whole processor, in percent.
+     * whole processor, in percent. swapMb: how much was read back from the swap file in the last second.
      */
-    public record Health(int celsius, boolean slowed, boolean lowPower, int others) {}
+    public record Health(int celsius, boolean slowed, boolean lowPower, int others, int mhz, int swapMb) {
+        /** Processors of PCs are made for more than the one of the Pi. */
+        boolean tooHot() {
+            return LOW_VOLTAGE == null ? celsius >= 92 : slowed || celsius >= 82;
+        }
+    }
 
     /** Only touched when DETAILS is true, so that a Java without these classes never looks for them. */
     private static final class Details {
@@ -245,7 +253,38 @@ public final class Monitor {
         boolean busy = latest != null && latest.cpu > 80;
         // The Pi's firmware lowers the clock from 80 degrees on
         boolean hot = temperature >= 80_000 && (allowed < most || busy && now < most * 0.95);
-        return new Health(temperature < 0 ? -1 : (int) (temperature / 1000), hot, LOW_VOLTAGE != null && number(first(LOW_VOLTAGE)) == 1, (int) others);
+        return new Health(temperature < 0 ? -1 : (int) (temperature / 1000), hot, LOW_VOLTAGE != null && number(first(LOW_VOLTAGE)) == 1, (int) others,
+                now < 0 ? -1 : (int) (now / 1000), swapped());
+    }
+
+    private static int swapped() {
+        long pages = -1;
+        for (String line : lines(SWAPPED)) {
+            if (line.startsWith("pswpin ")) {
+                pages = number(line);
+            }
+        }
+        long before = swappedPages;
+        swappedPages = pages;
+        return before < 0 || pages < 0 ? 0 : (int) ((pages - before) * pageSize() >> 20);
+    }
+
+    /** 4 KB, or 16 KB on Raspberry Pi OS. */
+    private static long pageSize() {
+        if (pageSize == 0) {
+            pageSize = 4096;
+            try (var maps = Files.newBufferedReader(Path.of("/proc/self/smaps"))) {
+                for (String line = maps.readLine(); line != null; line = maps.readLine()) {
+                    if (line.startsWith("KernelPageSize:")) {
+                        pageSize = number(line) * 1024;
+                        break;
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                // the usual one then
+            }
+        }
+        return pageSize;
     }
 
     private static Path lowVoltageFile() {

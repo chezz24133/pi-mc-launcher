@@ -83,13 +83,16 @@ public final class Places {
         return here;
     }
 
-    private static String world(Minecraft mc) {
+    /** When it is not known where you are. */
+    static final String OTHER = "other";
+
+    static String world(Minecraft mc) {
         IntegratedServer own = mc.getSingleplayerServer();
         if (own != null) {
             return "world " + folder(own);
         }
         ServerData server = mc.getCurrentServer();
-        return server == null ? "other" : "server " + server.ip.toLowerCase(Locale.ROOT);
+        return server == null ? OTHER : "server " + server.ip.toLowerCase(Locale.ROOT);
     }
 
     static String folder(IntegratedServer own) {

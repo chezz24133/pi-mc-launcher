@@ -28,7 +28,7 @@ public final class Bloom {
 
     /** The chosen effect, or null when bloom is off. */
     static Identifier effect() {
-        if (!Feature.BLOOM.on()) {
+        if (!Feature.BLOOM.on() || Cooldown.noBloom()) {
             return null;
         }
         return Identifier.fromNamespaceAndPath(

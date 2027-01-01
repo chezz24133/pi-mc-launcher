@@ -59,7 +59,7 @@ public final class EmoteScreen extends BaseScreen {
         boolean added = tab == ADDED;
         if (e.id().equals(deleting)) {
             return new Button(left() + index % COLUMNS * (w + GAP), top() + 48 + (index / COLUMNS - scroll) * (ROW + 2), w, ROW,
-                    "Delete it?", true, "Click the x again to delete it, or the name to keep it", () -> deleting = "");
+                    "Delete it?", true, "Click the x again to delete it", () -> deleting = "");
         }
         String label = number > 0 && number < 10 ? number + "  " + e.title() : e.title();
         String about = number > 0 ? "Right click: take it out of your favorites" : "Right click: add it to your favorites";

@@ -2,6 +2,7 @@ package dev.piclient.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.piclient.BentPart;
 import dev.piclient.Emotes;
 import dev.piclient.Hand;
 import dev.piclient.Joint;
@@ -23,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * draw parts in their own way, like 3D Skin Layers: they only know straight ones.
  */
 @Mixin(value = ModelPart.class, priority = 100)
-abstract class ModelPartMixin implements Joint.Bending {
+abstract class ModelPartMixin implements BentPart {
     @Shadow public boolean visible;
     @Shadow public boolean skipDraw;
     @Shadow @Final private List<ModelPart.Cube> cubes;
@@ -70,12 +71,18 @@ abstract class ModelPartMixin implements Joint.Bending {
 
     @Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", at = @At("HEAD"), cancellable = true)
     private void piclient$bent(PoseStack poses, VertexConsumer out, int light, int overlay, int color, CallbackInfo ci) {
-        if (!Joint.bent(piclient$turn) && piclient$fingers == null) {
-            return;
+        if (piclient$drawBent(poses, out, light, overlay, color)) {
+            ci.cancel();
         }
-        ci.cancel();
+    }
+
+    @Override
+    public boolean piclient$drawBent(PoseStack poses, VertexConsumer out, int light, int overlay, int color) {
+        if (!Joint.bent(piclient$turn) && piclient$fingers == null) {
+            return false;
+        }
         if (!visible) {
-            return;
+            return true;
         }
         if (Joint.bent(piclient$turn)) {
             Emotes.drewBent(piclient$at == Joint.ELBOW ? "arm" : "leg");
@@ -101,6 +108,7 @@ abstract class ModelPartMixin implements Joint.Bending {
             bending.piclient$hand(hand, piclient$right);
         }
         poses.popPose();
+        return true;
     }
 
     @Unique

@@ -20,6 +20,7 @@ sys.argv[2] = str(Path(sys.argv[2]).resolve())
 import two_players as two  # noqa: E402
 from lobby import open_game, started  # noqa: E402
 
+two.OPTIONS = two.OPTIONS.replace("soundCategory_master:0.0", "soundCategory_music:0.0")  # this one listens
 PITCH = 880
 MINE = (416, 264)  # the first one under Added
 CROSS = (518, 264)

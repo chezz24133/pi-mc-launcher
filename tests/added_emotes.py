@@ -33,15 +33,16 @@ BENT = {
     '"right_arm": [0, 120]': '"right_arm": [0, 90, -90], "right_elbow": 50',
     '"head": [0, 20]': '"head": [0, 20], "right_leg": 45, "right_knee": 90, "left_leg": 45, "left_knee": 90',
 }
+REPLACED = r"Replaced (a|1) slot"  # older and newer versions
 GEAR = ("armor.chest with diamond_chestplate", "armor.legs with golden_leggings", "armor.feet with iron_boots", "weapon.mainhand with diamond_sword")
 
 
 def dress(game: two.Game, what: str) -> None:
     for attempt in range(4):
-        before = game.count("Replaced a slot")
+        before = game.count(REPLACED)
         say(game, f"/item replace entity @s {what}")
         time.sleep(2)
-        if game.count("Replaced a slot") > before:
+        if game.count(REPLACED) > before:
             return
         print("The chat was not open for", what)
         game.shot(f"6-no-chat-{attempt}")
@@ -70,10 +71,18 @@ def tone() -> float:
     return best
 
 
-def choose_file(game: two.Game, path: Path) -> None:
+def ask(game: two.Game, *words: str) -> str:
+    answer = subprocess.run(["xdotool", *words], env={**os.environ, "DISPLAY": game.display}, capture_output=True, text=True, check=False)
+    return answer.stdout.split("\n")[0]
+
+
+def has_keyboard(game: two.Game) -> str:
+    return ask(game, "getwindowfocus")
+
+
+def choose_file(game: two.Game, path: Path, minecraft: str) -> None:
     def window() -> str:
-        look = ["xdotool", "search", "--onlyvisible", "--class", "zenity"]
-        return subprocess.run(look, env={**os.environ, "DISPLAY": game.display}, capture_output=True, text=True, check=False).stdout.split("\n")[0]
+        return ask(game, "search", "--onlyvisible", "--class", "zenity")
 
     found = two.wait("the system's file window opens", window, 20)
     time.sleep(2)
@@ -84,7 +93,9 @@ def choose_file(game: two.Game, path: Path) -> None:
     game.shot("2-file-window")
     game.key("Return")
     # A desktop gives the keyboard back to the game. There is none here, and without it Minecraft ignores its own keys
-    game.tool("search", "--onlyvisible", "--name", "Minecraft", "windowfocus")
+    game.tool("windowfocus", minecraft)
+    time.sleep(1)
+    assert has_keyboard(game) == minecraft, "the game did not get the keyboard back"
 
 
 def play(mc: str) -> None:
@@ -125,8 +136,9 @@ def play(mc: str) -> None:
     good = good.replace('"left_arm": [0, 20], ', "")
     file.write_text(good.replace('"format": 1,', '"format": 1, "sound_start": 2, "sound_length": 4,').replace("My Emote", "Ann's Wave"))
     two.wait("it follows the file", lambda: first.count("Add emote: my-emote.piemote is Ann's Wave"), 10)
+    minecraft = has_keyboard(first)
     button(first, "Choose a sound")
-    choose_file(first, sound)
+    choose_file(first, sound, minecraft)
     two.wait("the sound is read", lambda: first.count(r"Add emote: sound my sound.wav 4.0 s of it"), 40)
     time.sleep(1)
     for number in range(3):

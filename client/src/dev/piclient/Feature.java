@@ -37,7 +37,7 @@ public enum Feature {
 
     ZOOM(Tab.CLIENT, "Zoom", "Hold the zoom key to look closer, scroll to change how close", true),
     SPRINT(Tab.CLIENT, "Always sprint", "Sprint without holding the sprint key", false),
-    FREE_LOOK(Tab.CLIENT, "Look all the way around", "Look past straight up and down, until you are upside down", false),
+    FREE_LOOK(Tab.CLIENT, "Look all around", "Look past straight up and down, until you are upside down", false),
     LOOK_AROUND(Tab.CLIENT, "Look without turning", "Hold the look key: the camera turns, you go on straight ahead", false),
     LEAN(Tab.CLIENT, "Lean into curves", "The view tips to the side when you turn or walk sideways", false),
     FAR_CAMERA(Tab.CLIENT, "Far camera", "The camera behind you is much further away", false),

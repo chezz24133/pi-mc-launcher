@@ -60,7 +60,7 @@ In a world, open its menu with Right Shift (Right Ctrl if Meteor is installed) o
 
 Right-click any switch in the menu to give it a key, so you can turn it on and off while you play.
 
-Apart from the sprint key and what you share through [Friends](#friends), it only changes what you see on your own screen. With **Look all the way around**, servers are told the usual angles that look the same way, and forward is where you look. Some servers don't allow full brightness, and a strict anti-cheat may not like looking upside down.
+Apart from the sprint key and what you share through [Friends](#friends), it only changes what you see on your own screen. With **Look all around**, servers are told the usual angles that look the same way, and forward is where you look. Some servers don't allow full brightness, and a strict anti-cheat may not like looking upside down.
 
 ### Finding more FPS
 

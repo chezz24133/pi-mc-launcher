@@ -5,12 +5,12 @@
   "loop": false,
   "length": 1.6,
   "frames": [
-    { "time": 0.0, "flip": 0, "up": 0, "body": 0, "right_arm": 0, "left_arm": 0, "right_leg": 0, "left_leg": 0 },
+    { "time": 0.0, "flip": 0, "up": 0, "body": 0, "right_arm": 0, "left_arm": 0, "right_leg": 0, "left_leg": 0, "right_knee": 0, "left_knee": 0 },
     // Crouch and swing the arms back
-    { "time": 0.3, "flip": 0, "up": 0, "body": 25, "right_arm": -40, "left_arm": -40, "right_leg": [25, 5], "left_leg": [25, 5] },
+    { "time": 0.3, "flip": 0, "up": 0, "body": 25, "right_arm": -40, "left_arm": -40, "right_leg": [45, 5], "left_leg": [45, 5], "right_knee": 90, "left_knee": 90 },
     // In the air, knees up
-    { "time": 0.7, "up": 22, "body": 10, "right_arm": [120, 10], "left_arm": [120, 10], "right_leg": 70, "left_leg": 70 },
-    { "time": 1.1, "flip": -360, "up": 0, "body": 15, "right_arm": [60, 40], "left_arm": [60, 40], "right_leg": [0, 8], "left_leg": [0, 8] },
-    { "time": 1.6, "body": 0, "right_arm": 0, "left_arm": 0, "right_leg": 0, "left_leg": 0 }
+    { "time": 0.7, "up": 22, "body": 10, "right_arm": [120, 10], "left_arm": [120, 10], "right_leg": 100, "left_leg": 100, "right_knee": 120, "left_knee": 120 },
+    { "time": 1.1, "flip": -360, "up": 0, "body": 15, "right_arm": [60, 40], "left_arm": [60, 40], "right_leg": [35, 8], "left_leg": [35, 8], "right_knee": 70, "left_knee": 70 },
+    { "time": 1.6, "body": 0, "right_arm": 0, "left_arm": 0, "right_leg": 0, "left_leg": 0, "right_knee": 0, "left_knee": 0 }
   ]
 }

@@ -1,5 +1,6 @@
 package dev.piclient;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -24,6 +25,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
+import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -93,7 +95,8 @@ public final class Emotes {
             for (int i = 0; i < parts.length; i++) {
                 ModelPart part = parts[i];
                 if (first) {
-                    stands[i] = new float[] {part.x, part.y, part.z, part.xRot, part.yRot, part.zRot, part.xScale, part.yScale, part.zScale};
+                    stands[i] = new float[] {part.x, part.y, part.z, part.xRot, part.yRot, part.zRot, part.xScale, part.yScale, part.zScale,
+                            ((Joint.Bending) (Object) part).piclient$bend()};
                     continue;
                 }
                 float[] to = stands[i];
@@ -106,6 +109,7 @@ public final class Emotes {
                 part.xScale = to[6];
                 part.yScale = to[7];
                 part.zScale = to[8];
+                bend(part, i, to[9]);
             }
         }
     }
@@ -437,6 +441,30 @@ public final class Emotes {
             part.xRot = turned(look.weight, part.xRot, to[3]);
             part.yRot = turned(look.weight, part.yRot, to[4]);
             part.zRot = turned(look.weight, part.zRot, to[5]);
+            bend(part, i, look.weight * look.pose.bends[i]);
+        }
+    }
+
+    /** For the tests: the log says once that it works. */
+    public static void drewBent(String what) {
+        if (TEST && TOLD.add("bent " + what)) {
+            LOG.info("Emotes: drew a bent {}", what);
+        }
+    }
+
+    private static void bend(ModelPart part, int i, float turn) {
+        ((Joint.Bending) (Object) part).piclient$bend(turn, i == Pose.RIGHT_ARM || i == Pose.LEFT_ARM ? Joint.ELBOW : Joint.KNEE);
+    }
+
+    /** What is in a hand goes where the forearm goes. */
+    public static void toForearm(ModelPart arm, PoseStack poses) {
+        Joint.Bending bending = (Joint.Bending) (Object) arm;
+        if (Joint.bent(bending.piclient$bend())) {
+            drewBent("arm with something in its hand");
+            float at = bending.piclient$bendAt() / 16;
+            poses.translate(0, at, 0);
+            poses.mulPose(new Matrix4f().rotationX(bending.piclient$bend()));
+            poses.translate(0, -at, 0);
         }
     }
 

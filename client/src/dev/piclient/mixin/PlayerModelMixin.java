@@ -1,9 +1,11 @@
 package dev.piclient.mixin;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import dev.piclient.Emotes;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.world.entity.HumanoidArm;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -30,5 +32,10 @@ abstract class PlayerModelMixin {
         if (twin != null) {
             twin.same((HumanoidModel<?>) (Object) this);
         }
+    }
+
+    @Inject(method = "translateToHand(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;Lnet/minecraft/world/entity/HumanoidArm;Lcom/mojang/blaze3d/vertex/PoseStack;)V", at = @At("TAIL"))
+    private void piclient$forearm(AvatarRenderState state, HumanoidArm hand, PoseStack poses, CallbackInfo ci) {
+        Emotes.toForearm(((HumanoidModel<?>) (Object) this).getArm(hand), poses);
     }
 }

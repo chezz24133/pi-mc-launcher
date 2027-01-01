@@ -71,6 +71,12 @@ public class PiEmoteCheck {
         check(Math.abs(lift(around, 1.5) - 45) < 0.01 && Math.abs(lift(around, 201.5) - 45) < 0.01, "a loop leads back: " + lift(around, 1.5));
         check(around.emote.endless() && around.author.isEmpty(), "goes on");
 
+        Pose bent = read(frames("{\"time\":0,\"right_elbow\":90,\"left_elbow\":[-20],\"right_knee\":45}")).emote.pose(0);
+        check(Math.abs(Math.toDegrees(bent.bends[Pose.RIGHT_ARM]) + 90) < 0.01 && Math.abs(Math.toDegrees(bent.bends[Pose.LEFT_ARM]) - 20) < 0.01
+                && Math.abs(Math.toDegrees(bent.bends[Pose.RIGHT_LEG]) - 45) < 0.01 && bent.bends[Pose.LEFT_LEG] == 0, "elbows and knees");
+        wrong(frames("{\"time\":0,\"right_elbow\":151}"), "more than 150");
+        wrong(frames("{\"time\":0,\"left_knee\":[1,2]}"), "1 number");
+
         wrong("", "start with {");
         wrong("[1]", "start with {");
         wrong("{\"name\": \"X\"\n\"loop\": true}", "line 2");

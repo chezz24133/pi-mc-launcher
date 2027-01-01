@@ -31,7 +31,7 @@ A lightweight Minecraft: Java Edition launcher for **Raspberry Pi, Linux PCs and
 - See who is online, chat, make a party and join each other's worlds with one click. See [Friends](#friends).
 - Public parties that anyone can join. When the leader joins a server or world, the party goes along.
 - Your status on Discord, also with Legcord. See [Discord](#discord).
-- 59 emotes with music that other Pi Client players on your server see and hear. Add your own with any sound, see [Make your own emotes](#make-your-own-emotes).
+- 59 emotes with music, elbows and knees, that other Pi Client players on your server see and hear. Add your own with any sound, see [Make your own emotes](#make-your-own-emotes).
 - A title screen with you on it, in a 3D village or a place you captured in your world: grab your player, throw it around like a ragdoll, dance, and your party stands next to you. Your faces talk and blink in calls.
 - [A website](#website) to write to and call your friends from any browser, with your Discord account.
 - Voice and video calls with friends, in the game and in the launcher: show your webcam, your game, a video, or what a camera in your world films, on screens you put anywhere.

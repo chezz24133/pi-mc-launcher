@@ -37,7 +37,8 @@ final class PiEmote {
     private static final Pattern PLACE = Pattern.compile("line (\\d+) column \\d+");
 
     enum Part {
-        BODY(3, 3600), HEAD(3, 3600), RIGHT_ARM(3, 3600), LEFT_ARM(3, 3600), RIGHT_LEG(2, 3600), LEFT_LEG(2, 3600), HIPS(2, 10), UP(1, 48),
+        BODY(3, 3600), HEAD(3, 3600), RIGHT_ARM(3, 3600), LEFT_ARM(3, 3600), RIGHT_LEG(2, 3600), LEFT_LEG(2, 3600),
+        RIGHT_ELBOW(1, 150), LEFT_ELBOW(1, 150), RIGHT_KNEE(1, 150), LEFT_KNEE(1, 150), HIPS(2, 10), UP(1, 48),
         SPIN(1, 36_000), FLIP(3, 36_000);
 
         final String key = name().toLowerCase(java.util.Locale.ROOT);
@@ -262,6 +263,10 @@ final class PiEmote {
                 case LEFT_ARM -> p.left(v[0], v[1], v[2]);
                 case RIGHT_LEG -> p.rightLeg(v[0], v[1]);
                 case LEFT_LEG -> p.leftLeg(v[0], v[1]);
+                case RIGHT_ELBOW -> p.bend(Pose.RIGHT_ARM, v[0]);
+                case LEFT_ELBOW -> p.bend(Pose.LEFT_ARM, v[0]);
+                case RIGHT_KNEE -> p.bend(Pose.RIGHT_LEG, v[0]);
+                case LEFT_KNEE -> p.bend(Pose.LEFT_LEG, v[0]);
                 case HIPS -> p.hips(v[0], v[1]);
                 case UP -> p.up(v[0]);
                 case SPIN -> p.spin(v[0]);

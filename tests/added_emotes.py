@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Adds an emote with a sound in a real game, through its menu and the system's file window. A second game has to see and hear it.
 
-Usage: added_emotes.py MINECRAFT_VERSION SCREENSHOT_FOLDER
+Usage: added_emotes.py MINECRAFT_VERSION SCREENSHOT_FOLDER [MOD...]
+It bends elbows and knees. Ann has the mods from Modrinth too, for example sodium 3dskinlayers.
 Needs the same things as lobby.py, and zenity. Not part of the unit tests.
 """
 
@@ -19,11 +20,20 @@ from pathlib import Path
 sys.argv[2] = str(Path(sys.argv[2]).resolve())
 import two_players as two  # noqa: E402
 from lobby import open_game, started  # noqa: E402
+from play_here import say  # noqa: E402
 
 two.OPTIONS = two.OPTIONS.replace("soundCategory_master:0.0", "soundCategory_music:0.0")  # this one listens
 PITCH = 880
 MINE = (416, 264)  # the first one under Added
 CROSS = (518, 264)
+
+
+BENT = {
+    '"right_arm": [0, 165]': '"right_arm": [0, 90, -90], "right_elbow": 110, "left_arm": [20, 5, 65], "left_elbow": 90',
+    '"right_arm": [0, 120]': '"right_arm": [0, 90, -90], "right_elbow": 50',
+    '"head": [0, 20]': '"head": [0, 20], "right_leg": 45, "right_knee": 90, "left_leg": 45, "left_knee": 90',
+}
+GEAR = ("armor.chest with diamond_chestplate", "armor.legs with golden_leggings", "armor.feet with iron_boots", "weapon.mainhand with diamond_sword")
 
 
 def button(game: two.Game, label: str, pause: float = 1.5) -> None:
@@ -72,7 +82,7 @@ def play(mc: str) -> None:
     two.wait("two players online", lambda: ann.state and bob.state, 20)
     two.befriend(ann, bob)
     prepared = two.install(mc)
-    first = open_game("Ann", 91, mc, prepared, [])
+    first = open_game("Ann", 91, mc, prepared, sys.argv[3:])
     started(first)
     second = open_game("Bob", 92, mc, prepared, [])
     started(second)
@@ -94,6 +104,10 @@ def play(mc: str) -> None:
     two.wait("it says where a comma is missing", lambda: first.count(r"Add emote: my-emote.piemote A comma, quote or bracket is wrong near line \d"), 10)
     time.sleep(1)
     first.shot("2-wrong")
+    for straight, bent in BENT.items():
+        assert straight in good, f"the example has no {straight} any more"
+        good = good.replace(straight, bent)
+    good = good.replace('"left_arm": [0, 20], ', "")
     file.write_text(good.replace('"format": 1,', '"format": 1, "sound_start": 2, "sound_length": 4,').replace("My Emote", "Ann's Wave"))
     two.wait("it follows the file", lambda: first.count("Add emote: my-emote.piemote is Ann's Wave"), 10)
     button(first, "Choose a sound")
@@ -102,6 +116,7 @@ def play(mc: str) -> None:
     time.sleep(1)
     for number in range(3):
         first.shot(f"3-preview-{number}")
+    assert first.count("drew a bent arm") and first.count("drew a bent leg"), "elbows and knees stay straight"
     heard = tone()
     print("preview:", heard)
     assert heard > 0.5, "the preview can't be heard"
@@ -131,11 +146,16 @@ def play(mc: str) -> None:
     first.click(440, 692)
     two.wait("Ann's world created", lambda: "Ann joined the game" in first.text(), 180)
     time.sleep(12)
+    for what in GEAR:
+        say(first, f"/item replace entity @s {what}")
+    time.sleep(5)  # until the chat is gone
     silence = tone()
     print("in the world, before:", silence)
     first.key("b")
     first.click(*MINE, 3)
-    first.shot("6-in-world")
+    for number in range(3):
+        first.shot(f"6-in-world-{number}")
+    assert first.count("drew a bent arm with something in its hand"), "the sword stays where a straight arm would hold it"
     heard = tone()
     print("in the world:", heard)
     assert silence < 0.1 < 0.5 < heard, "it is wrong in a world"

@@ -21,6 +21,8 @@ public class PiEmotePictures {
     private static final String[][] PARTS = {
         {"\"right_arm\": 90", "\"right_arm\": 180", "\"right_arm\": [0, 90]", "\"right_arm\": [90, 0, 45]", "\"right_arm\": -40", "\"left_arm\": 90"},
         {"\"body\": 40", "\"body\": [0, 45]", "\"body\": [0, 0, 30]", "\"head\": 30", "\"head\": [0, 45]", "\"head\": [0, 0, 25]"},
+        {"\"right_elbow\": 90", "\"right_arm\": 90, \"right_elbow\": 90", "\"right_arm\": [0, 90, -90], \"right_elbow\": 90",
+            "\"right_knee\": 90", "\"right_leg\": 90, \"right_knee\": 90", "\"right_leg\": 45, \"right_knee\": 90, \"left_leg\": 45, \"left_knee\": 90"},
         {"\"right_leg\": 60", "\"right_leg\": [0, 40]", "\"left_leg\": 60", "\"hips\": 4", "\"hips\": [0, 4]", "\"up\": 12"},
         {"\"spin\": 90", "\"spin\": 180", "\"flip\": 90", "\"flip\": -90", "\"flip\": [0, 90]", "\"flip\": [180, 0, 12]"},
     };
@@ -42,7 +44,14 @@ public class PiEmotePictures {
         g.drawLine(x + 8, floor, x + W - 8, floor);
         EmoteCheck.draw(g, pose, x + W / 2, floor, 2.3f);
         g.setColor(Color.WHITE);
-        g.drawString(label, x + (W - g.getFontMetrics().stringWidth(label)) / 2, row * H + H - 10);
+        String[] lines = label.split("(?<=[\\]\\d]), (?=[a-z])"); // one for each part
+        if (lines.length > 2) {
+            lines = new String[] {"both legs: 45", "both knees: 90"};
+        }
+        for (int i = 0; i < lines.length; i++) {
+            int down = lines.length == 1 ? 10 : 18 - 13 * i;
+            g.drawString(lines[i], x + (W - g.getFontMetrics().stringWidth(lines[i])) / 2, row * H + H - down);
+        }
     }
 
     public static void main(String[] args) throws Exception {

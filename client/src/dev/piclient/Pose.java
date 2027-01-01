@@ -24,6 +24,8 @@ public final class Pose {
 
     /** For each part: x, y, z and the turns around x, y and z. */
     final float[][] parts = new float[7][6];
+    /** For each part: how far its lower half turns around x at the joint. Only arms and legs have one. */
+    final float[] bends = new float[7];
 
     // What an emote sets
     private float lean, twist, sway;
@@ -82,6 +84,30 @@ public final class Pose {
         return this;
     }
 
+    /** How far each elbow is bent. The forearm goes up when the arm points forward; half pi is a right angle. */
+    Pose elbows(double right, double left) {
+        return bend(RIGHT_ARM, right).bend(LEFT_ARM, left);
+    }
+
+    /** How far each knee is bent: the foot goes back. */
+    Pose knees(double right, double left) {
+        return bend(RIGHT_LEG, right).bend(LEFT_LEG, left);
+    }
+
+    Pose bend(int part, double much) {
+        bends[part] = (float) (part == RIGHT_ARM || part == LEFT_ARM ? -much : much);
+        return this;
+    }
+
+    /** Down with both knees to the front and the feet under the hips, on top of what the legs do. Call it after them. */
+    Pose squat(double deep) {
+        rightKick += (float) deep;
+        leftKick += (float) deep;
+        bends[RIGHT_LEG] += (float) (2 * deep);
+        bends[LEFT_LEG] += (float) (2 * deep);
+        return this;
+    }
+
     Pose legs(double kick, double out) {
         return rightLeg(kick, out).leftLeg(kick, out);
     }
@@ -121,7 +147,7 @@ public final class Pose {
         float lx = footZ - leftKick;
         float lz = footX - leftOut;
         // The lower foot stands on the ground. Legs are 4 thick, so someone who sits is still 2 above it
-        double reach = Math.max(2, 12 * Math.max(Math.cos(rx) * Math.cos(rz), Math.cos(lx) * Math.cos(lz)));
+        double reach = Math.max(2, Math.max(reach(rx, rz, bends[RIGHT_LEG]), reach(lx, lz, bends[LEFT_LEG])));
 
         Quaternionf upper = turn(lean, -twist, sway);
         put(HEAD, upper, 0, 0, new Quaternionf(upper).mul(turn(nod, -look, tip)));
@@ -137,6 +163,14 @@ public final class Pose {
         Vector3f angles = angles(all);
         set(ROOT, side.x - middleGoes.x, (float) (middle - middleGoes.y + 12 - reach - up), side.z - middleGoes.z, angles.x, angles.y, angles.z);
         return this;
+    }
+
+    /** How far below the hips a leg ends: at the foot, or at the knee of someone who kneels. */
+    private static double reach(float kick, float out, float bend) {
+        double knee = 6 * Math.cos(kick);
+        double foot = knee + 6 * Math.cos(kick + bend);
+        double thick = 2 * Math.min(1, Math.abs(bend)); // a shin that lies down has its front below its middle
+        return Math.cos(out) * Math.max(foot + thick * Math.abs(Math.sin(kick + bend)), bend == 0 ? 0 : knee + thick);
     }
 
     private static Quaternionf turn(float x, float y, float z) {

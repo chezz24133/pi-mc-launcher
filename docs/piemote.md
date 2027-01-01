@@ -95,6 +95,8 @@ Turns are in degrees: 90 is a quarter turn, 180 a half one. Distances are in pix
 |---|---|---|
 | `right_arm`, `left_arm` | raised to the front, out to the side, turned in across the chest | `90` points forward, `180` is straight up, `[0, 90]` points to the side, `-40` goes back |
 | `right_leg`, `left_leg` | kicked to the front, out to the side | `60` is a kick, `[0, 40]` a step to the side, `90` for both sits down |
+| `right_elbow`, `left_elbow` | how far the forearm is bent | `90` is a right angle, `0` straight. 150 at most |
+| `right_knee`, `left_knee` | how far the lower leg is bent back | `90` with the leg at `90` sits on a chair. 150 at most |
 | `body` | bent forward, turned to the left, bent to the left | `40` is a bow |
 | `head` | down, turned to the left, tipped to the left | `30` looks down, `[0, 45]` looks left. It also follows the body |
 | `hips` | moved to the left, moved to the front, in pixels | `4` and `-4` in turns is a sway. The feet stay where they are. 10 at most |
@@ -108,6 +110,18 @@ Turns are in degrees: 90 is a quarter turn, 180 a half one. Distances are in pix
 - Your feet stay on the ground by themselves when you bend or spread your legs.
 
 **An arm up in the air:** use the second number to raise it at the side, `[0, 180]`, and the first to raise it in front, `[180]`. Once an arm is up in front, the second number swings it the other way, toward the head. So for waving, go from `[0, 165]` to `[0, 120]`, as in the example.
+
+**Elbows:** the forearm bends to the front, so with `"right_arm": 90` it goes up. The third number of the arm turns it around, which decides where the forearm goes:
+
+| Pose | Numbers |
+|---|---|
+| Flexing, fist up | `"right_arm": [0, 90, -90], "right_elbow": 100` |
+| The same, fist down | `"right_arm": [0, 90, 90], "right_elbow": 100` |
+| Hand on the belly, or crossed arms with both | `"right_arm": [20, 5, 65], "right_elbow": 85` |
+| Hand at the face | `"right_arm": [80, 0, 35], "right_elbow": 75` |
+| Running | `"right_arm": 50, "right_elbow": 85`, then `"right_arm": -50` |
+
+**Knees:** to crouch with the feet on the ground, bend each knee twice as far as its leg: `"right_leg": 45, "right_knee": 90`, and the same on the left.
 
 **Spins and flips in a loop:** 0 and 360 look the same, so let one end at 360 and start over at 0 with `"jump"`:
 
@@ -150,9 +164,10 @@ To give an emote to a friend, send them the `.piemote` file and the sound.
 
 - Start with two or three frames, then add more where it looks dull.
 - Real movement overlaps. Let the head or an arm arrive a tenth of a second after the body.
-- Let the body go down a little before a jump, and bend the legs when it lands.
+- Let the body go down a little before a jump, and bend the knees when it lands.
+- Hardly anybody keeps their arms straight. Even 20 degrees in the elbows look more alive.
 - For a dance, make the second half the mirror image of the first: swap `right_` and `left_`, and turn the signs of what goes to the left or right.
-- Two more to learn from: [robot.piemote](examples/robot.piemote) uses `"linear"` and rests, and [backflip.piemote](examples/backflip.piemote) is one that ends. Open one on GitHub and press the download button.
+- Two more to learn from: [robot.piemote](examples/robot.piemote) uses `"linear"`, elbows and rests, and [backflip.piemote](examples/backflip.piemote) bends its knees and ends by itself. Open one on GitHub and press the download button.
 
 ## When it doesn't work
 
@@ -165,6 +180,6 @@ To give an emote to a friend, send them the `.piemote` file and the sound.
 | There is no sound in this file that this computer can play | Try another file, or install `gstreamer1.0-libav` |
 | No window to choose files here | Drag the file onto the game's window. On Linux, `zenity` or a desktop portal provides that window |
 
-**Others don't see it:** they need Pi Client from launcher 1.28 or newer with Friends on, and *Emotes others added* switched on.
+**Others don't see it:** they need Pi Client from launcher 1.28 or newer with Friends on, and *Emotes others added* switched on. For emotes with elbows or knees they need 1.29.
 
 **Where they are kept:** what you add is copied to `config/pi-client-emotes` in the game folder of that profile. Changing your `.piemote` file later doesn't change the added one; add it again and delete the old one with its **x** under **Added**.

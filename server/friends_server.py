@@ -6,6 +6,7 @@ login token. It listens on this computer only; a Cloudflare tunnel makes it reac
 
 Usage: friends_server.py [--port 8790] [--data FOLDER] [--site ADDRESS] [--auth ADDRESS] [--discord-app ID]
        friends_server.py discord-secret      asks for the client secret of the Discord application, for the website
+       friends_server.py dev-key NAME       a new password for the developer's menu, which then works for this player only
        friends_server.py ban NAME | unban NAME | list
 """
 
@@ -34,6 +35,7 @@ from typing import Any, Dict, List, Optional, Set
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "src" / "pi_mc_launcher")]
+import dev_menu  # noqa: E402
 import website  # noqa: E402
 import websocket as ws  # noqa: E402  (next to this file when installed)
 
@@ -327,6 +329,8 @@ class Ticket:
 class FriendsServer:
     def __init__(self, folder: Path, session_url: str = SESSION_URL, **addresses: str) -> None:
         self.store = Store(folder)
+        self.folder = folder
+        self.clean = clean
         self.web = website.Website(self.store, folder, **addresses)
         self.web.on_link = self._linked
         self.web.on_unlink = self._unlinked
@@ -372,7 +376,7 @@ class FriendsServer:
                 await writer.drain()
                 return
             busy = crowded or address != "local" and not self.views.setdefault(address, Bucket(*PAGE_VIEWS)).take()
-            if path not in ("/ws", "/web", "/tunnel", "/media") or not key or busy:
+            if path not in ("/ws", "/web", "/tunnel", "/media", "/dev") or not key or busy:
                 if busy:
                     writer.write(b"HTTP/1.1 503 Busy\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nBusy\n")
                 else:
@@ -383,12 +387,12 @@ class FriendsServer:
                 "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                 f"Sec-WebSocket-Accept: {ws.accept_key(key)}\r\n\r\n".encode()
             )
-            if path == "/ws":
+            if path in ("/ws", "/dev"):
                 socket = Socket(reader, writer, 1 << 13)
                 if address != "local" and not self.sign_ins.setdefault(address, Bucket(*SIGN_INS)).take():
                     await socket.receive(LOGIN_SECONDS)  # closing with something unread could cut off the reason
                     return socket.close("Too many sign-ins. Wait a minute.")
-                await self._player(socket)
+                await (self._developer(socket) if path == "/dev" else self._player(socket))
             elif path == "/web":
                 await self._visitor(Socket(reader, writer, 1 << 13), headers)
             elif path == "/media":
@@ -405,7 +409,8 @@ class FriendsServer:
                     del self.addresses[address]
             writer.close()
 
-    async def _player(self, socket: Socket) -> None:
+    async def _sign_in(self, socket: Socket) -> Optional[tuple]:
+        """The player as Mojang knows them, what they said first and last, and what they had to prove it with."""
         async with asyncio.timeout(LOGIN_SECONDS):
             hello = json.loads((await socket.receive())[1])
             if not isinstance(hello, dict) or not NAME.fullmatch(str(hello.get("name"))):
@@ -413,13 +418,44 @@ class FriendsServer:
             # A Minecraft server can only ask players for a hexadecimal id, so it can't use this one to sign in as them
             proof = "pimc-" + secrets.token_hex(16)
             socket.send(ws.TEXT, json.dumps({"t": "prove", "id": proof}).encode())
-            await socket.receive()
+            proved = (await socket.receive())[1]
             player = await asyncio.to_thread(self._ask_mojang, hello["name"], proof)
         if player is None:
             return socket.close("Mojang doesn't know this login. Sign in with your Microsoft account.")
+        return player, hello, proved, proof
+
+    async def _player(self, socket: Socket) -> None:
+        found = await self._sign_in(socket)
+        if found is None:
+            return
+        player, hello = found[:2]
         me = Connection(socket, player["id"], player["name"], "game" if hello.get("kind") == "game" else "launcher", hello.get("calls") is True)
         self.store.seen(me.player, me.name)
         await self._listen(me)
+
+    async def _developer(self, socket: Socket) -> None:
+        """The developer's menu. It isn't a player who is online, and everyone else gets the same answer: no."""
+        found = await self._sign_in(socket)
+        if found is None:
+            return
+        player, _, proved, proof = found
+        told = json.loads(proved)
+        if not dev_menu.knows_key(self.folder, proof, player["id"], told.get("code") if isinstance(told, dict) else None):
+            print(f"dev menu: {player['name']} was refused", flush=True)
+            return socket.close("This menu is not for you.")
+        menu, orders = dev_menu.DevMenu(self, player["id"]), Bucket(30, 5)
+        socket.send(ws.TEXT, json.dumps({"t": "welcome", "id": player["id"], "name": player["name"]}).encode())
+        while True:
+            kind, data = await socket.receive()
+            if kind != ws.TEXT:
+                continue
+            try:
+                if not orders.take():
+                    raise Refused("Slow down a little.")
+                answer = menu.order(json.loads(data))
+            except (Refused, dev_menu.Refused) as no:
+                answer = {"t": "error", "text": str(no)}
+            socket.send(ws.TEXT, json.dumps(answer, ensure_ascii=False).encode())
 
     async def _visitor(self, socket: Socket, headers: Dict[str, str]) -> None:
         """A page of the website. The cookie tells who it is."""
@@ -676,13 +712,15 @@ class FriendsServer:
         other = self._who(order)
         if not self.store.count("SELECT count(*) FROM requests WHERE sender=? AND receiver=?", other, me.player):
             raise Refused("There is no such request any more.")
-        for player in (me.player, other):
-            if len(self.store.friends(player)) >= MOST_FRIENDS:
-                raise Refused("One of you has too many friends already.")
-        self._forget_requests(me.player, other)
-        self.store.db.execute("INSERT OR IGNORE INTO friends VALUES(?, ?), (?, ?)", (me.player, other, other, me.player))
+        self._befriend(me.player, other)
         self._tell(other, "note", text=f"{me.name} is now your friend")
-        self._touch(me.player, other)
+
+    def _befriend(self, a: str, b: str) -> None:
+        if any(len(self.store.friends(player)) >= MOST_FRIENDS for player in (a, b)):
+            raise Refused("One of you has too many friends already.")
+        self._forget_requests(a, b)
+        self.store.db.execute("INSERT OR IGNORE INTO friends VALUES(?, ?), (?, ?)", (a, b, b, a))
+        self._touch(a, b)
 
     def _forget_requests(self, a: str, b: str) -> None:
         self.store.db.execute("DELETE FROM requests WHERE (sender=? AND receiver=?) OR (sender=? AND receiver=?)", (a, b, b, a))
@@ -694,13 +732,13 @@ class FriendsServer:
         self._touch(me.player, other)
 
     def do_remove(self, me: Connection, order: dict) -> None:
-        other = self._who(order)
-        self._forget_requests(me.player, other)
-        self.store.db.execute("DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)", (me.player, other, other, me.player))
-        self.store.db.execute(
-            "DELETE FROM waiting WHERE (sender=? AND receiver=?) OR (sender=? AND receiver=?)", (me.player, other, other, me.player)
-        )
-        self._touch(me.player, other)
+        self._part(me.player, self._who(order))
+
+    def _part(self, a: str, b: str) -> None:
+        self._forget_requests(a, b)
+        self.store.db.execute("DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)", (a, b, b, a))
+        self.store.db.execute("DELETE FROM waiting WHERE (sender=? AND receiver=?) OR (sender=? AND receiver=?)", (a, b, b, a))
+        self._touch(a, b)
 
     def do_block(self, me: Connection, order: dict) -> None:
         other = self._who(order)
@@ -959,6 +997,9 @@ class FriendsServer:
         close = other in self.store.friends(me.player) or party and not party.public and other in party.members  # strangers can't ring you
         if other == me.player or not close or self.store.blocked(me.player, other):
             raise Refused("You can only call friends and your private party.")
+        self._ring(me, other)
+
+    def _ring(self, me: Connection, other: str) -> None:
         name = self.store.name(other)
         if not self._phones(other):
             raise Refused(f"{name} can't be called right now.")
@@ -1371,7 +1412,7 @@ async def run(folder: Path, port: int, session_url: str, addresses: Dict[str, st
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Friends server for PiMC Launcher and Pi Client")
-    parser.add_argument("action", nargs="?", choices=["serve", "ban", "unban", "list", "discord-secret"], default="serve")
+    parser.add_argument("action", nargs="?", choices=["serve", "ban", "unban", "list", "discord-secret", "dev-key"], default="serve")
     parser.add_argument("name", nargs="?", default="")
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--data", type=Path, default=Path.home() / ".local/share/pimc-friends")
@@ -1404,6 +1445,10 @@ def main() -> int:
     if player is None:
         print("No such player")
         return 1
+    if args.action == "dev-key":
+        dev_menu.make_key(args.data, player)
+        print(f"The developer's menu works for {args.name} only, with a new password. Build the menu again now. No restart needed.")
+        return 0
     store.db.execute("UPDATE players SET banned=? WHERE id=?", (args.action == "ban", player))
     print(f"{args.name}: {args.action} done")
     return 0

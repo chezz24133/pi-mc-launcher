@@ -18,6 +18,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "server")]
+import dev_menu  # noqa: E402
 import friends_server  # noqa: E402
 from pi_mc_launcher import friends  # noqa: E402
 from pi_mc_launcher.accounts import Account, make_offline_account  # noqa: E402
@@ -177,6 +178,109 @@ class FriendsServerTest(unittest.TestCase):
         self.assertEqual(bob.wait("say")["text"], "read this later")
         self.assertEqual(self.count("SELECT count(*) FROM waiting"), 0)
         ann.state(lambda s: s["friends"][0]["status"] == "game")
+
+    def developer(self, name: str, key: str = "", code: str = "") -> Player:
+        """A developer's menu. key: the password it has inside."""
+        menu = Player.__new__(Player)
+        menu.name, menu.id, menu.port, menu.seen = name, uuid(name), self.port, []
+        menu.ws = WebSocketClient(f"ws://127.0.0.1:{self.port}/dev", "test")
+        self.players.append(menu)
+        menu.do("hello", name=name)
+        proof = json.loads(menu.ws.receive(5)[1])["id"]
+        Mojang.joined.add((name, proof))
+        menu.do("proved", code=code or dev_menu.answer(key, proof, menu.id))
+        menu.wait("welcome")
+        return menu
+
+    def dev_key(self, owner: str) -> str:
+        dev_menu.make_key(Path(self.folder.name), uuid(owner))
+        return json.loads((Path(self.folder.name) / dev_menu.FILE).read_text())["key"]
+
+    def test_nobody_else_gets_into_the_dev_menu(self) -> None:
+        def refused(*args: str) -> None:
+            with self.assertRaises(Closed) as no:
+                self.developer(*args)
+            self.assertIn("not for you", str(no.exception))
+
+        refused("Ann", "")  # not set up
+        key = self.dev_key("Ann")
+        self.assertEqual((Path(self.folder.name) / dev_menu.FILE).stat().st_mode & 0o777, 0o600)
+        self.assertGreater(len(key), 200)
+        refused("Bob", key)  # a stolen menu
+        refused("Ann", "x" * 256)  # a menu someone made, on her account
+        refused("Ann", "", "0" * 64)
+        refused("Ann", "", "\u00e9")
+        refused("Ann", "", dev_menu.answer(key, "pimc-" + "0" * 32, uuid("Ann")))  # an answer from before
+        self.developer("Ann", key)
+        self.dev_key("Ann")
+        refused("Ann", key)  # replaced
+        player = self.join("Ann", "game")
+        for kind in ("look", "ban", "unfriend", "message"):  # not for a normal connection
+            player.do(kind, id=uuid("Bob"), other=uuid("Ann"), text="x")
+        player.do("add", name="Nobody")
+        self.assertIn("never turned on", player.wait("error")["text"])
+
+    def test_dev_menu(self) -> None:
+        ann, bob, cat = self.join("Ann", "game"), self.join("Bob", "game"), self.join("Cat", "game")
+        self.befriend(bob, cat)
+        menu = self.developer("Ann", self.dev_key("Ann"))
+        cat.do("say", to=bob.id, text="a secret")
+        bob.wait("say")
+
+        def look(**more: str) -> dict:
+            menu.do("look", **more)
+            return menu.wait("people")
+
+        def done(kind: str, **more: str) -> str:
+            menu.do(kind, **more)
+            return menu.wait("done")["text"]
+
+        def refused(kind: str, **more: str) -> str:
+            menu.do(kind, **more)
+            return menu.wait("error")["text"]
+
+        seen = look(id=bob.id)
+        self.assertEqual([p["name"] for p in seen["people"]], ["Ann", "Bob", "Cat"])
+        self.assertEqual([p["friends"] for p in seen["people"]], [0, 1, 1])
+        self.assertEqual([f["name"] for f in seen["one"]["friends"]], ["Cat"])
+        self.assertNotIn("secret", json.dumps(seen))
+        self.assertEqual([p["name"] for p in look(find="CA")["people"]], ["Cat"])
+        self.assertEqual(seen["online"], 3)  # the menu itself is nobody
+
+        menu.do("call", id=bob.id)  # a stranger
+        self.assertEqual(bob.wait("ring")["name"], "Ann")
+        self.assertEqual(look(id=bob.id)["one"]["call"], [])  # only ringing, until Bob wants it
+        bob.do("answer", id=ann.id)
+        ann.wait("call", lambda m: len(m["members"]) == 2)
+        self.assertEqual(len(look(id=bob.id)["one"]["call"]), 2)
+        self.assertIn("out of the call", done("endcall", id=bob.id))
+
+        self.assertIn("are friends now", done("befriend", id=ann.id, other=bob.id))
+        ann.state(lambda s: any(f["id"] == bob.id for f in s["friends"]))
+        self.assertIn("already", refused("befriend", id=ann.id, other=bob.id))
+        done("unfriend", id=bob.id, other=cat.id)
+        cat.state(lambda s: not s["friends"])
+        cat.do("block", id=ann.id)
+        cat.state(lambda s: s["blocked"])
+        self.assertIn("blocked", refused("befriend", id=ann.id, other=cat.id))
+        self.assertIn("blocked", refused("call", id=cat.id))
+
+        done("message", id=bob.id, text="hi\nBob")
+        bob.wait("note", lambda m: m["text"] == "Message from the developer: hi Bob")
+        self.assertIn("(3)", done("message", id="everyone", text="hello"))
+        cat.wait("note", lambda m: m["text"].endswith("hello"))
+
+        self.assertIn("yourself", refused("ban", id=ann.id))
+        done("ban", id=cat.id)
+        with self.assertRaises(Closed):
+            cat.wait("never")
+        with self.assertRaises(Closed):
+            self.join("Cat")
+        self.assertTrue(next(p for p in look()["people"] if p["name"] == "Cat")["banned"])
+        done("unban", id=cat.id)
+        self.join("Cat")
+        for kind in ("ban", "order", "nonsense", "call", ""):
+            refused(kind, id="nobody")
 
     def test_friends_survive_a_restart(self) -> None:
         self.befriend(self.join("Ann"), self.join("Bob"))

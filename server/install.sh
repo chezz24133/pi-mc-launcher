@@ -14,7 +14,7 @@ mkdir -p "$app" "$units"
 chmod 700 "$app" # who is friends with whom is nobody else's business
 mkdir -p "$app/web"
 cp "$here/web/"* "$app/web/"
-cp "$here/friends_server.py" "$here/website.py" "$here/../src/pi_mc_launcher/websocket.py" "$app/"
+cp "$here/friends_server.py" "$here/website.py" "$here/dev_menu.py" "$here/../src/pi_mc_launcher/websocket.py" "$app/"
 cat > "$units/pimc-friends.service" <<EOF
 [Unit]
 Description=PiMC friends server

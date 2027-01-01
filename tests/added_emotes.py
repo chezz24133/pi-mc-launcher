@@ -83,6 +83,8 @@ def choose_file(game: two.Game, path: Path) -> None:
     time.sleep(1)
     game.shot("2-file-window")
     game.key("Return")
+    # A desktop gives the keyboard back to the game. There is none here, and without it Minecraft ignores its own keys
+    game.tool("search", "--onlyvisible", "--name", "Minecraft", "windowfocus")
 
 
 def play(mc: str) -> None:

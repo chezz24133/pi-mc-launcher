@@ -61,6 +61,19 @@ abstract class AvatarRenderStateMixin implements Emotes.Holder {
         piclient$twin = twin;
     }
 
+    @Unique
+    private boolean piclient$flat;
+
+    @Override
+    public boolean piclient$flat() {
+        return piclient$flat;
+    }
+
+    @Override
+    public void piclient$flat(boolean flat) {
+        piclient$flat = flat;
+    }
+
     @Override
     public boolean piclient$solid() {
         return piclient$solid;

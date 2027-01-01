@@ -28,6 +28,7 @@ abstract class PlayerModelMixin {
         if (look != null) {
             Emotes.applyLast(look, (HumanoidModel<?>) (Object) this, state);
         }
+        Emotes.bigHead((HumanoidModel<?>) (Object) this);
         Emotes.Twin twin = ((Emotes.Holder) state).piclient$twin();
         if (twin != null) {
             twin.same((HumanoidModel<?>) (Object) this);

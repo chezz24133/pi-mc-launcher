@@ -33,6 +33,8 @@ public final class Settings {
     public static int placeKey;
     public static int emoteKey = InputConstants.KEY_B;
     public static int callKey = InputConstants.KEY_N;
+    /** Held to look around without turning. */
+    public static int lookKey = InputConstants.KEY_LALT;
     /** JourneyMap opens its map with J. */
     public static int musicKey = FabricLoader.getInstance().isModLoaded("journeymap") ? InputConstants.KEY_COMMA : InputConstants.KEY_J;
     /** Favorite emotes, in the order of the number keys. */
@@ -80,6 +82,7 @@ public final class Settings {
         String emoteKeyName;
         String callKeyName;
         String musicKeyName;
+        String lookKeyName;
         List<String> emotes;
         String face;
         String scene;
@@ -164,6 +167,7 @@ public final class Settings {
             emoteKey = key(data.emoteKeyName, null, emoteKey);
             callKey = key(data.callKeyName, null, callKey);
             musicKey = key(data.musicKeyName, null, musicKey);
+            lookKey = key(data.lookKeyName, null, lookKey);
             face = Face.read(data.face) == null ? "" : data.face;
             scene = data.scene == null ? "" : data.scene;
             streamSize = Math.clamp(data.streamSize, 0, Broadcast.SIZES.size() - 1);
@@ -201,6 +205,7 @@ public final class Settings {
         data.emoteKeyName = keyName(emoteKey);
         data.callKeyName = keyName(callKey);
         data.musicKeyName = keyName(musicKey);
+        data.lookKeyName = keyName(lookKey);
         data.emotes = EMOTES;
         data.face = face;
         data.scene = scene;

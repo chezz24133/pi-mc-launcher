@@ -1,6 +1,7 @@
 package dev.piclient.mixin;
 
 import dev.piclient.FreeLook;
+import dev.piclient.View;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -24,6 +25,11 @@ abstract class EntityMixin {
 
     @Inject(method = "turn", at = @At("HEAD"), cancellable = true)
     private void piclient$allTheWay(double x, double y, CallbackInfo ci) {
+        if (View.around(this)) {
+            View.turn(x, y);
+            ci.cancel();
+            return;
+        }
         if (!FreeLook.on(this)) {
             return;
         }

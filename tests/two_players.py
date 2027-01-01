@@ -43,6 +43,7 @@ LOADED = r"Sound engine started|Created: .*blocks\.png-atlas"  # there may be no
 BROKEN = r"BackendCreationException: Failed.*|---- Minecraft Crash Report ----"
 processes: List[subprocess.Popen] = []
 FEATURES = {"MUSIC": True}
+KEYS: Dict[str, str] = {}
 
 
 def serve_video() -> None:
@@ -105,7 +106,7 @@ class Game:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "options.txt").write_text(OPTIONS)
         (folder / "config").mkdir(exist_ok=True)
-        (folder / "config/pi-client.json").write_text(json.dumps({"features": FEATURES}))
+        (folder / "config/pi-client.json").write_text(json.dumps({"features": FEATURES, "keys": KEYS}))
         profile.env_vars = f"DISPLAY={self.display} {DRIVER} LP_NUM_THREADS=2 PIMC_TEST_LOCAL=1"
         cfg = LauncherConfig(friends=True, friends_server=URL)
         flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true", *more]

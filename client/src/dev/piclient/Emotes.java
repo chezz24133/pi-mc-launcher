@@ -145,6 +145,11 @@ public final class Emotes {
         boolean piclient$solid();
 
         void piclient$solid(boolean solid);
+
+        /** As thin as paper. */
+        boolean piclient$flat();
+
+        void piclient$flat(boolean flat);
     }
 
     private static boolean asked;
@@ -193,7 +198,7 @@ public final class Emotes {
     private static void tellWhoIsNear(Minecraft mc) {
         Set<UUID> near = new HashSet<>();
         if (Feature.PEERS.on() && mc.player != null && mc.getConnection() != null) {
-            mc.level.players().stream().limit(MOST_NEAR).forEach(p -> near.add(p.getUUID())); // the closest ones first
+            mc.level.players().stream().filter(p -> !Bodies.isStandIn(p)).limit(MOST_NEAR).forEach(p -> near.add(p.getUUID())); // the closest ones first
             for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
                 if (near.size() >= MOST_NEAR) {
                     break;
@@ -229,7 +234,7 @@ public final class Emotes {
             Method id = entity.getMethod("etf$getUuid");
             Function<Object, Boolean> dances = who -> {
                 try {
-                    return !PLAYING.isEmpty() && who != null && id.invoke(who) instanceof UUID uuid && PLAYING.containsKey(uuid);
+                    return who != null && id.invoke(who) instanceof UUID uuid && (PLAYING.containsKey(uuid) || Bodies.has(uuid));
                 } catch (ReflectiveOperationException e) {
                     return false;
                 }
@@ -463,6 +468,13 @@ public final class Emotes {
     public static void drewBent(String what) {
         if (TEST && TOLD.add("bent " + what)) {
             LOG.info("Emotes: drew a bent {}", what);
+        }
+    }
+
+    /** Also for helmets, whose model has a head of its own. */
+    public static void bigHead(HumanoidModel<?> model) {
+        if (Feature.BIG_HEADS.on()) {
+            model.head.xScale = model.head.yScale = model.head.zScale = 1.9f;
         }
     }
 

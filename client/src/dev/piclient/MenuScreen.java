@@ -19,7 +19,7 @@ public final class MenuScreen extends BaseScreen {
     private static Feature.Tab tab = Feature.Tab.HUD;
     private int scroll; // rows
 
-    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, EMOTE_KEY, CALL_KEY, MUSIC_KEY, FEATURE_KEY }
+    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, EMOTE_KEY, CALL_KEY, MUSIC_KEY, LOOK_KEY, FEATURE_KEY }
 
     private Wait waitingFor = Wait.NOTHING;
     private Feature keyFor;
@@ -133,9 +133,11 @@ public final class MenuScreen extends BaseScreen {
                 list.add(keyButton(x, y - ROW - 2, third, "Menu", Wait.MENU_KEY, Settings.menuKey, "The key for this menu."));
                 list.add(keyButton(second, y - ROW - 2, third, "Zoom", Wait.ZOOM_KEY, Settings.zoomKey, "The key to zoom."));
                 list.add(keyButton(second + third + GAP, y - ROW - 2, third, "Emotes", Wait.EMOTE_KEY, Settings.emoteKey, "The key to pick an emote."));
-                list.add(keyButton(x, y, third, "Call", Wait.CALL_KEY, Settings.callKey, "The key for calls, cameras and screens."));
-                list.add(keyButton(second, y, third, "Music", Wait.MUSIC_KEY, Settings.musicKey, "The key for the music on your phone or computer."));
-                list.add(new Button(second + third + GAP, y, third, ROW, "Loading screen…", false, "Choose its animation. Now: " + Loading.style().title,
+                int quarter = (3 * third - GAP) / 4;
+                list.add(keyButton(x, y, quarter, "Call", Wait.CALL_KEY, Settings.callKey, "The key for calls, cameras and screens."));
+                list.add(keyButton(x + quarter + GAP, y, quarter, "Music", Wait.MUSIC_KEY, Settings.musicKey, "The key for the music on your phone or computer."));
+                list.add(keyButton(x + 2 * (quarter + GAP), y, quarter, "Look", Wait.LOOK_KEY, Settings.lookKey, "Hold it to look around without turning."));
+                list.add(new Button(x + 3 * (quarter + GAP), y, quarter, ROW, "Loading…", false, "Choose the animation of the loading screen. Now: " + Loading.style().title,
                         () -> Compat.setScreen(minecraft, new LoadingStylesScreen(this))));
             }
             case PLACES -> {
@@ -429,6 +431,7 @@ public final class MenuScreen extends BaseScreen {
             case EMOTE_KEY -> Settings.emoteKey = key;
             case CALL_KEY -> Settings.callKey = key;
             case MUSIC_KEY -> Settings.musicKey = key;
+            case LOOK_KEY -> Settings.lookKey = key;
             case PLACE_KEY -> Settings.placeKey = none ? 0 : key;
             default -> {
                 if (none) {

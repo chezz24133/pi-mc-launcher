@@ -233,9 +233,86 @@ public class LobbyCheck {
         System.out.printf("%.3f ms for a frame%n", (System.nanoTime() - start) / 600e6);
     }
 
+    /** Elbows, knees and fingers of someone who is shaken, and of someone who just hangs there. */
+    private static void joints() {
+        for (boolean shaken : new boolean[] {false, true}) {
+            Doll doll = new Doll(0, 0);
+            doll.grab(0, 1.3);
+            float[] least = new float[16];
+            float[] most = new float[16];
+            Arrays.fill(least, 99);
+            Arrays.fill(most, -99);
+            for (int i = 0; i < 900; i++) {
+                doll.move(1 / 60.0, shaken ? 2 * Math.sin(i * 0.17) : 0, 1.7 + (shaken ? Math.cos(i * 0.13) : 0));
+                Pose pose = doll.pose();
+                float[] now = Arrays.copyOf(new float[] {-pose.bends[Pose.RIGHT_ARM], -pose.bends[Pose.LEFT_ARM], pose.bends[Pose.RIGHT_LEG], pose.bends[Pose.LEFT_LEG]}, 16);
+                System.arraycopy(pose.hands[0], 0, now, 4, 6);
+                System.arraycopy(pose.hands[1], 0, now, 10, 6);
+                for (int n = 0; n < 16 && i > 400; n++) {
+                    least[n] = Math.min(least[n], now[n]);
+                    most[n] = Math.max(most[n], now[n]);
+                }
+            }
+            for (int n = 0; n < 16; n++) {
+                float moves = most[n] - least[n];
+                check(shaken ? moves > (n < 4 ? 0.5 : n == 9 || n == 15 ? 0.03 : 0.2) : moves < 0.1, (shaken ? "shaken" : "still") + ": joint " + n + " moves by " + moves);
+                check(least[n] >= (n == 4 || n == 10 ? -0.41 : -1e-4) && most[n] <= (n < 4 ? 2.21 : 1.46), "joint " + n + " from " + least[n] + " to " + most[n]);
+            }
+            System.out.println((shaken ? "shaken" : "still") + ", elbows, knees and fingers: " + Arrays.toString(least) + " to " + Arrays.toString(most));
+        }
+    }
+
+    /** Falls on real blocks: a floor of single ones with a step, a wall, a slab and a hole in it. */
+    private static void world() {
+        List<Ragdoll.Box> blocks = new ArrayList<>();
+        for (int x = -12; x < 12; x++) {
+            for (int z = -12; z < 12; z++) {
+                int high = x > 3 ? 66 : z > 3 ? 65 : x == -2 && z == 0 ? 61 : 64;
+                for (int y = high - 3; y < high; y++) {
+                    blocks.add(new Ragdoll.Box(x, y, z, x + 1, y + 1, z + 1));
+                }
+            }
+        }
+        blocks.add(new Ragdoll.Box(1, 64, 1, 2, 64.5, 2));
+        Random random = new Random(8);
+        double longest = 0;
+        double deepest = 0;
+        long took = 0;
+        int frames = 0;
+        for (int n = 0; n < 40; n++) {
+            Ragdoll body = new Ragdoll();
+            body.stand(random.nextDouble() * 5 - 2.5, 64 + (n % 4 == 0 ? 5 : 0), random.nextDouble() * 5 - 2.5, random.nextDouble() * 6);
+            double way = random.nextDouble() * 7;
+            double fast = 1.5 + random.nextDouble() * (n % 3 == 0 ? 12 : 3);
+            body.hit(Math.sin(way) * fast, 1.5, Math.cos(way) * fast);
+            double seconds = 0;
+            long start = System.nanoTime();
+            while (!body.calm() && seconds < 15) {
+                double x = body.x();
+                double y = body.y();
+                double z = body.z();
+                body.world(blocks.stream().filter(b -> b.x1() > x - 2 && b.x0() < x + 2 && b.y1() > y - 2 && b.y0() < y + 2 && b.z1() > z - 2 && b.z0() < z + 2).toList());
+                body.move(1 / 60.0, 0, 0, 0, 0);
+                seconds += 1 / 60.0;
+                frames++;
+                check(Double.isFinite(x + y + z) && y > 60.9, "body " + n + " fell out of the world: " + x + " " + y + " " + z);
+            }
+            took += System.nanoTime() - start;
+            longest = Math.max(longest, seconds);
+            deepest = Math.max(deepest, body.stuck());
+            Pose pose = body.poseAt(body.x(), body.y(), body.z());
+            check(Math.hypot(pose.parts[Pose.HEAD][0], pose.parts[Pose.HEAD][2]) > 3 || body.y() < 64, "body " + n + " still stands");
+            check(seconds < 8, "body " + n + " never lies still");
+        }
+        check(deepest < 0.06, "parts end inside of blocks, by " + deepest);
+        System.out.printf("bodies lie still after %.1f s at most, %.3f deep in blocks, %.3f ms for a frame%n", longest, deepest, took / 1e6 / frames);
+    }
+
     public static void main(String[] args) throws Exception {
         dolls();
         ragdoll();
+        joints();
+        world();
         faces();
         if (args.length > 1) {
             draw(args[0], Arrays.asList(args).subList(1, args.length));

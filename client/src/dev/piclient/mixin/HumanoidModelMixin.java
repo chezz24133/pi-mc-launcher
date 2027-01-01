@@ -15,5 +15,8 @@ abstract class HumanoidModelMixin {
         if (state instanceof Emotes.Holder holder && holder.piclient$look() != null) {
             Emotes.apply(holder.piclient$look(), (HumanoidModel<?>) (Object) this, state);
         }
+        if (state instanceof Emotes.Holder) {
+            Emotes.bigHead((HumanoidModel<?>) (Object) this);
+        }
     }
 }

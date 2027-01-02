@@ -1,6 +1,7 @@
 """Encryption in the launcher, and whether the game and the website understand it. The last two need a JDK and Node."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -111,6 +112,12 @@ class TestSecret(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o077 if secret.os.name == "posix" else 0, 0)
         path.write_text("broken")
         self.assertNotEqual(secret.Device.load(path).key, device.key)
+
+    def test_without_the_old_part_of_openssl(self) -> None:
+        code = "from pi_mc_launcher import secret; print(secret.POSSIBLE, len(secret.Device.new().id))"
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "OPENSSL_MODULES": str(self.folder)}
+        done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+        self.assertEqual(done.stdout.split(), ["True", "16"], done.stderr)
 
     def test_messages(self) -> None:
         all_ = self.circles(ANN, BOB, CAT)

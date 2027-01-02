@@ -19,6 +19,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
+# Only for old ways to encrypt. The AppImage doesn't find that part on Fedora, and then nothing would work
+os.environ.setdefault("CRYPTOGRAPHY_OPENSSL_NO_LEGACY", "1")
 try:
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives import serialization
@@ -26,7 +28,7 @@ try:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     POSSIBLE = True
-except ImportError:  # then everything works as before, and says that it is not encrypted
+except (ImportError, RuntimeError):  # then everything works as before, and says that it is not encrypted
     POSSIBLE = False
 
 ZERO = bytes(12)  # fine as a nonce: each key made here locks only one thing

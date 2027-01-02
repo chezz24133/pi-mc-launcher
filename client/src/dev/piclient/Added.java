@@ -75,6 +75,48 @@ public final class Added {
         LOG.info("Emotes: {} added", MINE.size());
     }
 
+    /** The launcher can add and delete some while the game runs. Told by the main thread when it has changed. */
+    static void refresh(Minecraft mc) {
+        Set<String> known = Set.copyOf(MINE.keySet());
+        Tunnel.start("emote folder", () -> {
+            Map<String, Path> there = new LinkedHashMap<>();
+            try (Stream<Path> all = Files.list(FOLDER)) {
+                all.forEach(file -> {
+                    String name = file.getFileName().toString();
+                    if (name.endsWith(END) && PiEmote.isId(name.substring(0, name.length() - END.length()))) {
+                        there.put(name.substring(0, name.length() - END.length()), file);
+                    }
+                });
+            } catch (java.nio.file.NoSuchFileException e) {
+                // none yet
+            }
+            List<PiEmote> fresh = new ArrayList<>();
+            for (Map.Entry<String, Path> one : there.entrySet()) {
+                if (!known.contains(one.getKey()) && known.size() + fresh.size() < MOST) {
+                    try {
+                        fresh.add(PiEmote.open(one.getValue(), one.getKey()));
+                    } catch (IOException | PiEmote.Problem | RuntimeException e) {
+                        LOG.warn("Could not read the emote {}: {}", one.getKey(), e.getMessage());
+                    }
+                }
+            }
+            List<String> gone = known.stream().filter(id -> !there.containsKey(id)).toList();
+            if (fresh.isEmpty() && gone.isEmpty()) {
+                return;
+            }
+            mc.execute(() -> {
+                fresh.forEach(Added::keep);
+                for (String id : gone) {
+                    if (!Files.exists(FOLDER.resolve(id + END))) {
+                        MINE.remove(id);
+                        Emote.ALL.remove(id);
+                    }
+                }
+                LOG.info("Emotes: the launcher added {} and deleted {}", fresh.size(), gone.size());
+            });
+        });
+    }
+
     private static void keep(PiEmote e) {
         MINE.put(e.id, e);
         Emote.ALL.put(e.id, e.emote);

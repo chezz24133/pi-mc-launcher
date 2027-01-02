@@ -218,7 +218,11 @@ Hosting also opens the world to your home network, like Minecraft's own "Open to
 
 ### Make your own emotes
 
-An emote is a small text file that ends in `.piemote`. This one waves until you move:
+The easiest way is in the launcher: press **Open** next to **Emotes** on the **Play** page. You see your player move, change poses with sliders, choose a sound, and press **Add to Game**.
+
+![The emote window](docs/piemote-window.png)
+
+An emote is a small text file that ends in `.piemote`, and you can also write one yourself. This one waves until you move:
 
 ```js
 {

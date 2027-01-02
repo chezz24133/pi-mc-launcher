@@ -1,0 +1,12 @@
+{
+  // Every part, in ways that depend on each other. For test_emotes.py
+  "name": "Everything", "loop": true, "length": 3, "author": "Pi Client",
+  "frames": [
+    { "time": 0.2, "body": [30, 20, -15], "head": [20, -40, 10], "right_arm": [80, 20, 35], "left_arm": [-40, 60, -70], "right_elbow": 75, "left_elbow": 120,
+      "right_leg": [45, 10], "left_leg": [-20, 25], "right_knee": 90, "left_knee": 30, "hips": [4, -3], "up": 2, "spin": 30, "flip": [20, -10],
+      "right_fingers": 88, "left_fingers": [-20, 0, 0, 10, 0, 13] },
+    { "time": 1, "ease": "linear", "body": [-10, 90], "head": [0, 90, 0], "right_leg": [90], "left_leg": 90, "right_knee": 90, "left_knee": 90, "spin": 200, "flip": [-200, 45, 20] }, /* sits */
+    { "time": 1.4, "ease": "jump", "up": 12, "hips": [-10, 10], "right_arm": [180], "left_arm": [0, 180] },
+    { "time": 2.5, "right_knee": 150, "left_leg": [0, 0], "left_knee": 0, "right_fingers": [75, 0, 88, 88, 88] }
+  ]
+}

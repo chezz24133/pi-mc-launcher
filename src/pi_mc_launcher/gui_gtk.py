@@ -12,7 +12,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import gi
 
@@ -240,6 +240,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         self._server_statuses: dict[str, ServerStatus] = {}
         self.is_busy = False
         self.notifier = Notifier(APP_ID, _icon_file())
+        self.emote_window: Optional[Any] = None  # EmoteWindow
         self.status_icon = status_icon.make(APP_ID, _icon_file(), [("Open PiMC Launcher", self.come_back), ("Quit", lambda _token: self.quit_launcher())])
         self._updating_ui = False
         self._stop_requested = False
@@ -457,6 +458,12 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
         self.ed_client_row = Adw.SwitchRow(title="Pi Client")
         grp_ver.add(self.ed_client_row)
+        self.emotes_row = Adw.ActionRow(title="Emotes", subtitle="See yours move, change them frame by frame, and add new ones to Pi Client")
+        emotes_btn = Gtk.Button(label="Open", valign=Gtk.Align.CENTER)
+        emotes_btn.connect("clicked", lambda _b: self._open_emotes())
+        self.emotes_row.add_suffix(emotes_btn)
+        self.emotes_row.set_activatable_widget(emotes_btn)
+        grp_ver.add(self.emotes_row)
         for row in (self.ed_loader_row, self.ed_mc_ver_row):
             row.connect("notify::selected", lambda _r, _p: self._refresh_client_row())
 
@@ -1965,6 +1972,25 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         reason = pi_client.unavailable_reason(loader, mc)
         self.ed_client_row.set_subtitle(reason or pi_client.MENU_HELP)
         self.ed_client_row.set_sensitive(not reason)
+        self.emotes_row.set_visible(not reason)
+
+    def _open_emotes(self) -> None:
+        from .emote_window import EmoteWindow
+
+        if self.emote_window is not None and not self.emote_window.closed:
+            self.emote_window.present()
+            return
+        prof = self.cfg.active_profile()
+        window = self.emote_window = EmoteWindow(self, self.paths.game_dir(prof), prof.name, self.paths.cache_dir)
+        window.present()
+        acc = self.cfg.resolve_account()
+        if acc.is_microsoft:
+
+            def _work() -> None:
+                tex = fetch_player_textures(acc.uuid_str, self.paths.cache_dir)
+                GLib.idle_add(lambda: window.preview.wear(tex.skin_path, tex.slim))
+
+            self._run_bg(_work)
 
     def _save_current_profile(self, show_toast: bool = False) -> None:
         prof = self.cfg.active_profile()

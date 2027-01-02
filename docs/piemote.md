@@ -1,10 +1,11 @@
 # Make your own emotes
 
-An emote is one small text file that ends in `.piemote`. It lists poses, and when each one is reached. Pi Client moves your player smoothly from one to the next. You need nothing but a text editor.
+An emote is one small text file that ends in `.piemote`. It lists poses, and when each one is reached. Pi Client moves your player smoothly from one to the next. You need nothing but a text editor, or the [emote window of the launcher](#with-the-launcher-without-writing).
 
 ![The example of this guide, in eight moments](piemote-my-emote.png)
 
 - [Your first one, in five minutes](#your-first-one-in-five-minutes)
+- [With the launcher, without writing](#with-the-launcher-without-writing)
 - [The file](#the-file)
 - [Frames](#frames)
 - [What each number does](#what-each-number-does)
@@ -22,6 +23,22 @@ An emote is one small text file that ends in `.piemote`. It lists poses, and whe
 5. Add a sound if you like, then press **Add**. Your emote is now under **Added** in the emote menu. Right-click it to put it on a number key.
 
 If you already have a `.piemote` file, press **Choose a .piemote file**, or drag it onto the window.
+
+## With the launcher, without writing
+
+![The emote window of the launcher](piemote-window.png)
+
+On the launcher's **Play** page, press **Open** next to **Emotes**. The window shows your player doing the emote, and you can change everything with sliders:
+
+- **Look:** drag the player to turn it, and scroll to get closer. Space plays and pauses.
+- **Frames** are the diamonds under the player. Click anywhere on the line to go to that moment, and drag a diamond to give its frame another time.
+- **Change a pose:** open a part of the body on the right and move a slider. Between two frames, that makes a new frame there. The blue mark next to a part means that this frame sets it, and a click on it takes the part out again.
+- **Mirror** swaps left and right, and **Shape…** next to the fingers makes a fist, a thumbs up and others.
+- **Sound:** choose any sound or video file, and where in it to start.
+- **Add to Game** puts the emote into the profile that is chosen in the launcher, also while the game runs. Open the emote menu with **B**, and it is under **Added**. Emotes that are already in the game are listed on the left, where you can change or delete them.
+- **Save** makes a `.piemote` file that you can pass on or edit by hand. The sound isn't in it. Notes in a file get lost, so the launcher saves a file with notes under a new name.
+
+Everything below explains the numbers, for this window as well as for the file.
 
 ## The file
 

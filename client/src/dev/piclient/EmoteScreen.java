@@ -24,6 +24,11 @@ public final class EmoteScreen extends BaseScreen {
         super("Emotes");
     }
 
+    @Override
+    protected void init() {
+        Added.refresh(minecraft);
+    }
+
     static void showAdded() {
         tab = ADDED;
     }

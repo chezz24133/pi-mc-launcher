@@ -20,6 +20,7 @@ from pathlib import Path
 sys.argv[2] = str(Path(sys.argv[2]).resolve())
 import two_players as two  # noqa: E402
 from lobby import open_game, started  # noqa: E402
+from pi_mc_launcher import emotes  # noqa: E402
 from play_here import say  # noqa: E402
 
 two.OPTIONS = two.OPTIONS.replace("soundCategory_master:0.0", "soundCategory_music:0.0")  # this one listens
@@ -117,7 +118,18 @@ def play(mc: str) -> None:
     bob.client.do("enter", id=two.player_id("Ann"))
     two.wait("a party", lambda: len(ann.state["party"]) == 2, 10)
 
+    # The launcher's emote window adds and deletes while the game runs
+    game = two.PATHS.game_dir(two.Profile(id="ann", name="Ann", mc_version=mc))
+    robot = emotes.add(game, (two.HERE.parent / "docs/examples/robot.piemote").read_text(), None)
     first.key("b")
+    two.wait("the one from the launcher is there", lambda: first.count("Emotes: the launcher added 1 and deleted 0"), 10)
+    first.click(874, 546)
+    first.key("Escape")
+    first.shot("0-from-the-launcher")
+    first.key("Escape")
+    robot.unlink()
+    first.key("b")
+    two.wait("and gone again", lambda: first.count("Emotes: the launcher added 0 and deleted 1"), 10)
     first.shot("1-emotes")
     first.click(874, 546)
     two.wait("the menu to add one", lambda: first.count("Add emote button: Add "), 10)

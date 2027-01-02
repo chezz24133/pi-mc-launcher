@@ -51,8 +51,9 @@ jobs:
           cmp docs/examples/my-emote.piemote client/resources/assets/piclient/my-emote.piemote
           jars="$(ls build/client-cache/joml-1*.jar | head -1):build/client-cache/gson-2.13.2.jar"
           javac --release 21 -proc:none -cp "$jars" -d build/piemotes \
-            client/src/dev/piclient/{Pose,Joint,Hand,Tune,Emote,Adpcm,Sound,PiEmote}.java tests/{EmoteCheck,PiEmoteCheck,PiEmotePictures}.java
+            client/src/dev/piclient/{Pose,Joint,Hand,Tune,Emote,Adpcm,Sound,PiEmote}.java tests/{EmoteCheck,PiEmoteCheck,PiEmotePictures,PiEmotePoses}.java
           java -Djava.awt.headless=true -cp "$jars:build/piemotes" dev.piclient.PiEmoteCheck docs/examples/*.piemote
+          java -cp "$jars:build/piemotes" dev.piclient.PiEmotePoses tests/data/everything.piemote docs/examples/*.piemote | cmp - tests/data/poses.txt
       - name: Throw the players of the lobby around
         run: |
           javac --release 21 -proc:none -cp "$(ls build/client-cache/joml-1*.jar | head -1)" -d build/lobby \
@@ -104,6 +105,8 @@ jobs:
           if-no-files-found: error
       - name: Unit tests
         run: xvfb-run -a python3 -m unittest discover -s tests
+      - name: Use the emote window
+        run: timeout 120 xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/emote_window.py emote-window
 
   build-windows:
     name: build for Windows x86_64

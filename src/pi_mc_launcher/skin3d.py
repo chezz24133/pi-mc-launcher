@@ -179,6 +179,8 @@ def _make_default_steve_rgba() -> Tuple[int, int, bytes]:
     fill(40, 16, 16, 8, shirt)
     fill(32, 48, 16, 16, skin)
     fill(32, 48, 16, 8, shirt)
+    fill(48, 16, 4, 4, skin)  # the ends of the hands
+    fill(40, 48, 4, 4, skin)
     # Right & Left Legs
     fill(0, 16, 16, 16, pants)
     fill(0, 30, 16, 2, shoe)

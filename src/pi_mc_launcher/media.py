@@ -617,6 +617,50 @@ class Speaker:
         self.pipeline.set_state(self.gst.State.NULL)
 
 
+class Track:
+    """Plays pieces of sound one after the other, from any place in it, once or again and again."""
+
+    def __init__(self, piece: Callable[[int], bytes], pieces: int, rate: int, first: int = 0, again: bool = False, volume: float = 1.0, sink: str = "autoaudiosink") -> None:
+        """piece: gives one of them by its number, as 16 bit samples. It is asked on another thread."""
+        self.gst = Gst = gst()
+        self.piece, self.pieces, self.rate, self.again = piece, pieces, rate, again
+        self.following = first
+        self.played = 0  # samples
+        try:
+            self.pipeline = Gst.parse_launch(
+                f"appsrc name=in format=time caps=audio/x-raw,format=S16LE,rate={rate},channels=1,layout=interleaved ! "
+                f"audioconvert ! audioresample ! volume name=volume ! {sink}"
+            )
+        except Exception as exc:
+            raise MediaError(f"{exc}") from None
+        self.pipeline.get_by_name("volume").set_property("volume", volume)
+        source = self.pipeline.get_by_name("in")
+        source.set_property("max-bytes", rate // 2)
+        source.connect("need-data", self._more)
+        self.pipeline.set_state(Gst.State.PLAYING)
+
+    def _more(self, source: Any, _size: int) -> None:
+        if self.following >= self.pieces and self.again:
+            self.following = 0
+        try:
+            data = self.piece(self.following) if self.following < self.pieces else b""
+        except OSError:
+            data = b""
+        if not data:
+            source.emit("end-of-stream")
+            return
+        self.following += 1
+        buffer = self.gst.Buffer.new_wrapped(data)
+        count = len(data) // 2
+        buffer.pts = self.played * self.gst.SECOND // self.rate
+        buffer.duration = count * self.gst.SECOND // self.rate
+        self.played += count
+        source.emit("push-buffer", buffer)
+
+    def stop(self) -> None:
+        self.pipeline.set_state(self.gst.State.NULL)
+
+
 def ringtone(rate: int = 48_000) -> bytes:
     """Two soft notes, one second. Ours, because the sound that Windows has for apps means that something went wrong."""
     samples = array.array("h", bytes(rate * 2))

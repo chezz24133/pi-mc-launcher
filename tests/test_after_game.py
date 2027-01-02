@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from pi_mc_launcher import after_game  # noqa: E402
+from pi_mc_launcher.discord_status import alive  # noqa: E402
 from pi_mc_launcher.config import LauncherConfig, LauncherPaths, Profile, load_config, save_config  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
@@ -84,12 +85,18 @@ class AfterGameTest(unittest.TestCase):
         hooks = after_game.prepare_hooks(self.paths, self.profile)
         self.script(hooks, "start-1", "exit 4")
         (hooks / "start-2.sh").write_text("no program")
-        self.script(hooks, "start-3", "ping -n 30 127.0.0.1 >nul" if WINDOWS else "exec sleep 30")
+        self.script(hooks, "start-3", "ping -n 30 127.0.0.1 >nul" if WINDOWS else "sleep 30 &\necho $!\nwait")
         with mock.patch.object(after_game, "START_TIMEOUT", 1):
             after_game.run_hooks(self.paths, self.profile, "start", self.log.append)
         self.assertIn("ended with code 4", self.told())
         self.assertIn("start-2.sh is skipped", self.told())
         self.assertIn("took longer", self.told())
+        if not WINDOWS:  # there, the folder could not be deleted if something still ran in it
+            child = int(next(line for line in self.log if line.strip().isdigit()))
+            end = time.monotonic() + 5
+            while alive(child) and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertFalse(alive(child), "what the script started is stopped too")
 
     def test_files_of_a_modpack_are_never_run(self) -> None:
         self.script(self.paths.game_dir(self.profile) / "hooks", "start", "echo bad")

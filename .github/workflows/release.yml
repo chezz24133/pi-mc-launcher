@@ -107,6 +107,8 @@ jobs:
         run: xvfb-run -a python3 -m unittest discover -s tests
       - name: Use the emote window
         run: timeout 120 xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/emote_window.py emote-window
+      - name: Use the Friends page
+        run: timeout 120 xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/friends_window.py friends-window
 
   build-windows:
     name: build for Windows x86_64

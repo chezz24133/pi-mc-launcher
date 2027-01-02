@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
@@ -28,7 +29,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Who has which keys, and what to do with messages and calls. The same as Circle and CallKeys in the launcher's secret.py.
- * Never used by the game's main thread for more than a look: a message to a big party takes a moment to lock.
+ * A message to a big party takes a moment to lock, so the game's main thread only looks at the fields here and never waits.
  */
 final class Keys {
     private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
@@ -47,14 +48,14 @@ final class Keys {
         return thread;
     });
 
-    private static Secret device;
-    private static Map<String, List<String>> known;
-    private static Map<String, List<String>> now = Map.of(); // what the server says
+    private static volatile Secret device;
+    private static volatile Map<String, List<String>> known = Map.of();
+    private static volatile Map<String, List<String>> now = Map.of(); // what the server says
     private static final Set<String> READ = new HashSet<>(); // ids of messages, so that none comes twice
-    private static List<String> party = List.of();
-    private static final Map<String, String> NAMES = new HashMap<>();
-    private static String me = "";
-    private static boolean on; // this server knows how
+    private static volatile List<String> party = List.of();
+    private static final Map<String, String> NAMES = new ConcurrentHashMap<>();
+    private static volatile String me = "";
+    private static volatile boolean on; // this server knows how
     static volatile CallKeys call;
 
     private Keys() {}
@@ -71,16 +72,17 @@ final class Keys {
                 }
             }
             case "state" -> {
-                party = new ArrayList<>();
+                List<String> members = new ArrayList<>();
                 for (String group : List.of("friends", "party")) {
                     for (JsonElement one : message.has(group) ? message.getAsJsonArray(group) : List.<JsonElement>of()) {
                         JsonObject person = one.getAsJsonObject();
                         NAMES.put(person.get("id").getAsString(), person.get("name").getAsString());
                         if (group.equals("party")) {
-                            party.add(person.get("id").getAsString());
+                            members.add(person.get("id").getAsString());
                         }
                     }
                 }
+                party = members;
             }
             case "keys" -> {
                 if (on) {
@@ -133,9 +135,9 @@ final class Keys {
     private static Map<String, List<String>> load() {
         try {
             Map<String, List<String>> all = GSON.fromJson(Files.readString(KNOWN), new TypeToken<Map<String, List<String>>>() {}.getType());
-            return all == null ? new HashMap<>() : new HashMap<>(all);
+            return all == null ? new ConcurrentHashMap<>() : new ConcurrentHashMap<>(all);
         } catch (IOException | RuntimeException e) {
-            return new HashMap<>();
+            return new ConcurrentHashMap<>();
         }
     }
 
@@ -174,16 +176,16 @@ final class Keys {
         return chat.equals(Friends.PARTY) ? party.stream().filter(w -> !w.equals(me)).toList() : List.of(chat);
     }
 
-    static synchronized boolean safe(String chat) {
+    static boolean safe(String chat) {
         return on && (others(chat).isEmpty() || others(chat).stream().anyMatch(w -> !keys(w).isEmpty()));
     }
 
     /** Names of those who can't read what is encrypted. */
-    static synchronized String missing(String chat) {
+    static String missing(String chat) {
         return !on ? "" : String.join(", ", others(chat).stream().filter(w -> keys(w).isEmpty()).map(w -> NAMES.getOrDefault(w, "Someone")).toList());
     }
 
-    static synchronized String code(String who) {
+    static String code(String who) {
         Set<String> mine = new HashSet<>(now.getOrDefault(me, List.of()));
         mine.add(device.key);
         return Secret.code(me, mine, who, keys(who));
@@ -192,21 +194,19 @@ final class Keys {
     static void say(String to, String text) {
         WORK.execute(() -> {
             Secret.Box box = null;
-            synchronized (Keys.class) {
-                if (safe(to)) {
-                    List<String> devices = new ArrayList<>(keys(me));
-                    others(to).forEach(w -> devices.addAll(keys(w)));
-                    devices.add(device.key);
-                    JsonObject inside = new JsonObject();
-                    inside.addProperty("text", text);
-                    inside.addProperty("id", HexFormat.of().formatHex(Secret.random(8)));
-                    inside.addProperty("at", System.currentTimeMillis() / 1000);
-                    try {
-                        box = device.lock(Secret.utf8(inside.toString()), "say|" + me + "|" + to, devices);
-                    } catch (GeneralSecurityException e) {
-                        LOG.warn("Friends: a message could not be encrypted, so it was not sent", e);
-                        return;
-                    }
+            if (safe(to)) {
+                List<String> devices = new ArrayList<>(keys(me));
+                others(to).forEach(w -> devices.addAll(keys(w)));
+                devices.add(device.key);
+                JsonObject inside = new JsonObject();
+                inside.addProperty("text", text);
+                inside.addProperty("id", HexFormat.of().formatHex(Secret.random(8)));
+                inside.addProperty("at", System.currentTimeMillis() / 1000);
+                try {
+                    box = device.lock(Secret.utf8(inside.toString()), "say|" + me + "|" + to, devices);
+                } catch (GeneralSecurityException e) {
+                    LOG.warn("Friends: a message could not be encrypted, so it was not sent", e);
+                    return;
                 }
             }
             if (box == null) {

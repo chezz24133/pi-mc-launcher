@@ -6,6 +6,7 @@ import datetime
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -104,10 +105,15 @@ def run_hooks(paths: LauncherPaths, profile: Profile, event: str, log: Log, exit
             # To a file: something the script leaves running would keep a pipe open
             with tempfile.TemporaryFile() as out:
                 try:
-                    code = subprocess.run(
+                    process = subprocess.Popen(
                         _command(script), cwd=str(script.parent), env=env, stdin=subprocess.DEVNULL, stdout=out,
-                        stderr=subprocess.STDOUT, timeout=timeout, **NO_WINDOW,
-                    ).returncode  # fmt: skip
+                        stderr=subprocess.STDOUT, start_new_session=not IS_WINDOWS, **NO_WINDOW,
+                    )  # fmt: skip
+                    try:
+                        code = process.wait(timeout)
+                    except BaseException:
+                        _stop_all(process)
+                        raise
                 finally:
                     out.seek(0)
                     for line in out.read(20_000).decode("utf-8", "replace").splitlines():
@@ -118,6 +124,19 @@ def run_hooks(paths: LauncherPaths, profile: Profile, event: str, log: Log, exit
             log(f"Script {script.name} was stopped: it took longer than {timeout} seconds")
         except OSError as exc:
             log(f"Script {script.name} could not run: {exc}")
+
+
+def _stop_all(process: "subprocess.Popen[bytes]") -> None:
+    """Also what the script started."""
+    if IS_WINDOWS:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False, **NO_WINDOW)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.kill()
+    process.wait()
 
 
 # Copies somewhere else

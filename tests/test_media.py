@@ -227,17 +227,12 @@ class Playing(unittest.TestCase):
         return subprocess.run([sys.executable, ROOT / "launcher.py", "--clip"], input=data, capture_output=True, timeout=60).stdout.decode().strip()
 
     def test_a_clip_from_pictures(self) -> None:
-        import io
+        from gi.repository import GdkPixbuf
 
-        from PIL import Image
-
-        def picture(color: str) -> bytes:
-            out = io.BytesIO()
-            Image.new("RGB", (854, 480), color).save(out, "JPEG")
-            return out.getvalue()
-
+        plain = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 854, 480)
+        plain.fill(0xFF0000FF)
+        red = bytes(plain.save_to_bufferv("jpeg", [], [])[1])
         path = self.folder / "clip ü.webm"
-        red = picture("red")
         self.assertEqual(self.clip(path, [(i * 50, red) for i in range(60)]), "done")
         self.assertEqual(path.read_bytes()[:4], b"\x1a\x45\xdf\xa3")
         path.rename(self.folder / "clip.webm")

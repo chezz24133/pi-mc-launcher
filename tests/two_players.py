@@ -42,8 +42,10 @@ friends.prove_login = functools.partial(friends.prove_login, url=f"http://127.0.
 LOADED = r"Sound engine started|Created: .*blocks\.png-atlas"  # there may be no sound device
 BROKEN = r"BackendCreationException: Failed.*|---- Minecraft Crash Report ----"
 processes: List[subprocess.Popen] = []
-FEATURES = {"MUSIC": True}
+FEATURES = {"MUSIC": True, "HOME": "HOME" in sys.argv}  # the home network is a shorter way to the same things
 KEYS: Dict[str, str] = {}
+CONFIG: Dict[str, Any] = {}  # of Pi Client
+ONLINE = True  # with the friends server
 
 
 def serve_video() -> None:
@@ -98,7 +100,7 @@ X_SERVER = ["Xvfb", "{}", "-screen", "0", "1280x720x24"]
 
 
 class Game:
-    def __init__(self, name: str, screen: int, mc: str, prepared: Any, join: str = "", more: List[str] = [], server: str = "") -> None:
+    def __init__(self, name: str, screen: int, mc: str, prepared: Any, join: str = "", more: List[str] = [], server: str = "", uuid: str = "") -> None:
         self.display = f":{screen}"
         processes.append(subprocess.Popen([word.format(self.display) for word in X_SERVER], stderr=subprocess.DEVNULL))
         profile = Profile(id=name.lower(), name=name, mc_version=mc, loader="fabric", ram_mb=1600, width=1280, height=720, pi_client=True)
@@ -106,13 +108,13 @@ class Game:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "options.txt").write_text(OPTIONS)
         (folder / "config").mkdir(exist_ok=True)
-        (folder / "config/pi-client.json").write_text(json.dumps({"features": FEATURES, "keys": KEYS}))
+        (folder / "config/pi-client.json").write_text(json.dumps({"features": FEATURES, "keys": KEYS, **CONFIG}))
         profile.env_vars = f"DISPLAY={self.display} {DRIVER} LP_NUM_THREADS=2 PIMC_TEST_LOCAL=1"
-        cfg = LauncherConfig(friends=True, friends_server=URL)
+        cfg = LauncherConfig(friends=ONLINE, friends_server=URL)
         flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true", *more]
         self.log = folder / "output.log"
         time.sleep(1)
-        game = start_game(PATHS, profile, OfflineAccount(name, offline_uuid(name)), prepared, server, extra_jvm=flags)
+        game = start_game(PATHS, profile, OfflineAccount(name, uuid or offline_uuid(name)), prepared, server, extra_jvm=flags)
         processes.append(game)
         subprocess.Popen(["tee", str(self.log)], stdin=game.stdout, stdout=subprocess.DEVNULL)
         self.name, self.process = name, game
@@ -285,7 +287,10 @@ def go_with_the_party(host: Game, guest: Game, ann: Launcher, bob: Launcher, cat
         return next((m for m in list(cat.said.queue) if m["t"] == "follow"), None)
 
     way = wait("Cat is told where Bob's game is", told, 10)
-    assert (way["address"], way["version"], way["name"]) == (f"{here}:{port}", mc, "Bob"), way
+    if FEATURES["HOME"]:  # that address is the way to Ann's world that Bob's game took before
+        assert (way["host"], way["address"], way["name"]) == (player_id("Ann"), "", "Bob"), way
+    else:
+        assert (way["address"], way["version"], way["name"]) == (f"{here}:{port}", mc, "Bob"), way
     cat_plays.stop()
     ann.client.do("party", public=True, most=4)
     party = wait("everyone sees Ann's public party", lambda: cat.state["parties"], 10)[0]
@@ -293,7 +298,11 @@ def go_with_the_party(host: Game, guest: Game, ann: Launcher, bob: Launcher, cat
     bob.client.do("join", code=party["code"])
     time.sleep(3)
     guest.shot("g-follow-world")
-    wait("Bob leaves the server and follows Ann into her world", lambda: host.count(joined) == 5, 60)
+    if FEATURES["HOME"]:
+        time.sleep(15)
+        assert host.count(joined) == 4, "Bob left Ann's world to join it again"
+    else:
+        wait("Bob leaves the server and follows Ann into her world", lambda: host.count(joined) == 5, 60)
     time.sleep(5)
     host.click(716, 212)  # the Party tab
     host.shot("g-party")
@@ -397,7 +406,7 @@ def play(mc: str) -> None:
     host.shot("8-chat")
     host.click(870, 212)
     host.click(486, 264, 3)
-    wait("hosting stopped, Bob is out", lambda: host.count(left) == 5, 20)
+    wait("hosting stopped, Bob is out", lambda: host.count(left) == (4 if FEATURES["HOME"] else 5), 20)
     wait("the world is gone from the list", lambda: not cat.worlds() and not bob.worlds(), 10)
     host.shot("9-stopped")
     host.click(894, 172)  # Turn off

@@ -147,13 +147,16 @@ public final class FriendsScreen extends BaseScreen {
                             rows.add(new Row(p.name, false, roles));
                             continue;
                         }
-                        rows.add(new Row(p.name, false, List.of(
+                        List<Action> actions = new ArrayList<>(List.of(
                                 new Action(Guests.role(id).title + "…", "What they may do. " + Guests.role(id).about, () -> more = p.id),
-                                new Action("Kick", "They can come back while they see your world", () -> Friends.kick(minecraft, p)),
-                                new Action("Block", "They can't see you or your worlds any more", () -> {
-                                    Friends.send("block", "id", p.id);
-                                    Friends.kick(minecraft, p);
-                                }))));
+                                new Action("Kick", "They can come back while they see your world", () -> Friends.kick(minecraft, p))));
+                        if (Friends.connected()) {
+                            actions.add(new Action("Block", "They can't see you or your worlds any more", () -> {
+                                Friends.send("block", "id", p.id);
+                                Friends.kick(minecraft, p);
+                            }));
+                        }
+                        rows.add(new Row(p.name, false, actions));
                     }
                 }
                 if (Friends.hosting && !Friends.worldLink.isEmpty()) {
@@ -162,13 +165,15 @@ public final class FriendsScreen extends BaseScreen {
                         Friends.notice("Copied. Whoever opens it can join your world");
                     }))));
                 }
-                for (Friends.World w : s.worlds) {
-                    if (w.host.equals(Friends.me)) {
-                        continue;
-                    }
-                    String about = w.friend ? "" : "Public world of a player you don't know";
-                    rows.add(new Row(w.title + "  " + w.name + ", " + w.players + "/" + w.most + (w.fits() ? "" : ", needs " + w.version), !w.fits(),
+                for (Friends.World w : Friends.worlds()) {
+                    String about = w.home ? "Straight through your home network" : w.friend ? "" : "Public world of a player you don't know";
+                    rows.add(new Row((w.home ? "At home: " : "") + w.title + "  " + w.name + ", " + w.players + "/" + w.most + (w.fits() ? "" : ", needs " + w.version), !w.fits(),
                             w.fits() ? List.of(new Action("Join", about, () -> Friends.join(minecraft, w))) : List.of()));
+                }
+                if (Feature.FRIENDS.on()) {
+                    rows.add(new Row("Home network", true, List.of(new Action(Home.on() ? "Turn off" : "Turn on",
+                            Home.on() ? "Games at home don't see you any more" : "No server needed. Everyone in this Wi-Fi sees your name",
+                            () -> Feature.HOME.set(!Home.on())))));
                 }
             }
             case CHAT -> { }
@@ -239,20 +244,32 @@ public final class FriendsScreen extends BaseScreen {
         int x = left();
         int w = inner();
         int bottom = top() + panelH();
-        if (!Feature.FRIENDS.on()) {
-            list.add(new Button(x + w / 2 - 50, bottom - 44, 100, ROW, "Turn on", true, "You can turn it off again at any time", () -> Feature.FRIENDS.set(true)));
+        if (!Feature.FRIENDS.on() && !Home.on()) {
+            list.add(new Button(x + w / 2 - 104, bottom - 44, 100, ROW, "Turn on", true, "You can turn it off again at any time", () -> Feature.FRIENDS.set(true)));
+            list.add(new Button(x + w / 2 + 4, bottom - 44, 100, ROW, "Only at home", false, "No server. Everyone in this Wi-Fi sees your name", () -> Feature.HOME.set(true)));
             return list;
         }
-        list.add(new Button(x + w - 50, top() + 4, 50, 14, "Turn off", false, "Disconnects. Your friends are kept", Friends::turnOff));
-        list.add(new Button(x + w - 104, top() + 4, 50, 14, "Call" + (Call.CALLERS.isEmpty() ? "" : " *"), Call.active(), "Talk to friends, with pictures if you want",
-                () -> Compat.setScreen(minecraft, new CallScreen())));
-        int asks = Friends.state.requests.size();
-        int invites = Friends.state.invites.size();
-        String[] titles = {"Friends" + (asks > 0 ? " (" + asks + ")" : ""), "Chat" + (Friends.UNREAD.isEmpty() ? "" : " *"),
-            "Party" + (invites > 0 ? " (" + invites + ")" : ""), "Worlds"};
-        int tabW = (w - 3 * GAP) / 4;
-        for (Tab t : Tab.values()) {
-            list.add(new Button(x + t.ordinal() * (tabW + GAP), top() + 22, tabW, ROW, titles[t.ordinal()], t == tab, "", () -> go(t)));
+        boolean online = Feature.FRIENDS.on();
+        if (!online) {
+            tab = Tab.WORLDS;
+            list.add(new Button(x + w - 50, top() + 4, 50, 14, "Turn off", false, "Games at home don't see you any more", () -> {
+                Friends.stopHosting(minecraft);
+                Feature.HOME.set(false);
+            }));
+            list.add(new Button(x + w - 104, top() + 4, 50, 14, "Friends", false, "Chat, parties and worlds over the internet", () -> Feature.FRIENDS.set(true)));
+        }
+        if (online) {
+            list.add(new Button(x + w - 50, top() + 4, 50, 14, "Turn off", false, "Disconnects. Your friends are kept", Friends::turnOff));
+            list.add(new Button(x + w - 104, top() + 4, 50, 14, "Call" + (Call.CALLERS.isEmpty() ? "" : " *"), Call.active(), "Talk to friends, with pictures if you want",
+                    () -> Compat.setScreen(minecraft, new CallScreen())));
+            int asks = Friends.state.requests.size();
+            int invites = Friends.state.invites.size();
+            String[] titles = {"Friends" + (asks > 0 ? " (" + asks + ")" : ""), "Chat" + (Friends.UNREAD.isEmpty() ? "" : " *"),
+                "Party" + (invites > 0 ? " (" + invites + ")" : ""), "Worlds"};
+            int tabW = (w - 3 * GAP) / 4;
+            for (Tab t : Tab.values()) {
+                list.add(new Button(x + t.ordinal() * (tabW + GAP), top() + 22, tabW, ROW, titles[t.ordinal()], t == tab, "", () -> go(t)));
+            }
         }
         if (tab == Tab.FRIENDS) {
             list.add(new Button(x + w - 50, top() + 48, 50, ROW, "Add", !draft.isEmpty(), "Sends a friend request", this::enter));
@@ -278,16 +295,18 @@ public final class FriendsScreen extends BaseScreen {
             int half = (w - GAP) / 2;
             int part = (w - 2 * GAP) / 3;
             list.add(new Button(x, top() + 48, Friends.hosting ? part : half, ROW, Friends.hosting ? "Stop hosting" : "Host this world", Friends.hosting,
-                    Friends.hosting ? "Everyone else has to leave" : "Friends and your party can join", () -> {
+                    Friends.hosting ? "Everyone else has to leave" : !online ? "Everyone in your home network can join" : Home.on() ? "Friends, your party and your home network can join" : "Friends and your party can join", () -> {
                 if (Friends.hosting) {
                     Friends.stopHosting(minecraft);
-                } else if (Friends.connected()) {
+                } else if (Friends.connected() || Home.on()) {
                     Friends.host(minecraft);
                 }
             }));
             if (Friends.hosting) {
-                list.add(new Button(x + part + GAP, top() + 48, part, ROW, "Public", true, null, 0, Friends.open,
-                        "On: every player here can see and join it. Strangers too", () -> Friends.open = !Friends.open));
+                if (online) {
+                    list.add(new Button(x + part + GAP, top() + 48, part, ROW, "Public", true, null, 0, Friends.open,
+                            "On: every player here can see and join it. Strangers too", () -> Friends.open = !Friends.open));
+                }
                 list.add(new Button(x + 2 * (part + GAP), top() + 48, part, ROW, "New: " + Settings.newGuests.title, false,
                         "Whoever joins is that first. " + Settings.newGuests.about, Guests::nextForNew));
             }
@@ -362,12 +381,15 @@ public final class FriendsScreen extends BaseScreen {
             b.draw(g, font, hover);
             about = hover ? b.about() : about;
         }
-        if (!Feature.FRIENDS.on()) {
+        if (!Feature.FRIENDS.on() && !Home.on()) {
             for (int i = 0; i < INTRO.length; i++) {
                 g.text(font, INTRO[i], x, top() + 30 + i * 12, theme.text(), false);
             }
         } else {
-            g.text(font, font.plainSubstrByWidth(Friends.status, w - 164), x + 50, top() + 7, theme.quietText(), false);
+            g.text(font, font.plainSubstrByWidth(Feature.FRIENDS.on() ? Friends.status : "Home network only", w - 164), x + 50, top() + 7, theme.quietText(), false);
+            if (!Feature.FRIENDS.on()) {
+                g.text(font, "Worlds, emotes and ragdolls, without the server", x, top() + 27, theme.quietText(), false);
+            }
             if (tab == Tab.CHAT) {
                 drawChat(g, theme);
             } else {
@@ -384,7 +406,7 @@ public final class FriendsScreen extends BaseScreen {
         if (tab == Tab.FRIENDS) {
             box(g, theme, x, top() + 48, inner() - 50 - GAP, "Add a friend by Minecraft name");
         }
-        String empty = !Friends.connected() ? "" : switch (tab) {
+        String empty = !Friends.connected() && !Home.on() ? "" : switch (tab) {
             case FRIENDS -> "No friends yet";
             case PARTY -> "No party yet. Invite a friend, or make a public one";
             default -> Friends.hosting ? "Open. Nobody has joined yet" : "No open worlds right now";

@@ -121,7 +121,7 @@ public final class EmoteScreen extends BaseScreen {
         g.fill(x - 8, top(), x - 8 + panelW(), bottom, theme.panel());
         g.outline(x - 8, top(), panelW(), panelH(), theme.border());
         g.text(font, "Emotes", x, top() + 7, theme.accent(), false);
-        String seen = minecraft.level == null && Friends.connected() ? "Your party sees them" : !Friends.connected() ? "Only you see them until Friends is on" : Feature.PEERS.on() ? "Everyone here with Pi Client sees them" : "Only you see them";
+        String seen = minecraft.level == null && Friends.connected() ? "Your party sees them" : !Friends.connected() ? Home.on() ? "Players at home see them" : "Only you see them until Friends is on" : Feature.PEERS.on() ? "Everyone here with Pi Client sees them" : "Only you see them";
         g.text(font, seen, x + panelW() - 16 - font.width(seen), top() + 7, theme.quietText(), false);
         String about = minecraft.level == null ? "Number keys: favorites" : "Number keys: favorites. Move to stop";
         for (Button b : tabs()) {

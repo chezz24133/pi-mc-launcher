@@ -158,7 +158,8 @@ public final class Emotes {
 
     private record Waiting(String id, long since) {}
 
-    private static Set<UUID> here = Set.of();
+    private static Set<UUID> here = Set.of(); // the friends server says so
+    private static Set<UUID> home = Set.of(); // or the home network
     private static Set<UUID> told = Set.of();
     private static long ticks;
     private static long tickedAt;
@@ -170,7 +171,22 @@ public final class Emotes {
     // Who uses Pi Client
 
     static boolean isHere(UUID player) {
-        return here.contains(player);
+        return here.contains(player) || home.contains(player);
+    }
+
+    static void atHome(Set<UUID> players) {
+        home = players;
+        forgetStrangers();
+    }
+
+    static boolean isAtHome(UUID player) {
+        return home.contains(player);
+    }
+
+    /** Everyone who sees you. */
+    static void tell(String id) {
+        Home.dances(id);
+        Friends.send("emote", "id", id);
     }
 
     static void here(Set<UUID> players) {
@@ -180,9 +196,9 @@ public final class Emotes {
 
     /** Also when the party changes. */
     static void forgetStrangers() {
-        PLAYING.keySet().removeIf(id -> !here.contains(id) && !Friends.inParty(id) && !isMe(id));
-        WAITING.keySet().removeIf(id -> !here.contains(id) && !Friends.inParty(id));
-        Bodies.forgetStrangers(id -> !here.contains(id) && !Friends.inParty(id) && !isMe(id));
+        PLAYING.keySet().removeIf(id -> !isHere(id) && !Friends.inParty(id) && !isMe(id));
+        WAITING.keySet().removeIf(id -> !isHere(id) && !Friends.inParty(id));
+        Bodies.forgetStrangers(id -> !isHere(id) && !Friends.inParty(id) && !isMe(id));
     }
 
     static UUID me() {
@@ -221,7 +237,7 @@ public final class Emotes {
     /** Marks the players in the Tab list who use Pi Client too. */
     public static Component marked(PlayerInfo info, Component name) {
         UUID id = info.getProfile().id();
-        if (!Feature.PEERS.on() || !Friends.connected() || !here.contains(id) && !isMe(id)) {
+        if (!Feature.PEERS.on() || !Friends.connected() && !Home.on() || !isHere(id) && !isMe(id)) {
             return name;
         }
         return Component.empty().append(Component.literal("\u03c0 ").withColor(Settings.theme.accent() & 0xFFFFFF)).append(name);
@@ -260,7 +276,7 @@ public final class Emotes {
             if (TEST) {
                 LOG.info("My emote: {}", emote.id());
             }
-            Friends.send("emote", "id", emote.id());
+            tell(emote.id());
             return;
         }
         if (me.isPassenger() || me.isFallFlying() || me.isSwimming() || me.isSleeping() || me.isDeadOrDying() || me.isSpectator()) {
@@ -276,16 +292,16 @@ public final class Emotes {
             cameraBefore = mc.options.getCameraType();
             mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
         }
-        Friends.send("emote", "id", emote.id());
-        if (!Friends.connected() || !Feature.PEERS.on()) {
-            PiClient.flash(Friends.connected() ? "Only you see this. Turn on \"Pi Client players\" to share it"
+        tell(emote.id());
+        if (!Friends.connected() && !Home.on() || !Feature.PEERS.on()) {
+            PiClient.flash(Friends.connected() || Home.on() ? "Only you see this. Turn on \"Pi Client players\" to share it"
                     : "Only you see this. Turn on Friends to share it", 3);
         }
     }
 
     static void stop(Minecraft mc) {
         if (PLAYING.remove(me()) != null) {
-            Friends.send("emote", "id", "");
+            tell("");
         }
         if (cameraBefore != null) {
             if (mc.options.getCameraType() == CameraType.THIRD_PERSON_FRONT) { // or they chose another one meanwhile
@@ -300,16 +316,16 @@ public final class Emotes {
         if (isMe(who)) {
             return;
         }
-        Bodies.shown(who, id.equals(Bodies.LIMP) && (here.contains(who) || Friends.inParty(who)));
+        Bodies.shown(who, id.equals(Bodies.LIMP) && (isHere(who) || Friends.inParty(who)));
         Emote emote = Added.find(id);
         long since = ticks - Math.clamp(milliseconds / 50, 0, Integer.MAX_VALUE);
         WAITING.remove(who);
         if (TEST) {
             LOG.info("Emote of {}: {}", who, id.isEmpty() ? "stop" : id);
         }
-        if (emote == null || !here.contains(who) && !Friends.inParty(who)) { // also one from a newer version
+        if (emote == null || !isHere(who) && !Friends.inParty(who)) { // also one from a newer version
             PLAYING.remove(who);
-            if (emote == null && (here.contains(who) || Friends.inParty(who)) && Added.ask(id)) {
+            if (emote == null && (isHere(who) || Friends.inParty(who)) && Added.ask(id)) {
                 WAITING.put(who, new Waiting(id, since));
             }
         } else {
@@ -344,7 +360,7 @@ public final class Emotes {
         if (inWorld != (mc.level != null)) {
             inWorld = !inWorld;
             if (PLAYING.remove(me()) != null) {
-                Friends.send("emote", "id", "");
+                tell("");
             }
             cameraBefore = null;
         }

@@ -189,14 +189,21 @@ public final class Added {
 
     /** Asks for an emote of someone else. Returns whether it may come. */
     static boolean ask(String id) {
-        if (!PiEmote.isId(id) || !Feature.OTHERS_EMOTES.on() || !Friends.emotes) {
+        if (!PiEmote.isId(id) || !Feature.OTHERS_EMOTES.on()) {
             return false;
         }
         long now = System.nanoTime();
         ASKED.values().removeIf(at -> now - at > ASK_AGAIN);
-        if (ASKED.putIfAbsent(id, now) == null) {
+        if (ASKED.containsKey(id)) {
+            return true;
+        }
+        if (!Home.fetch(Minecraft.getInstance(), id)) {
+            if (!Friends.emotes) {
+                return false;
+            }
             Friends.send("emote_get", "id", id);
         }
+        ASKED.put(id, now);
         return true;
     }
 
@@ -224,7 +231,7 @@ public final class Added {
                 wire.send(ticket);
                 long size = wire.receive() instanceof String text && text.matches("\\d{1,12}") ? Long.parseLong(text) : 0;
                 if (size > 8) {
-                    take(mc, id, wire, size);
+                    take(mc, id, most -> next(wire, most), size);
                 }
             } catch (PiEmote.Problem | RuntimeException e) {
                 LOG.info("Emotes: someone's emote can't be read: {}", e.getMessage());
@@ -232,13 +239,21 @@ public final class Added {
         });
     }
 
+    interface Source {
+        byte[] next(long most) throws IOException, InterruptedException;
+    }
+
+    static PiEmote mine(String id) {
+        return MINE.get(id);
+    }
+
     /** The moves come first, so they can be seen while the sound is still on its way. */
-    private static void take(Minecraft mc, String id, Wire wire, long size) throws IOException, InterruptedException, PiEmote.Problem {
+    static void take(Minecraft mc, String id, Source from, long size) throws IOException, InterruptedException, PiEmote.Problem {
         MessageDigest hash = PiEmote.hash();
         ByteArrayOutputStream start = new ByteArrayOutputStream();
         int text = -1;
         while (text < 0 || start.size() < 8 + text) {
-            byte[] piece = next(wire, size - start.size());
+            byte[] piece = from.next(size - start.size());
             hash.update(piece);
             start.write(piece);
             if (text < 0 && start.size() >= 8) {
@@ -265,7 +280,7 @@ public final class Added {
         try {
             long seen = System.nanoTime();
             while (got < size) {
-                byte[] piece = next(wire, size - got);
+                byte[] piece = from.next(size - got);
                 hash.update(piece);
                 sound.add(piece, 0, piece.length);
                 got += piece.length;

@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.annotations.SerializedName;
 import com.mojang.authlib.exceptions.AuthenticationException;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -70,9 +71,10 @@ public final class Friends {
         boolean friend;
         @SerializedName("public")
         boolean open;
+        transient boolean home; // found in the home network
 
         public String about() {
-            return name + ", " + players + "/" + most + " players" + (open ? friend ? ", public" : ", public world" : "");
+            return (home ? "At home: " : "") + name + ", " + players + "/" + most + " players" + (open ? friend ? ", public" : ", public world" : "");
         }
 
         public String title() {
@@ -259,7 +261,9 @@ public final class Friends {
 
     static void turnOff() {
         Feature.FRIENDS.set(false);
-        stopHosting(Minecraft.getInstance());
+        if (!Home.on()) {
+            stopHosting(Minecraft.getInstance());
+        }
         Wire now = wire;
         if (now != null) {
             now.close();
@@ -302,7 +306,12 @@ public final class Friends {
                     Shared.here(ids);
                 }
                 case "props" -> Shared.got(GSON.fromJson(message, Shared.Player.class));
-                case "emote" -> Emotes.shown(uuid(text(message, "from")), text(message, "id"), message.get("age").getAsLong());
+                case "emote" -> {
+                    UUID who = uuid(text(message, "from"));
+                    if (!Emotes.isAtHome(who)) { // that way is shorter
+                        Emotes.shown(who, text(message, "id"), message.get("age").getAsLong());
+                    }
+                }
                 case "emote_want" -> Added.give(text(message, "id"), text(message, "ticket"));
                 case "emote_file" -> Added.take(mc, text(message, "id"), text(message, "ticket"));
                 case "queue" -> Queue.asked(text(message, "from"), text(message, "name"), text(message, "title"), text(message, "artist"));
@@ -456,7 +465,7 @@ public final class Friends {
             turnOff();
         }
         IntegratedServer server = mc.getSingleplayerServer();
-        if (hosting && (server == null || !server.isPublished())) {
+        if (hosting && (server == null || !server.isPublished() || !Feature.FRIENDS.on() && !Home.on())) {
             stopHosting(mc);
         }
         Wire now = wire;
@@ -554,9 +563,25 @@ public final class Friends {
                 || screen instanceof DisconnectedScreen || screen instanceof JoinMultiplayerScreen));
     }
 
+    /** Those of others, from the friends server and the home network. */
+    static List<World> worlds() {
+        List<World> all = new ArrayList<>(state.worlds);
+        for (World w : Home.worlds()) {
+            if (!known(w.host)) {
+                all.add(w);
+            }
+        }
+        all.removeIf(w -> w.host.equals(me));
+        return all;
+    }
+
+    private static boolean known(String host) {
+        return connected() && state.worlds.stream().anyMatch(w -> w.host.equals(host));
+    }
+
     /** Worlds you can join with this version of the game, those of friends first. */
     public static List<World> joinable() {
-        return state.worlds.stream().filter(w -> !w.host.equals(me) && w.fits()).sorted(Comparator.comparing(w -> !w.friend)).toList();
+        return worlds().stream().filter(World::fits).sorted(Comparator.comparing(w -> !w.friend)).toList();
     }
 
     public static void join(Minecraft mc, World world) {
@@ -567,12 +592,46 @@ public final class Friends {
             notice("That world needs Minecraft " + world.version);
             return;
         }
+        if (!known(world.host)) {
+            connect(mc, world);
+            return;
+        }
         asked = world;
         askedAt = System.nanoTime();
         send("wants", "id", world.host);
     }
 
+    /** Straight through the home network if that works, otherwise through the friends server. */
     static void connect(Minecraft mc, World world) {
+        InetSocketAddress home = Home.door(world.host);
+        if (home == null) {
+            if (known(world.host)) {
+                relay(mc, world);
+            } else {
+                notice("That world is not open any more");
+            }
+            return;
+        }
+        Tunnel.start("home door", () -> {
+            boolean open = Home.reaches(home);
+            mc.execute(() -> {
+                if (open) {
+                    door = home.getAddress().getHostAddress() + ":" + home.getPort();
+                    visited = known(world.host) ? world.host : "";
+                    LOG.info("Friends: joining through the home network");
+                    // as a LAN world, so that it also works while the login servers can't be reached
+                    ServerData data = new ServerData(world.name + "'s world", door, ServerData.Type.LAN);
+                    ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(door), data, false, null);
+                } else if (known(world.host)) {
+                    relay(mc, world);
+                } else {
+                    notice("A firewall on " + world.name + "'s computer is in the way");
+                }
+            });
+        });
+    }
+
+    private static void relay(Minecraft mc, World world) {
         try {
             String address = "127.0.0.1:" + Tunnel.openDoor(world.host);
             ServerMods.friend(address);

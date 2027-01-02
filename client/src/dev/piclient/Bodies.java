@@ -169,8 +169,9 @@ public final class Bodies {
 
     private static void down(Minecraft mc) {
         Emotes.stop(mc);
+        jumps(mc); // forgets the jumps before this
         LIVE.add(mc.player.getUUID());
-        Friends.send("emote", "id", LIMP);
+        Emotes.tell(LIMP);
     }
 
     /** Someone is hurt. Explosions and hard falls knock you over for a moment. */
@@ -203,18 +204,28 @@ public final class Bodies {
         }
     }
 
+    /** Presses count too: at a low frame rate a quick tap is over before the next tick looks at the key. */
+    private static boolean jumps(Minecraft mc) {
+        boolean tapped = mc.options.keyJump.isDown();
+        while (mc.options.keyJump.consumeClick()) {
+            tapped = true;
+        }
+        return tapped && Compat.screen(mc) == null;
+    }
+
     private static boolean wantsUp(Minecraft mc) {
+        boolean jumps = jumps(mc);
         long lies = System.nanoTime() - knockedAt;
         if (knockedAt != 0 && lies < SHORTEST) {
             return false;
         }
-        return mc.options.keyJump.isDown() && Compat.screen(mc) == null || knockedAt != 0 && lies > DAZED && (mc.player.onGround() || lies > 3 * DAZED);
+        return jumps || knockedAt != 0 && lies > DAZED && (mc.player.onGround() || lies > 3 * DAZED);
     }
 
     /** You get up again. */
     static void up() {
         if (LIVE.remove(Emotes.me())) {
-            Friends.send("emote", "id", "");
+            Emotes.tell("");
         }
     }
 

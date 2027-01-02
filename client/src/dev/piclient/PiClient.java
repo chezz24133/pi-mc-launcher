@@ -42,6 +42,7 @@ public final class PiClient {
         Postcard.tick(mc);
         View.tick(mc);
         Friends.tick(mc);
+        Home.tick(mc);
         ServerMods.tick(mc);
         Where.tick(mc);
         Emotes.tick(mc);

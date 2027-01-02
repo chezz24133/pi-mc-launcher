@@ -168,7 +168,7 @@ class CallPanel(Gtk.Box):
         def _voice(who: str) -> None:
             self.spoke[who or self.page.me] = time.monotonic()
 
-        line = self.line = calls.Line(self.page.win.cfg.friends_server, ticket, _picture, _voice, _later(self._problem))
+        line = self.line = calls.Line(self.page.win.cfg.friends_server, ticket, _picture, _voice, _later(self._problem), keys=self.page.client.call_keys if self.page.client else None)
         self.filling = True
         self.mic.set_active(True)
         self.camera.set_active(False)
@@ -214,7 +214,7 @@ class CallPanel(Gtk.Box):
             if line:
                 threading.Thread(target=line.close, daemon=True).start()
         self.set_visible(bool(self.members))
-        self.title.set_text(("Party voice chat" if message.get("party") else "Call") + f" • {len(self.members)}" + (f" • ringing {', '.join(p['name'] for p in self.ringing)}" if self.ringing else ""))
+        self.title.set_text(("Party voice chat" if message.get("party") else "Call") + f" • {len(self.members)}" + (f" • ringing {', '.join(p['name'] for p in self.ringing)}" if self.ringing else "") + calls.safety(message))
         known = {m["id"] for m in self.members}
         for who in [w for w in self.tiles if w not in known]:
             self.grid.remove(self.tiles.pop(who)["child"])

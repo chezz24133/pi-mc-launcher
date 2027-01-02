@@ -323,6 +323,12 @@ public final class FriendsScreen extends BaseScreen {
                 String title = font.plainSubstrByWidth(nameOf(id) + (Friends.UNREAD.contains(id) ? " *" : ""), 72);
                 list.add(new Button(x, top() + 48 + i * (ROW + 2), 80, ROW, title, id.equals(chat), "", () -> openChat(id)));
             }
+            if (!chat.isEmpty() && Friends.connected()) {
+                boolean safe = Keys.safe(chat);
+                String label = safe ? "Encrypted" : "Not encrypted";
+                int size = font.width(label) + 12;
+                list.add(new Button(x + w - size, top() + 48, size, ROW, label, false, aboutSafety(safe), this::compare));
+            }
             if (chat.equals(Friends.PARTY)) {
                 list.add(new Button(x + w - 78, top() + panelH() - 18 - ROW, 78, ROW, "Show a picture", false, "Of the game behind this. Your party can open it for half an hour",
                         this::showPicture));
@@ -343,6 +349,21 @@ public final class FriendsScreen extends BaseScreen {
         return list;
     }
 
+    private String aboutSafety(boolean safe) {
+        String missing = Keys.missing(chat);
+        if (!safe) {
+            return "The friends server could read this. " + (missing.isEmpty() ? "It is too old" : missing + " needs a newer PiMC Launcher");
+        }
+        return !missing.isEmpty() ? missing + " can't read it: too old a version" : chat.equals(Friends.PARTY) ? "Only your party can read this" : "Only you two can read this. Click for your code";
+    }
+
+    private void compare() {
+        if (Keys.safe(chat) && !chat.equals(Friends.PARTY)) {
+            Friends.tell(chat, "Your code with " + nameOf(chat) + ": " + Keys.code(chat) + ". If they see the same one, nobody is in between");
+            scroll = 0;
+        }
+    }
+
     /** Without this window in it. */
     private void showPicture() {
         if (!Gifts.problem().isEmpty()) {
@@ -358,7 +379,7 @@ public final class FriendsScreen extends BaseScreen {
         if (!text.isEmpty() && tab == Tab.FRIENDS) {
             Friends.send("add", "name", text);
         } else if (!text.isEmpty() && !chat.isEmpty()) {
-            Friends.send("say", "to", chat, "text", text);
+            Keys.say(chat, text);
         }
         draft = "";
     }
@@ -438,7 +459,7 @@ public final class FriendsScreen extends BaseScreen {
         }
         box(g, theme, x, boxY, chat.equals(Friends.PARTY) ? w - 82 : w, "Write to " + nameOf(chat));
         List<ChatLine> lines = chatLines();
-        int fit = (boxY - top() - 50) / 10;
+        int fit = (boxY - top() - 52 - ROW) / 10; // below the button about encryption
         scroll = Math.clamp(scroll, 0, Math.max(0, lines.size() - fit));
         int end = lines.size() - scroll;
         int y = boxY - 12;
@@ -454,7 +475,7 @@ public final class FriendsScreen extends BaseScreen {
         int w = inner() - 88;
         List<ChatLine> lines = new ArrayList<>();
         for (Friends.Line line : Friends.CHATS.getOrDefault(chat, List.of())) {
-            String rest = line.gift() == null ? line.from() + ": " + line.text() : line.from() + " " + line.text() + ". Click to open it";
+            String rest = line.from().isEmpty() ? line.text() : line.gift() == null ? line.from() + ": " + line.text() : line.from() + " " + line.text() + ". Click to open it";
             while (!rest.isEmpty()) {
                 String part = font.plainSubstrByWidth(rest, w);
                 int space = part.length() < rest.length() ? part.lastIndexOf(' ') : -1;

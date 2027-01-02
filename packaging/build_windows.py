@@ -127,7 +127,10 @@ def main() -> None:
         app / "lib" / PYTHON,
         ignore=shutil.ignore_patterns(*skip, "config-*", "_tkinter*", "_test*", "EXTERNALLY-MANAGED"),
     )
-    for name in ("gi", "cairo"):
+    for file in (prefix / "lib" / PYTHON / "site-packages").glob("_cffi_backend*.pyd"):  # for cryptography
+        (app / "lib" / PYTHON / "site-packages").mkdir(exist_ok=True)
+        shutil.copy(file, app / "lib" / PYTHON / "site-packages")
+    for name in ("gi", "cairo", "cryptography"):
         shutil.copytree(
             prefix / "lib" / PYTHON / "site-packages" / name,
             app / "lib" / PYTHON / "site-packages" / name,

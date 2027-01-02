@@ -69,7 +69,10 @@ button.person:hover,.person.now{background:var(--raised)}
 #log{flex:1;overflow:auto;padding:18px 20px;display:flex;flex-direction:column;gap:6px}
 #log .bubble{max-width:min(36em,85%)}
 #log .bubble small{display:block;color:#c3cbd1;font-size:.78rem}
+#log .news{align-self:center;background:none;color:var(--soft);text-align:center}
 #log .empty{margin:auto;color:var(--soft)}
+#safety{padding:8px 20px 0;color:var(--soft);font-size:.85rem}
+#codes .code{font:600 1.3rem ui-monospace,monospace;text-align:center;color:inherit}
 #write{padding:14px 20px;flex-wrap:nowrap}
 #call{background:var(--panel);border-bottom:1px solid var(--line);padding:14px 20px;display:grid;gap:10px}
 #tiles{display:flex;gap:10px;flex-wrap:wrap;max-height:42dvh;overflow:auto}

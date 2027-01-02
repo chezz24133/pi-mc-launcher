@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "server")]
 import dev_menu  # noqa: E402
 import friends_server  # noqa: E402
-from pi_mc_launcher import friends  # noqa: E402
+from pi_mc_launcher import calls, friends, secret  # noqa: E402
 from pi_mc_launcher.accounts import Account, make_offline_account  # noqa: E402
 from pi_mc_launcher.config import (  # noqa: E402
     FRIENDS_SERVER,
@@ -91,6 +91,41 @@ class Player:
 
     def state(self, check) -> dict:
         return self.wait("state", check)
+
+
+class Reader:
+    """A whole launcher without its window, with a key of its own."""
+
+    def __init__(self, port: int, name: str, folder: Path) -> None:
+        self.id, self.seen, self.last = uuid(name), [], {"friends": []}
+        self.client = friends.FriendsClient(
+            f"ws://127.0.0.1:{port}", lambda: Account(name, self.id, "msa", access_token="secret"), self.hear, lambda _s: None, folder
+        )
+
+    def hear(self, message: dict) -> None:
+        if message["t"] == "state":
+            self.last = message
+        self.seen.append(message)
+
+    def stop(self) -> None:
+        self.client.stop()
+
+    def until(self, check) -> None:
+        end = time.monotonic() + 10
+        while not check():
+            assert time.monotonic() < end, self.seen
+            time.sleep(0.02)
+
+    def wait(self, kind: str, check=lambda m: True) -> dict:
+        found: list = []
+
+        def look() -> bool:
+            found[:] = [m for m in self.seen if m["t"] == kind and check(m)][:1]
+            return bool(found)
+
+        self.until(look)
+        del self.seen[: self.seen.index(found[0]) + 1]
+        return found[0]
 
 
 class FriendsServerTest(unittest.TestCase):
@@ -1128,6 +1163,118 @@ class FriendsServerTest(unittest.TestCase):
             cfg.friends_server = server
             save_config(paths, cfg)
             self.assertEqual((load_config(paths).friends, load_config(paths).friends_server), (True, kept))
+
+    def device(self, name: str, folder: str = "") -> "Reader":
+        login = mock.patch.object(friends, "prove_login", lambda who, proof: Mojang.joined.add((who.username, proof)))
+        login.start()
+        self.addCleanup(login.stop)
+        reader = Reader(self.port, name, Path(self.folder.name) / (folder or name))
+        self.addCleanup(reader.stop)
+        reader.until(lambda: "t" in reader.last)
+        return reader
+
+    @unittest.skipUnless(secret.POSSIBLE, "needs the Python package cryptography")
+    def test_encrypted_messages(self) -> None:
+        for a, b in (("Ann", "Bob"), ("Ann", "Cat")):
+            self.befriend(self.join(a), self.join(b))
+        for player in self.players:
+            player.ws.close()
+        ann, bob = self.device("Ann"), self.device("Bob")
+        ann.until(lambda: ann.client.safe(bob.id) and bob.client.safe(ann.id))
+        seen: list = []
+        say = self.server.do_say
+        self.server.do_say = lambda me, order: (seen.append(json.dumps(order)), say(me, order))
+        ann.client.do("say", to=bob.id, text="the treasure is at 12 64 -8")
+        for reader in (ann, bob):
+            got = reader.wait("say")
+            self.assertEqual((got["text"], got["safe"]), ("the treasure is at 12 64 -8", True))
+        self.assertNotIn("treasure", seen[0])
+        self.assertEqual(ann.client.circle.code(bob.id), bob.client.circle.code(ann.id))
+        self.assertFalse(ann.client.safe(uuid("Cat")), "she has an old version")
+        ann.client.do("say", to=uuid("Cat"), text="hi Cat")
+        self.assertFalse(ann.wait("say")["safe"])
+        cat = self.join("Cat")
+        self.assertEqual(cat.wait("say")["text"], "hi Cat")
+
+        # While he is away: it waits for a device that can read it, and nothing readable is stored
+        bob.stop()
+        ann.wait("state", lambda m: any(f["id"] == bob.id and f["status"] == "offline" for f in m["friends"]))
+        ann.client.do("say", to=bob.id, text="for later")
+        ann.wait("say")
+        self.assertEqual(self.count("SELECT count(*) FROM waiting WHERE text='' AND box NOT LIKE '%later%'"), 1)
+        old = self.join("Bob")
+        old.do("say", to=ann.id, text="from an old launcher")
+        self.assertTrue(ann.wait("say")["odd"], "his messages are encrypted otherwise")
+        other = self.device("Bob", "his other computer")
+        self.assertEqual(ann.wait("device")["name"], "Bob")
+        self.assertEqual(self.count("SELECT count(*) FROM waiting"), 1, "only his first computer can read it")
+        bob = self.device("Bob")
+        self.assertEqual(bob.wait("say")["text"], "for later")
+        self.assertEqual(self.count("SELECT count(*) FROM waiting"), 0)
+        ann.client.do("say", to=bob.id, text="to both")
+        self.assertEqual([r.wait("say")["text"] for r in (bob, other)], ["to both"] * 2)
+        self.assertIn("Update", old.wait("say", lambda m: m["from"] == ann.id)["text"])
+
+        # A party with someone whose version is too old
+        for who in (old, cat):
+            ann.client.do("invite", id=who.id)
+            who.wait("state", lambda m: m["invites"])
+            who.do("enter", id=ann.id)
+        ann.wait("state", lambda m: len(m["party"]) == 3)
+        ann.until(lambda: "Cat" in ann.client.about("party"))
+        ann.client.do("say", to="party", text="all of you")
+        self.assertEqual(bob.wait("say", lambda m: m["to"] == "party")["text"], "all of you")
+        self.assertIn("Update", cat.wait("say", lambda m: m["to"] == "party")["text"])
+
+    @unittest.skipUnless(secret.POSSIBLE, "needs the Python package cryptography")
+    def test_encrypted_calls(self) -> None:
+        self.befriend(self.join("Ann"), self.join("Bob"))
+        for player in self.players:
+            player.ws.close()
+        ann, bob = self.device("Ann"), self.device("Bob")
+        ann.until(lambda: any(f["status"] != "offline" for f in ann.last["friends"]))
+        ann.client.do("call", id=bob.id)
+        bob.wait("ring")
+        bob.client.do("answer", id=ann.id)
+        sockets = [self.media_of(r.wait("media")["ticket"]) for r in (ann, bob)]
+        for reader in (ann, bob):
+            reader.until(lambda reader=reader: reader.client.call_keys.state == "on" and reader.client.call_keys._theirs)
+            self.assertIn("encrypted", calls.safety(reader.wait("call", lambda m: m["safe"] == "on")))
+        for _ in range(3):
+            packet = ann.client.call_keys.lock(calls.VOICE, b"my voice")
+            sockets[0].send(BINARY, packet)
+            data = sockets[1].receive(5)[1]
+            self.assertNotIn(b"my voice", data)
+            self.assertEqual(data[:16].hex(), ann.id)
+            self.assertEqual(bob.client.call_keys.unlock(ann.id, data[16], data[17:]), (calls.VOICE, b"my voice"))
+
+    def media_of(self, ticket: str) -> WebSocketClient:
+        socket = WebSocketClient(f"ws://127.0.0.1:{self.port}/media", "test")
+        self.addCleanup(socket.close)
+        socket.send(TEXT, ticket.encode())
+        return socket
+
+    def test_boxes_have_to_look_right(self) -> None:
+        ann, bob = self.join("Ann"), self.join("Bob")
+        self.befriend(ann, bob)
+        key, wrapped = "B" + "A" * 86 + "=", "A" * 64
+        good = {"v": 1, "p": key, "e": key, "c": "A" * 40, "k": {"0" * 16: wrapped}}
+        for bad in (
+            "text", {}, {**good, "v": 2}, {**good, "p": "x"}, {**good, "c": "<b>"}, {**good, "k": {}}, {**good, "k": {"x": wrapped}},
+            {**good, "k": {"0" * 16: 5}}, {**good, "k": {f"{i:016x}": wrapped for i in range(80)}},
+        ):  # fmt: skip
+            ann.do("say", to=bob.id, box=bad)
+            ann.wait("error")
+        ann.do("key", key="nonsense")
+        ann.wait("error")
+        ann.do("say", to=bob.id, box={**good, "more": "x" * 100})
+        self.assertIn("Update", bob.wait("say")["text"])
+        for i in range(9):  # the newest ones count
+            player = self.join("Ann") if i == 8 else Player(self.port, "Ann")
+            player.do("key", key="B" + "A" * 84 + f"{i}A=")
+            player.wait("keys")
+            player.ws.close()
+        self.assertEqual(self.count("SELECT count(*) FROM keys"), friends_server.MOST_KEYS)
 
     def test_nonsense_is_survived(self) -> None:
         for junk in (b"[]", b"{}", b"[" * 5000, b'{"t":"host","players":[1]}', b'{"t":"add","name":{}}', b'{"t":"_gone"}', b"\xff"):

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import getpass
 import html
 import hashlib
@@ -67,6 +68,15 @@ MOST_PARTIES = 50  # public ones in the list
 MOST_WAITING = 100  # messages kept for a friend who is offline
 KEEP_WAITING = 14 * 24 * 3600
 LONGEST_TEXT = 256
+# End-to-end encryption, see secret.py of the launcher. The server only knows public keys, and passes locked boxes on
+KEY = re.compile(r"B[A-Za-z0-9+/]{86}=")  # of a device: 65 bytes that begin with 4
+BOX = {"p": KEY, "e": KEY, "c": re.compile(r"[A-Za-z0-9+/]{20,2400}={0,2}")}
+DEVICE = re.compile(r"[0-9a-f]{16}")
+WRAPPED = re.compile(r"[A-Za-z0-9+/]{64}")
+NONCE = re.compile(r"[0-9a-f]{32}")
+MOST_KEYS = 6  # devices of one player; the one that was away longest goes first
+KEEP_KEYS = 60 * 24 * 3600
+LOCKED = 16  # added to the first byte of an encrypted packet in a call
 MOST_PUBLIC = 50  # worlds in the list
 MOST_NEAR = 200  # players on the same Minecraft server
 MOST_SCREENS = 16  # of one player in a world
@@ -104,7 +114,7 @@ PAGE_VIEWS = (60, 2)  # for one address: at once, then per second
 # What the website may ask for. The rest needs a game, or a player who proved it through Mojang
 WEB_ORDERS = {
     "add", "accept", "decline", "remove", "block", "unblock", "say", "invite", "enter", "party", "join", "refuse", "leave", "kick",
-    "call", "answer", "reject", "hangup", "voice", "show", "signout",
+    "call", "answer", "reject", "hangup", "voice", "show", "signout", "key", "call_ready", "call_key",
 }  # fmt: skip
 
 
@@ -199,8 +209,11 @@ class Store:
             CREATE TABLE IF NOT EXISTS waiting(receiver TEXT, sender TEXT, at INTEGER, text TEXT);
             CREATE INDEX IF NOT EXISTS mail ON waiting(receiver, at);
             CREATE TABLE IF NOT EXISTS faces(player TEXT PRIMARY KEY, face TEXT NOT NULL) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS keys(player TEXT, key TEXT, seen INTEGER, web INTEGER, PRIMARY KEY(player, key)) WITHOUT ROWID;
             """
         )
+        if "box" not in {row[1] for row in self.all("PRAGMA table_info(waiting)")}:
+            self.db.execute("ALTER TABLE waiting ADD COLUMN box TEXT")
 
     def all(self, sql: str, *args: Any) -> List[tuple]:
         return self.db.execute(sql, args).fetchall()
@@ -224,6 +237,9 @@ class Store:
     def face(self, player: str) -> str:
         row = self.all("SELECT face FROM faces WHERE player=?", player)
         return row[0][0] if row else ""
+
+    def keys(self, player: str) -> List[str]:
+        return [row[0] for row in self.all("SELECT key FROM keys WHERE player=? ORDER BY key", player)]
 
     def find(self, name: str) -> Optional[str]:
         row = self.all("SELECT id FROM players WHERE name=?", name)
@@ -318,6 +334,8 @@ class Connection:
         self.socket, self.player, self.name, self.kind = socket, player, name, kind
         self.calls = calls or kind != "launcher"
         self.cookie = ""  # of the website
+        self.key = ""  # its public one, if it knows encryption
+        self.keys_told: Dict[str, List[str]] = {}
         self.orders = Bucket(30, 5)
         self.talk = Bucket(6, 1)
         self.dances = Bucket(6, 1)
@@ -377,6 +395,7 @@ class Caller:
         self.shows = ""
         self.mic = True
         self.secret = secrets.token_urlsafe(24)
+        self.nonce = ""  # what the others need to send it their keys for this call
         self.media: Optional[Socket] = None
         self.rate = Bucket(*MEDIA_RATE)
 
@@ -567,7 +586,7 @@ class FriendsServer:
         if len(self.online[me.player]) >= MOST_PER_PLAYER:
             self.online[me.player][0].socket.close("Signed in somewhere else")
         self.online[me.player].append(me)
-        me.send("welcome", id=me.player, name=me.name, emotes=True, pings=True, gifts=True, songs=True, clips=self.web.site)
+        me.send("welcome", id=me.player, name=me.name, emotes=True, pings=True, gifts=True, songs=True, clips=self.web.site, keys=True)
         self._touch_circle(me.player)
         self._deliver(me)
         try:
@@ -644,6 +663,7 @@ class FriendsServer:
             self.emote_tickets = {k: t for k, t in self.emote_tickets.items() if t[2] > time.monotonic()}
             self.emote_waiting = {k: w for k, w in self.emote_waiting.items() if max(w.values()) > time.monotonic()}
             self.store.db.execute("DELETE FROM waiting WHERE at<?", (int(time.time()) - KEEP_WAITING,))
+            self.store.db.execute("DELETE FROM keys WHERE seen<?", (int(time.time()) - KEEP_KEYS,))
 
     # What everyone sees
 
@@ -673,6 +693,7 @@ class FriendsServer:
                 if player in self.online:
                     state = self._state(player, public)
                     for c in self.online[player]:
+                        self._tell_keys(c)  # first, so that nobody writes to a friend without theirs
                         c.send("state", **state)
 
     def _status(self, player: str) -> str:
@@ -749,6 +770,74 @@ class FriendsServer:
             c.send(kind, **data)
         return player in self.online
 
+    # Encryption
+
+    def do_key(self, me: Connection, order: dict) -> None:
+        """This device can read encrypted messages. Others get its public key."""
+        key = order.get("key")
+        if not isinstance(key, str) or not KEY.fullmatch(key) or me.key:
+            raise Refused("That is not a key.")
+        me.key = key
+        fresh = key not in self.store.keys(me.player)
+        self.store.db.execute("INSERT OR REPLACE INTO keys VALUES(?, ?, ?, ?)", (me.player, key, int(time.time()), bool(me.cookie)))
+        self.store.db.execute(
+            "DELETE FROM keys WHERE player=? AND key NOT IN (SELECT key FROM keys WHERE player=? ORDER BY seen DESC LIMIT ?)",
+            (me.player, me.player, MOST_KEYS),
+        )
+        self._tell_keys(me)
+        if fresh:
+            self._touch_circle(me.player)
+        self._deliver(me)
+
+    def _tell_keys(self, c: Connection) -> None:
+        if not c.key:
+            return
+        party = self.parties.get(c.player)
+        keys = {i: self.store.keys(i) for i in {c.player, *self.store.friends(c.player), *(party.members if party else ())}}
+        keys = {i: k for i, k in keys.items() if k}
+        if keys != c.keys_told:
+            c.keys_told = keys
+            c.send("keys", of=keys)
+
+    @staticmethod
+    def _box(order: dict) -> Optional[dict]:
+        """A locked box, if it looks like one. Nobody here can tell what is in it."""
+        box = order.get("box")
+        if box is None:
+            return None
+        good = isinstance(box, dict) and box.get("v") == 1 and all(isinstance(box.get(k), str) and like.fullmatch(box[k]) for k, like in BOX.items())
+        keys = box.get("k") if good else None
+        if not isinstance(keys, dict) or not 0 < len(keys) <= MOST_IN_PARTY * MOST_KEYS + 1:
+            raise Refused("That is not an encrypted message.")
+        if not all(DEVICE.fullmatch(i) and isinstance(k, str) and WRAPPED.fullmatch(k) for i, k in keys.items()):
+            raise Refused("That is not an encrypted message.")
+        return {"v": 1, **{k: box[k] for k in BOX}, "k": keys}
+
+    @staticmethod
+    def _opens(c: Connection, box: dict) -> bool:
+        return bool(c.key) and hashlib.sha256(base64.b64decode(c.key)).hexdigest()[:16] in box["k"]
+
+    def _tell_box(self, player: str, box: dict, **message: Any) -> bool:
+        """Returns whether a device that can read it got it."""
+        for c in self.online.get(player, ()):
+            if c.key:
+                c.send("say", box=box, **message)
+            else:
+                c.send("say", text="(Encrypted. Update PiMC Launcher to read it)", **message)
+        return any(self._opens(c, box) for c in self.online.get(player, ()))
+
+    def do_call_ready(self, me: Connection, order: dict) -> None:
+        """Others in the call can send their keys for it now."""
+        call, nonce = self.calls.get(me.player), order.get("nonce")
+        if call and call.members[me.player].connection is me and me.key and isinstance(nonce, str) and NONCE.fullmatch(nonce):
+            call.members[me.player].nonce = nonce
+            self._show_call(call)
+
+    def do_call_key(self, me: Connection, order: dict) -> None:
+        other, box, call = self._who(order), self._box(order), self.calls.get(me.player)
+        if box and call and call.members[me.player].connection is me and other in call.members:
+            call.members[other].connection.send("call_key", box=box, **{"from": me.player})
+
     # The website
 
     def do_link(self, me: Connection, order: dict) -> None:
@@ -771,6 +860,8 @@ class FriendsServer:
         self._touch(player)
 
     def _unlinked(self, player: str) -> None:
+        self.store.db.execute("DELETE FROM keys WHERE player=? AND web=1", (player,))  # nobody writes to those browsers again
+        self._touch_circle(player)
         for c in list(self.online.get(player, ())):
             if c.kind == "web":
                 c.socket.close("Sign in")
@@ -778,6 +869,7 @@ class FriendsServer:
 
     def do_signout(self, me: Connection, order: dict) -> None:
         if me.cookie:
+            self.store.db.execute("DELETE FROM keys WHERE player=? AND key=?", (me.player, me.key))  # the browser forgets its one too
             self.web.sign_out(me.cookie)
             for c in list(self.online[me.player]):
                 if c.cookie == me.cookie:  # other tabs of the same browser too
@@ -879,33 +971,45 @@ class FriendsServer:
     # Chat
 
     def do_say(self, me: Connection, order: dict) -> None:
-        text = clean(order.get("text"), LONGEST_TEXT)
-        if not text:
+        text, box = clean(order.get("text"), LONGEST_TEXT), self._box(order)
+        if not text and not box:
             return
         if not me.talk.take():
             raise Refused("You are writing too fast.")
         at = int(time.time())
-        message = {"from": me.player, "name": me.name, "text": text, "at": at}
+        message = {"from": me.player, "name": me.name, "at": at}
+
+        def tell(player: str, to: str) -> bool:
+            return self._tell_box(player, box, to=to, **message) if box else self._tell(player, "say", to=to, text=text, **message)
+
         if order.get("to") == "party":
             party = self.parties.get(me.player)
             if party is None:
                 raise Refused("You are not in a party.")
             for member in party.members:
-                self._tell(member, "say", to="party", **message)
+                tell(member, "party")
             return
         to = self._who({"id": order.get("to")})
         if to not in self.store.friends(me.player):
             raise Refused("You can only write to friends.")
-        if not self._tell(to, "say", to=to, **message):
+        if not tell(to, to):
             if self.store.count("SELECT count(*) FROM waiting WHERE receiver=? AND sender=?", to, me.player) >= MOST_WAITING:
                 raise Refused(f"{self.store.name(to)} has too many unread messages from you.")
-            self.store.db.execute("INSERT INTO waiting VALUES(?, ?, ?, ?)", (to, me.player, at, text))
-        self._tell(me.player, "say", to=to, **message)
+            self.store.db.execute(
+                "INSERT INTO waiting(receiver, sender, at, text, box) VALUES(?, ?, ?, ?, ?)", (to, me.player, at, text, json.dumps(box) if box else None)
+            )
+        tell(me.player, to)
 
     def _deliver(self, me: Connection) -> None:
-        for sender, at, text in self.store.all("SELECT sender, at, text FROM waiting WHERE receiver=? ORDER BY at", me.player):
-            me.send("say", to=me.player, text=text, at=at, name=self.store.name(sender), **{"from": sender})
-        self.store.db.execute("DELETE FROM waiting WHERE receiver=?", (me.player,))
+        """What came while nobody was there to read it. An encrypted message waits for a device that can open it."""
+        for row, sender, at, text, box in self.store.all(
+            "SELECT rowid, sender, at, text, box FROM waiting WHERE receiver=? ORDER BY at, rowid", me.player
+        ):
+            inside = {"box": json.loads(box)} if box else {"text": text}
+            if box and not self._opens(me, inside["box"]):
+                continue
+            me.send("say", to=me.player, at=at, name=self.store.name(sender), **{"from": sender}, **inside)
+            self.store.db.execute("DELETE FROM waiting WHERE rowid=?", (row,))
 
     # Parties
 
@@ -1207,6 +1311,10 @@ class FriendsServer:
         caller = call.members[me.player] = Caller(me)
         self.calls[me.player] = call
         me.send("media", ticket=caller.secret)
+        all_ = [c.connection for c in call.members.values()]
+        if len(all_) > 1 and any(c.key for c in all_):
+            for c in (c for c in all_ if not c.key):
+                c.send("note", text="Others in this call use encryption. Update PiMC Launcher to hear them")
 
     def _hang_up(self, player: str) -> None:
         call = self.calls.pop(player, None)
@@ -1245,7 +1353,7 @@ class FriendsServer:
 
     def _show_call(self, call: Call) -> None:
         members = [
-            {"id": i, "name": c.connection.name, "shows": c.shows, "mic": c.mic, "face": self.store.face(i)}
+            {"id": i, "name": c.connection.name, "shows": c.shows, "mic": c.mic, "face": self.store.face(i), "key": c.connection.key, "nonce": c.nonce}
             for i, c in call.members.items()
         ]
         ringing = [{"id": i, "name": self.store.name(i)} for i in call.ringing]
@@ -1268,14 +1376,14 @@ class FriendsServer:
         try:
             while call.members.get(player) is me:
                 kind, data = await socket.receive()
-                if kind != ws.BINARY or len(data) < 2 or data[0] not in (SOUND, PICTURE, VIDEO_SOUND) or not me.rate.take(len(data)):
+                if kind != ws.BINARY or len(data) < 2 or data[0] & ~LOCKED not in (SOUND, PICTURE, VIDEO_SOUND) or not me.rate.take(len(data)):
                     continue
                 packet = bytes.fromhex(player) + data
                 for other in list(call.members.values()):
                     if other is me or other.media is None:
                         continue
                     waiting = other.media.writer.transport.get_write_buffer_size()
-                    if waiting < (1 << 16 if data[0] == PICTURE else 1 << 18) and self.media_rate.take(len(packet)):
+                    if waiting < (1 << 16 if data[0] & ~LOCKED == PICTURE else 1 << 18) and self.media_rate.take(len(packet)):
                         other.media.send(ws.BINARY, packet)
         finally:
             me.media = None

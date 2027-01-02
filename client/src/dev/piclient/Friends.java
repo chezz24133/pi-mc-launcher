@@ -210,7 +210,11 @@ public final class Friends {
             line.send(order("proved"));
             while (Feature.FRIENDS.on()) {
                 if (line.receive() instanceof String text) {
-                    JsonObject message = JsonParser.parseString(text).getAsJsonObject();
+                    JsonObject message = Keys.hear(JsonParser.parseString(text).getAsJsonObject(), (kind, more) -> line.send(order(kind, more)),
+                            who -> mc.execute(() -> newDevice(who)));
+                    if (message == null) {
+                        continue;
+                    }
                     if (message.get("t").getAsString().equals("welcome")) {
                         wire = line;
                     }
@@ -396,16 +400,39 @@ public final class Friends {
         boolean party = text(message, "to").equals(PARTY);
         String chat = party ? PARTY : mine ? text(message, "to") : from;
         List<Line> lines = CHATS.computeIfAbsent(chat, c -> new ArrayList<>());
-        lines.add(new Line(mine ? "You" : text(message, "name"), text(message, "text"), null));
+        boolean odd = message.has("odd") && message.get("odd").getAsBoolean(); // this friend's messages are encrypted otherwise
+        String text = text(message, "text") + (odd ? " (not encrypted)" : "");
+        lines.add(new Line(mine ? "You" : text(message, "name"), text, null));
         trim(lines);
+        if (Boolean.getBoolean("piclient.test")) {
+            LOG.info("Friends: {} message of {}: {}", message.has("safe") ? "encrypted" : "plain", from, text);
+        }
         if (mine || FriendsScreen.showsChat(mc, chat)) {
             return;
         }
         UNREAD.add(chat);
-        String line = (party ? "[Party] " : "[Friends] ") + text(message, "name") + ": " + text(message, "text");
+        String line = (party ? "[Party] " : "[Friends] ") + text(message, "name") + ": " + text;
         if (mc.player != null) {
             Compat.showMessage(mc, Component.literal(line));
         }
+    }
+
+    /** Whoever got into an account could read along with a device of their own. */
+    private static void newDevice(String who) {
+        String name = state.friends.stream().filter(p -> p.id.equals(who)).map(p -> p.name).findFirst().orElse("Someone in your party");
+        String text = who.equals(me) ? "A new device of yours can read your messages now. If that wasn't you, unlink Discord in the launcher"
+                : name + " has a new device. Compare your codes if you want to be sure";
+        if (!who.equals(me) && state.friends.stream().anyMatch(p -> p.id.equals(who))) {
+            tell(who, text);
+        }
+        notice(text);
+    }
+
+    /** A line in a chat that only you see. */
+    static void tell(String chat, String text) {
+        List<Line> lines = CHATS.computeIfAbsent(chat, c -> new ArrayList<>());
+        lines.add(new Line("", text, null));
+        trim(lines);
     }
 
     private static void trim(List<Line> lines) {

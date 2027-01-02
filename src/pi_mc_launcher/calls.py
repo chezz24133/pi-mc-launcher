@@ -8,10 +8,10 @@ import queue
 import sys
 import threading
 import time
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import USER_AGENT
-from . import media
+from . import media, secret
 from .websocket import BINARY, TEXT, WebSocketClient
 
 VOICE, PICTURE, VIDEO_SOUND = 1, 2, 3  # the first byte of a packet, as in friends_server.py
@@ -110,12 +110,13 @@ class Line:
         on_voice: Callable[[str], None],
         on_problem: Callable[[str, str], None],
         sources: Tuple[str, str, str] = ("autoaudiosrc", "", "autoaudiosink sync=false"),
+        keys: Optional[secret.CallKeys] = None,
     ) -> None:
         """on_picture and on_voice get who it is from, "" for yourself. on_problem gets "mic", "webcam", "sound" or "call",
-        and a text. sources: microphone, webcam and speakers; tests use others."""
+        and a text. sources: microphone, webcam and speakers; tests use others. keys: encrypt what goes out and comes in."""
         self._url, self._ticket = url, ticket
         self._on_picture, self._on_voice, self._on_problem = on_picture, on_voice, on_problem
-        self._sources = sources
+        self._sources, self._keys = sources, keys
         self._out: "queue.Queue[bytes]" = queue.Queue(50)
         self._over = threading.Event()
         self._lock = threading.Lock()
@@ -194,7 +195,10 @@ class Line:
             while not self._over.is_set():
                 kind, data = socket.receive(QUIET_SECONDS)
                 if kind == BINARY and len(data) > ID + 1:
-                    self._take(data[:ID].hex(), data[ID], data[ID + 1 :])
+                    who, kind, data = data[:ID].hex(), data[ID], data[ID + 1 :]
+                    found = self._keys.unlock(who, kind, data) if self._keys else (kind, data)
+                    if found:
+                        self._take(who, *found)
         except OSError:
             if not self._over.is_set():
                 self._on_problem("call", "The call was cut off")
@@ -212,7 +216,9 @@ class Line:
                     packet = self._out.get(timeout=0.2)
                 except queue.Empty:
                     continue
-                socket.send(BINARY, packet)
+                locked = self._keys.lock(packet[0], packet[1:]) if self._keys else packet
+                if locked:
+                    socket.send(BINARY, locked)
         except OSError:
             pass
         finally:
@@ -234,6 +240,16 @@ class Line:
                 self._on_problem("sound", str(exc))
         elif kind == PICTURE and len(data) <= BIGGEST and media.jpeg_size(data) == (media.CALL_WIDTH, media.CALL_HEIGHT):
             self._on_picture(who, data)
+
+
+def safety(message: Dict[str, Any]) -> str:
+    """Whether others could listen, for the title of a call."""
+    state, names = message.get("safe", "off"), ", ".join(message.get("missing", []))
+    return {
+        "wait": "",
+        "on": " • encrypted" + (f", {names} can't hear you" if names else ""),
+        "blocked": f" • nothing is sent: {names} lost the encryption",
+    }.get(state, " • not encrypted")
 
 
 def describe(member: Dict[str, Any], me: str) -> str:

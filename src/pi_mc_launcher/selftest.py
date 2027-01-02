@@ -38,7 +38,15 @@ def run() -> int:
         unavailable_reason("fabric", mc) for mc in ("1.21.11", "26.4")
     ):
         failures.append("the Pi Client mod is missing from this package")
-    from . import media, ytdlp
+    from . import media, secret, ytdlp
+
+    if secret.POSSIBLE:
+        device = secret.Device.new()
+        print("Encryption:", device.unlock(device.lock(b"works", "test", [device.key]), "test").decode())
+    else:
+        print("Encryption: the Python package cryptography is missing")
+        if install_kind(LAUNCHER_PY) != "source":
+            failures.append("messages can't be encrypted")
 
     try:
         silent = media.check()

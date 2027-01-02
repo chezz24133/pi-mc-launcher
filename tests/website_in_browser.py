@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_website import TEXT, WebSocketClient, WebsiteTest, base  # noqa: E402
-from pi_mc_launcher import calls, media  # noqa: E402
+from pi_mc_launcher import calls, media, secret  # noqa: E402
 
 SHOTS = Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp())
 CHROME = next((c for c in ("google-chrome", "chromium", "chromium-browser") if subprocess.run(["which", c], capture_output=True).returncode == 0), "")
@@ -110,7 +110,8 @@ class Tab:
 class Ear:
     """A launcher in the call: collects what arrives, and sends a tone and a picture."""
 
-    def __init__(self, port: int, ticket: str) -> None:
+    def __init__(self, port: int, ticket: str, keys: secret.CallKeys) -> None:
+        self.keys = keys
         self.ws = WebSocketClient(f"ws://127.0.0.1:{port}/media", "test")
         self.ws.send(TEXT, ticket.encode())
         self.got: dict = {}
@@ -122,7 +123,10 @@ class Ear:
         try:
             while True:
                 data = self.ws.receive(20)[1]
-                self.got.setdefault((data[:16].hex(), data[16]), []).append(data[17:])
+                assert data[16] > secret.LOCKED, "not encrypted"
+                found = self.keys.unlock(data[:16].hex(), data[16], data[17:])
+                if found:
+                    self.got.setdefault((data[:16].hex(), found[0]), []).append(found[1])
         except OSError:
             pass
 
@@ -132,7 +136,9 @@ class Ear:
             while not self.over:
                 samples = array.array("h", [int(9000 * math.sin((at + i) * 2 * math.pi * 440 / 16000)) for i in range(640)])
                 at += 640
-                self.ws.send(2, bytes([calls.VOICE]) + coder.encode(samples))
+                packet = self.keys.lock(calls.VOICE, coder.encode(samples))
+                if packet:
+                    self.ws.send(2, packet)
                 time.sleep(0.04)
         except OSError:
             pass
@@ -151,6 +157,9 @@ def main() -> None:
         first.shot("home-phone")
         first.size(1200, 760)
         cat = test.join("Cat", "phone")
+        circle = secret.Circle(secret.Device.new())
+        circle.me = cat.id
+        cat.do("key", key=circle.device.key)
         tabs = {}
         for name, tab in (("Ann", first), ("Bob", None)):
             player = test.join(name, "phone")
@@ -179,7 +188,17 @@ def main() -> None:
         b.wait("document.getElementById('log').innerText.includes('<img src=x onerror=alert(1)> hi Bob')")
         b.js("document.querySelector('#write input').value = 'hi Ann'; document.querySelector('#write button').click()")
         a.wait("document.getElementById('log').innerText.includes('hi Ann')")
-        print("They write to each other", flush=True)
+        for tab in (a, b):
+            tab.wait("document.getElementById('safety').textContent === 'Encrypted for the two of you'")
+        codes = []
+        for tab in (a, b):
+            tab.js("compare()")
+            codes.append(tab.wait("document.querySelector('#codes .code').textContent"))
+            tab.shot("code")
+            tab.js("document.getElementById('codes').close()")
+        assert codes[0] == codes[1] and len(codes[0]) == 35, codes
+        assert a.js("Secret.load().then(mine => mine.private.extractable)") is False
+        print("They write to each other, encrypted, and see the same code", flush=True)
 
         a.click("Call", "#chat")
         b.wait("document.getElementById('calling').open")
@@ -190,7 +209,12 @@ def main() -> None:
         a.js("call(state.friends.find(f => f.name === 'Cat').id)")
         cat.wait("ring")
         cat.do("answer", id=base.uuid("Ann"))
-        ear = Ear(test.port, cat.wait("media")["ticket"])
+        keys = secret.CallKeys(circle)
+        ear = Ear(test.port, cat.wait("media")["ticket"], keys)
+        cat.do("call_ready", nonce=keys.nonce)
+        keys.update(cat.wait("call", lambda m: len(m["members"]) == 3 and all(p["nonce"] for p in m["members"]))["members"], cat.do)
+        for _ in range(2):
+            keys.got(cat.wait("call_key"))
         a.js("document.getElementById('webcam').click()")
         b.js("document.getElementById('webcam').click()")
         lit = "[...document.querySelectorAll('.tile canvas:not([hidden])')].filter(c => c.getContext('2d').getImageData(0, 0, 320, 180).data.some((v, i) => i % 4 < 3 && v > 60)).length"

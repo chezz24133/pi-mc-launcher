@@ -70,6 +70,8 @@ public final class Call {
         String shows = "";
         boolean mic;
         String face = "";
+        String key = ""; // of its device, and what this call needs to use it
+        String nonce = "";
     }
 
     private static final class People {
@@ -88,6 +90,7 @@ public final class Call {
         final AtomicReference<Shot> camera = new AtomicReference<>(); // to be packed
         final AtomicReference<byte[]> picture = new AtomicReference<>(); // to be sent
         final Voice voice = new Voice();
+        Keys.CallKeys keys; // null if the server is too old for encryption
         boolean recording;
         int heard;
         int videoHeard;
@@ -246,6 +249,7 @@ public final class Call {
         }
         if (TEST) {
             LOG.info("Call: {}", people.members.stream().map(m -> m.name + "/" + m.shows + "/" + m.mic).toList());
+            LOG.info("Call is: {}", safety());
         }
     }
 
@@ -276,6 +280,7 @@ public final class Call {
     /** You picked up, or your call began. */
     static void begin(String ticket) {
         Line line = new Line();
+        line.keys = Keys.call;
         show = Show.NOTHING;
         mic = true;
         live = line;
@@ -320,13 +325,8 @@ public final class Call {
                     if (line.sound.size() > LATE) {
                         line.sound.clear();
                     }
-                    if (next != null) {
-                        wire.send(next, next.length);
-                    }
-                    byte[] picture = line.picture.getAndSet(null);
-                    if (picture != null) {
-                        wire.send(picture, picture.length);
-                    }
+                    send(wire, line, next);
+                    send(wire, line, line.picture.getAndSet(null));
                 }
                 wire.close();
             });
@@ -334,6 +334,14 @@ public final class Call {
                 if (wire.receive() instanceof ByteBuffer packet && packet.remaining() > ID + 1) {
                     byte[] data = packet.array();
                     String from = HexFormat.of().formatHex(data, 0, ID);
+                    if (line.keys != null) {
+                        byte[] inside = line.keys.unlock(from, Arrays.copyOfRange(data, ID, data.length));
+                        if (inside == null) {
+                            continue;
+                        }
+                        data = new byte[ID + inside.length];
+                        System.arraycopy(inside, 0, data, ID, inside.length);
+                    }
                     if (data[ID] == SOUND) {
                         byte[] sound = Arrays.copyOfRange(data, ID + 1, data.length);
                         line.voice.hear(from, sound, Voice.RATE);
@@ -376,7 +384,20 @@ public final class Call {
         }
     }
 
-    private static byte[] packet(int kind, byte[] data) {
+    private static void send(Wire wire, Line line, byte[] packet) throws IOException, InterruptedException {
+        byte[] locked = packet == null || line.keys == null ? packet : line.keys.lock(packet);
+        if (locked != null) {
+            wire.send(locked, locked.length);
+        }
+    }
+
+    /** Whether others could listen, for the player. */
+    static String safety() {
+        Line line = live;
+        return line == null ? "" : line.keys == null ? "Not encrypted" : line.keys.about();
+    }
+
+    static byte[] packet(int kind, byte[] data) {
         byte[] packet = new byte[data.length + 1];
         packet[0] = (byte) kind;
         System.arraycopy(data, 0, packet, 1, data.length);

@@ -15,9 +15,11 @@ function jpegSize(data) {
 }
 
 class Line {
-  /** on: picture(who, bitmap), voice(who), problem(text), changed(), cut(). who is "" for yourself. */
-  constructor(ticket, on) {
+  /** keys: encrypts what goes out and comes in. on: picture(who, bitmap), voice(who), problem(text), changed(), cut(). who is "" for yourself. */
+  constructor(ticket, on, keys) {
     this.on = on;
+    this.keys = keys; // null: the server is too old for encryption
+    this.sending = this.taking = Promise.resolve(); // one after the other, or they would overtake each other
     this.mic = true;
     this.shows = "";
     this.over = false;
@@ -30,7 +32,7 @@ class Line {
     this.socket = new WebSocket(location.origin.replace(/^http/, "ws") + "/media");
     this.socket.binaryType = "arraybuffer";
     this.socket.onopen = () => this.socket.send(ticket);
-    this.socket.onmessage = ({ data }) => typeof data !== "string" && this.take(new Uint8Array(data));
+    this.socket.onmessage = ({ data }) => typeof data !== "string" && this.arrived(new Uint8Array(data));
     this.socket.onclose = () => { if (!this.over) { this.close(); on.cut(); } };
     this.ready = this.open();
   }
@@ -140,18 +142,24 @@ class Line {
 
   send(kind, data) {
     if (this.over || this.socket.readyState !== WebSocket.OPEN) return;
-    const packet = new Uint8Array(data.length + 1);
-    packet[0] = kind;
-    packet.set(data, 1);
-    this.socket.send(packet);
+    this.sending = this.sending.then(async () => {
+      const packet = this.keys ? await this.keys.lock(kind, data) : Uint8Array.of(kind, ...data);
+      if (packet && !this.over && this.socket.readyState === WebSocket.OPEN) this.socket.send(packet);
+    }).catch(() => { });
   }
 
   // What arrives
 
-  take(packet) {
+  arrived(packet) {
     if (packet.length < 21) return;
     const who = Array.from(packet.subarray(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
-    const kind = packet[16], data = packet.subarray(17);
+    this.taking = this.taking.then(async () => {
+      const found = this.keys ? await this.keys.unlock(who, packet[16], packet.subarray(17)) : { kind: packet[16], data: packet.subarray(17) };
+      if (found && !this.over) this.take(who, found.kind, found.data);
+    }).catch(() => { });
+  }
+
+  take(who, kind, data) {
     if (kind === PICTURE) {
       const [wide, high] = jpegSize(data);
       if (data.length > BIGGEST || wide !== WIDTH || high !== HEIGHT) return;

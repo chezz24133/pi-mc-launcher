@@ -25,7 +25,7 @@ install -m755 "$(readlink -f /usr/bin/python3)" "$U/bin/python3"
 tar -C /usr/lib --exclude=__pycache__ --exclude='config-*' --exclude=EXTERNALLY-MANAGED --exclude=sitecustomize.py \
     --exclude="python$PYVER"/{test,idlelib,tkinter,turtledemo,ensurepip,pydoc_data} \
     -c "python$PYVER" | tar -C "$U/lib" -x
-tar -C /usr/lib/python3/dist-packages --exclude=__pycache__ -hc gi cairo | tar -C "$U/lib/python3/dist-packages" -x
+(cd /usr/lib/python3/dist-packages && tar --exclude=__pycache__ -hc gi cairo cryptography _cffi_backend.*.so) | tar -C "$U/lib/python3/dist-packages" -x
 
 echo "== GTK data"
 for t in Gtk-4.0 Gdk-4.0 Gsk-4.0 Adw-1 GdkPixbuf-2.0 Gio-2.0 GioUnix-2.0 GLib-2.0 GLibUnix-2.0 GObject-2.0 \

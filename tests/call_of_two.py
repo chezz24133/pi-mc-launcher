@@ -95,6 +95,7 @@ def play(mc: str, mods: list) -> None:
     bob.shot("4-answer")
     bob.click(*ANSWER)
     two.wait("both are in the call", lambda: ann.count(r"Call: \[\S+, \S+\]") and bob.count(r"Call: \[\S+, \S+\]"), 10)
+    two.wait("the call is encrypted", lambda: ann.count("Call is: Encrypted\n") and bob.count("Call is: Encrypted\n"), 10)
     two.wait("Bob hears Ann", lambda: bob.count(f"Sound of {ann_id}: [1-9]\\d\\d") > 1, 20)
     two.wait("Ann hears Bob", lambda: ann.count(f"Sound of {bob_id}: [1-9]\\d\\d") > 1, 20)
     assert not ann.count("First picture") and not bob.count("First picture"), "someone was shown without choosing it"

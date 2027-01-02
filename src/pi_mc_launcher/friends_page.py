@@ -104,6 +104,10 @@ class FriendsPage(Gtk.Stack):
         self.chat_pick = Gtk.DropDown(model=self.chat_model, tooltip_text="Who you write to")
         self.chat_pick.connect("notify::selected", lambda *_a: None if self.filling else self._show_chat())
         bar.append(self.chat_pick)
+        self.safety = Gtk.Button(visible=False, tooltip_text="Who can read your messages")
+        self.safety.add_css_class("flat")
+        self.safety.connect("clicked", lambda _b: self._about_safety())
+        bar.append(self.safety)
         right.append(bar)
         self.log = Gtk.TextView(
             editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=8, right_margin=8, top_margin=6, bottom_margin=6
@@ -169,6 +173,7 @@ class FriendsPage(Gtk.Stack):
                 lambda: ensure_fresh_account(self.win.paths, cfg, username=name),
                 _on_main(self._on_message),
                 _on_main(self._on_status),
+                self.win.paths.root,
             )
 
     def close(self) -> None:
@@ -202,6 +207,8 @@ class FriendsPage(Gtk.Stack):
                 then(message["mods"] or [])
         elif kind == "say":
             self._said(message)
+        elif kind == "device":
+            self._new_device(message)
         elif kind in ("note", "error"):
             self.notice(message["text"])
         elif kind == "knocked":
@@ -648,6 +655,9 @@ class FriendsPage(Gtk.Stack):
 
     def _show_chat(self) -> None:
         chat = self._chat()
+        self.safety.set_visible(bool(chat and self.state and self.client))
+        if self.safety.get_visible():
+            self.safety.set_label("Encrypted" if self.client.safe(chat) else "Not encrypted")
         self.log.get_buffer().set_text("\n".join(self.chats.get(chat, [])))
         GLib.idle_add(lambda: (self.log_scroll.get_vadjustment().set_value(1e9), False)[1])
         if self._on_screen() and chat in self.unread:
@@ -661,7 +671,7 @@ class FriendsPage(Gtk.Stack):
         chat = PARTY if message["to"] == PARTY else message["to"] if mine else message["from"]
         clock = GLib.DateTime.new_from_unix_local(message["at"]).format("%H:%M")
         lines = self.chats.setdefault(chat, [])
-        lines.append(f"{clock}  {'You' if mine else message['name']}: {message['text']}")
+        lines.append(f"{clock}  {'You' if mine else message['name']}: {message['text']}{' (not encrypted)' if message.get('odd') else ''}")
         del lines[:-LONGEST_CHAT]
         if not mine and not (self._on_screen() and chat == self._chat()):
             self.unread.add(chat)
@@ -671,6 +681,34 @@ class FriendsPage(Gtk.Stack):
             )
         self._fill_chats()
         self._mark()
+
+    def _about_safety(self) -> None:
+        chat, client = self._chat(), self.client
+        if not chat or not client:
+            return
+        safe, body = client.safe(chat), client.about(chat)
+        if safe and chat != PARTY and client.circle:
+            body += (
+                f"\n\nYour code with {self._name_of(chat)}:\n{client.circle.code(chat)}\n\n"
+                "If they see the same numbers, in the launcher, the game or on the website, nobody is in between."
+            )
+        dlg = Adw.AlertDialog(heading="Encrypted" if safe else "Not Encrypted", body=body)
+        dlg.add_response("ok", "OK")
+        dlg.present(self.win)
+
+    def _name_of(self, who: str) -> str:
+        return next((p["name"] for p in self.state.get("friends", []) if p["id"] == who), "them")
+
+    def _new_device(self, message: Dict[str, Any]) -> None:
+        """Whoever got into an account could read along with a device of their own."""
+        if message["mine"]:
+            self.notice("A new device of yours can read your messages now. If that wasn't you, unlink Discord in the launcher")
+            return
+        text = f"{message['name']} has a new device. Compare your codes if you want to be sure"
+        if any(p["id"] == message["id"] for p in self.state.get("friends", [])):
+            self.chats.setdefault(message["id"], []).append(text)
+            self._show_chat()
+        self.notice(text)
 
     def _say(self) -> None:
         text, chat = self.text.get_text().strip(), self._chat()

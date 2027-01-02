@@ -21,7 +21,7 @@ Priority: optional
 Architecture: all
 Maintainer: chezz24133 <237133980+chezz24133@users.noreply.github.com>
 Installed-Size: $(du -sk "$PKG/usr" | cut -f1)
-Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), gir1.2-gdkpixbuf-2.0, ca-certificates
+Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, python3-cairo, python3-cryptography, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), gir1.2-gdkpixbuf-2.0, ca-certificates
 Recommends: librsvg2-common, webp-pixbuf-loader, xdg-utils, gir1.2-gstreamer-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, gstreamer1.0-pipewire
 Suggests: yt-dlp
 Homepage: https://github.com/chezz24133/pi-mc-launcher

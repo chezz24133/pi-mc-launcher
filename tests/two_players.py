@@ -83,7 +83,7 @@ class Launcher:
         self.name = name
         self.state: Dict[str, Any] = {}
         self.said: "queue.Queue[dict]" = queue.Queue()
-        self.client = friends.FriendsClient(URL, lambda: Account(name, player_id(name), "msa", access_token="x"), self.got, print)
+        self.client = friends.FriendsClient(URL, lambda: Account(name, player_id(name), "msa", access_token="x"), self.got, print, ROOT / name)
 
     def got(self, message: Dict[str, Any]) -> None:
         if message.get("t") == "state":
@@ -111,7 +111,7 @@ class Game:
         (folder / "config/pi-client.json").write_text(json.dumps({"features": FEATURES, "keys": KEYS, **CONFIG}))
         profile.env_vars = f"DISPLAY={self.display} {DRIVER} LP_NUM_THREADS=2 PIMC_TEST_LOCAL=1"
         cfg = LauncherConfig(friends=ONLINE, friends_server=URL)
-        flags = friends.launch_flags(cfg, join) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true", *more]
+        flags = friends.launch_flags(cfg, join, ROOT / name) + fake_mojang.java_flags(MOJANG) + ["-Dpiclient.test=true", *more]
         self.log = folder / "output.log"
         time.sleep(1)
         game = start_game(PATHS, profile, OfflineAccount(name, uuid or offline_uuid(name)), prepared, server, extra_jvm=flags)
@@ -381,6 +381,7 @@ def play(mc: str) -> None:
     bob.client.do("say", to=player_id("Ann"), text="hello from the launcher")
     host.click(826, 312, 3)  # Kick
     wait("kicked", lambda: host.count(left) == 1, 20)
+    wait("the message came encrypted", lambda: host.count("encrypted message of \\w+: hello from the launcher"), 10)
     time.sleep(3)
     guest.shot("7-kicked")
     guest.click(640, 416, 4)  # Back
@@ -403,6 +404,11 @@ def play(mc: str) -> None:
     time.sleep(3)
     go_with_the_party(host, guest, ann, bob, cat, mc)
     host.click(562, 212)
+    host.tool("type", "--delay", "120", "hi from the game")
+    host.key("Return")
+    found = wait("a message from the game", lambda: [m for m in list(ann.said.queue) if m["t"] == "say" and m["text"] == "hi from the game"], 10)[0]
+    assert found["safe"], found
+    host.click(890, 264)  # Encrypted: shows the code
     host.shot("8-chat")
     host.click(870, 212)
     host.click(486, 264, 3)

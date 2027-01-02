@@ -7,6 +7,7 @@ const SHOWS = { webcam: "Webcam", game: "Shares a screen", world: "A camera in t
 
 let me = { id: "", name: "" }, state = {}, chat = "", socket = null, pause = 2;
 let chats = {}, unread = {};
+let circle = null, calling = null; // encryption, see secret.js. null: this browser or the server can't
 let line = null, members = [], ringing = [], began = 0, spoke = {}, tiles = {};
 const callers = new Map(); // who is calling you -> their name
 
@@ -29,12 +30,17 @@ function toast(text) {
 
 function connect() {
   socket = new WebSocket(location.origin.replace(/^http/, "ws") + "/web");
-  socket.onmessage = ({ data }) => { const message = JSON.parse(data); (on[message.t] || (() => { }))(message); };
-  socket.onclose = ({ reason }) => {
+  let turn = Promise.resolve(); // opening a message takes a moment, and the next one must not overtake it
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    turn = turn.then(() => on[message.t]?.(message)).catch((error) => console.error(error));
+  };
+  socket.onclose = async ({ reason }) => {
     hangUp();
     for (const who of [...callers.keys()]) noRing(who);
     if (reason === "Sign in") {
       forget();
+      await Secret.forget();
       // once: if the server still shows this page after that, something else is wrong
       if (!sessionStorage.again) { sessionStorage.again = "1"; return location.replace("/"); }
       $("status").textContent = "You are logged out. Reload this page.";
@@ -54,19 +60,27 @@ function order(kind, data = {}) {
 }
 
 const on = {
-  welcome(message) {
+  async welcome(message) {
     me = message;
     pause = 2;
     delete sessionStorage.again;
     $("status").textContent = "Online as " + me.name;
     try { chats = JSON.parse(localStorage["chats-" + me.id] || "{}"); } catch { chats = {}; }
+    const mine = message.keys ? await Secret.load() : null;
+    circle = mine && new Secret.Circle(mine);
+    calling = null;
+    if (circle) { circle.start(me.id); order("key", { key: mine.key }); }
   },
-  state(message) { state = message; draw(); },
-  say(message) {
+  async keys(message) { if (circle) for (const who of await circle.told(message.of)) newDevice(who); drawSafety(); },
+  state(message) { state = message; if (circle) circle.party = (state.party || []).map((p) => p.id); draw(); },
+  async say(message) {
+    if (circle) message = await circle.read(message);
+    if (!message) return;
+    if (message.fresh) newDevice(message.from);
     const mine = message.from === me.id;
     const where = message.to === PARTY ? PARTY : mine ? message.to : message.from;
     const log = chats[where] = chats[where] || [];
-    log.push({ from: message.from, name: message.name, text: message.text, at: message.at });
+    log.push({ from: message.from, name: message.name, text: message.text + (message.odd ? " (not encrypted)" : ""), at: message.at });
     log.splice(0, log.length - 200);
     keep();
     if (!mine && (where !== chat || document.hidden)) {
@@ -88,22 +102,35 @@ const on = {
   media(message) {
     line?.close();
     began = Date.now();
+    calling = circle && new Secret.CallKeys(circle);
+    if (calling) order("call_ready", { nonce: calling.nonce });
     line = new Line(message.ticket, {
       picture: paint,
       voice: (who) => { spoke[who || me.id] = Date.now(); },
       problem: toast,
       changed: showing,
       cut: () => setTimeout(() => { if (members.length) { order("hangup"); hangUp(); toast("The call was cut off"); } }, 1500),
-    });
+    }, calling);
     showing();
   },
-  call(message) {
+  async call_key(message) { await calling?.got(message); },
+  async call(message) {
     if (!message.members.length) { if (line) toast("The call is over"); return hangUp(); }
     ({ members, ringing } = message);
+    if (calling) for (const who of await calling.update(members, order)) newDevice(who);
     drawCall();
     draw();
   },
 };
+
+/** Whoever got into an account could read along with a device of their own. */
+function newDevice(who) {
+  if (who === me.id) return toast("A new device of yours can read your messages now. If that wasn't you, unlink Discord in the launcher.");
+  const friend = (state.friends || []).find((p) => p.id === who);
+  const text = `${friend?.name || "Someone in your party"} has a new device. Compare your codes if you want to be sure.`;
+  if (friend) { (chats[who] = chats[who] || []).push({ from: who, name: friend.name, text, at: Math.floor(Date.now() / 1000), news: true }); keep(); drawChat(); }
+  toast(text);
+}
 
 function keep() {
   try { localStorage["chats-" + me.id] = JSON.stringify(chats); } catch { /* full or not allowed: then only until the page closes */ }
@@ -212,14 +239,34 @@ function drawChat() {
   $("with-status").textContent = friend ? about(friend) : "";
   $("ring").hidden = !friend || friend.status === "offline" || busy(chat);
   $("more").hidden = !friend;
+  drawSafety();
   const seen = [chat, chats[chat]?.length, chats[chat]?.at(-1)?.at, chats[chat]?.at(-1)?.text].join();
   if (drawChat.seen === seen) return; // nothing new: it stays where it was scrolled to
   drawChat.seen = seen;
   const key = (m) => new Date(m.at * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  const lines = (chats[chat] || []).map((m) => make("p", { className: "bubble" + (m.from === me.id ? " mine" : "") },
+  const lines = (chats[chat] || []).map((m) => make("p", { className: "bubble" + (m.news ? " news" : m.from === me.id ? " mine" : "") },
     make("small", {}, (chat === PARTY && m.from !== me.id ? m.name + " · " : "") + key(m)), m.text));
   $("log").replaceChildren(...(lines.length ? lines : [make("p", { className: "empty" }, "Nothing here yet. Say hi.")]));
   $("log").scrollTop = $("log").scrollHeight;
+}
+
+function drawSafety() {
+  if (!chat) return;
+  const names = new Map([...(state.friends || []), ...(state.party || [])].map((p) => [p.id, p.name]));
+  const safe = !!circle && circle.safe(chat), missing = circle ? circle.missing(chat).map((w) => names.get(w) || "Someone").join(", ") : "";
+  $("safety").textContent = safe
+    ? "Encrypted" + (missing ? `. ${missing} can't read this: too old a version` : chat === PARTY ? " for your party" : " for the two of you")
+    : "Not encrypted" + (missing ? `: ${missing} needs a newer PiMC Launcher` : "");
+  $("code").hidden = !safe || chat === PARTY;
+}
+
+async function compare() {
+  const name = $("with").textContent, [title, about_, numbers] = $("codes").children;
+  title.textContent = `Your code with ${name}`;
+  about_.textContent = `If ${name} sees the same numbers, in the launcher, the game or here, nobody is in between.`;
+  numbers.textContent = await circle.code(chat);
+  $("more").open = false;
+  $("codes").showModal();
 }
 
 // Calls
@@ -276,8 +323,14 @@ setInterval(() => {
   for (const [who, tile] of Object.entries(tiles)) tile.box.classList.toggle("loud", Date.now() - (spoke[who] || 0) < 400);
   const seconds = Math.floor((Date.now() - began) / 1000);
   const clock = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  $("call-title").textContent = `Call ${clock}` + (ringing.length ? `, ringing ${ringing.map((p) => p.name).join(", ")}` : "");
+  $("call-title").textContent = `Call ${clock}` + (ringing.length ? `, ringing ${ringing.map((p) => p.name).join(", ")}` : "") + safety();
 }, 200);
+
+function safety() {
+  const names = calling?.missing.join(", ");
+  return !calling || calling.state === "off" ? ", not encrypted" : calling.state === "wait" ? ""
+    : calling.state === "on" ? ", encrypted" + (names ? `, ${names} can't hear you` : "") : `, nothing is sent: ${names} lost the encryption`;
+}
 
 let bell = null;
 function beep() {
@@ -323,6 +376,8 @@ function reply(kind) {
 $("home").onclick = () => open("");
 $("back").onclick = () => open("");
 $("ring").onclick = () => call(chat);
+$("code").onclick = compare;
+$("seen").onclick = () => $("codes").close();
 $("remove").onclick = () => { if (confirm(`Remove ${$("with").textContent} from your friends?`)) order("remove", { id: chat }); };
 $("block").onclick = () => { if (confirm(`Block ${$("with").textContent}? They are not told.`)) order("block", { id: chat }); };
 $("yes").onclick = () => reply("answer");
@@ -338,10 +393,13 @@ $("add").onsubmit = (event) => {
   const name = event.target.name.value.trim();
   if (name && order("add", { name })) event.target.reset();
 };
-$("write").onsubmit = (event) => {
+$("write").onsubmit = async (event) => {
   event.preventDefault();
   const text = event.target.text.value.trim();
-  if (text && chat && order("say", { to: chat, text })) event.target.reset();
+  if (!text || !chat || socket.readyState !== WebSocket.OPEN) return text && toast("Not connected right now.");
+  const to = chat, form = event.target;
+  form.reset(); // now: what you type while this one is locked belongs to the next
+  order("say", { to, ...(circle ? await circle.say(to, text) : { text }) });
 };
 document.onvisibilitychange = () => { if (!document.hidden && unread[chat]) { delete unread[chat]; drawPeople(); } };
 connect();

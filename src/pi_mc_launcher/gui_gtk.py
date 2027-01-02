@@ -3204,7 +3204,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             qp_note = f" -> World: {quick_play_world}"
         self._log(f"--- Launching {prof.name} as {acc.username} [{acct_tag}] (UUID {acc.uuid_str}){qp_note} ---")
 
-        jvm_flags = [*launch_flags(self.cfg, friend), *flags]
+        jvm_flags = [*launch_flags(self.cfg, friend, self.paths.root), *flags]
 
         def _work() -> None:
             try:

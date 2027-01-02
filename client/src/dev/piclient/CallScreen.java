@@ -263,6 +263,7 @@ public final class CallScreen extends BaseScreen {
         g.fill(x - 8, top(), x - 8 + panelW(), bottom, theme.panel());
         g.outline(x - 8, top(), panelW(), panelH(), theme.border());
         g.text(font, "Call", x, top() + 7, theme.accent(), false);
+        g.text(font, font.plainSubstrByWidth(Call.safety(), inner() - 40), x + font.width("Call") + 8, top() + 7, theme.quietText(), false);
         String about = "";
         List<Person> people = Feature.FRIENDS.on() ? people() : List.of();
         scroll = Math.clamp(scroll, 0, Math.max(0, people.size() - visibleRows()));

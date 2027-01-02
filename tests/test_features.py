@@ -321,7 +321,7 @@ class TestPiClient(TempDataCase):
         values = {"loader": "fabric", "mc_version": "26.4", "pi_client": True, **profile}
         jvm = list(before)
         pi_client.add_to_command(self.paths, config.Profile(id="p", name="P", **values), jvm)
-        helpers = ["player", "music", "emote-sound", "webcam"] if sys.platform == "linux" else ["player", "music", "emote-sound"]
+        helpers = ["player", "music", "emote-sound", "clip", "webcam"] if sys.platform == "linux" else ["player", "music", "emote-sound", "clip"]
         player = [arg for arg in jvm if arg.startswith("-Dpiclient.")]
         style = f"-Dpiclient.loading={self.paths.root / 'pi-client' / 'loading.txt'}"
         self.assertEqual(player.count(style), 1 if jvm else 0)

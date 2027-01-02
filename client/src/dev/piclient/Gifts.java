@@ -30,6 +30,7 @@ import org.slf4j.LoggerFactory;
 public final class Gifts {
     private static final Logger LOG = LoggerFactory.getLogger("Pi Client");
     private static final int MOST = 4 << 20; // bytes, as on the server
+    private static final int MOST_CLIP = 10 << 20;
     private static final int WIDEST = 1280;
     private static final int TALLEST = 1280;
     private static final long PATIENCE = 30_000_000_000L;
@@ -37,7 +38,7 @@ public final class Gifts {
     /** What the others can open. */
     record Gift(String id, String what, String name, String owner) {
         String title() {
-            return what.equals("place") ? "the place \"" + name + "\" for the title screen" : "a picture";
+            return what.equals("clip") ? "a clip" : what.equals("place") ? "the place \"" + name + "\" for the title screen" : "a picture";
         }
     }
 
@@ -125,15 +126,39 @@ public final class Gifts {
         });
     }
 
+    /** One of your clips or screenshots, for the party or by a link. */
+    static void file(Minecraft mc, Path from, boolean clip, boolean party) {
+        String name = from.getFileName().toString();
+        Tunnel.start("file", () -> {
+            try {
+                byte[] data;
+                if (clip) {
+                    data = Files.size(from) > MOST_CLIP ? new byte[MOST_CLIP + 1] : Files.readAllBytes(from);
+                } else {
+                    BufferedImage image = ImageIO.read(from.toFile());
+                    data = jpeg(image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth()), image.getWidth(), image.getHeight());
+                }
+                mc.execute(() -> offer(clip ? "clip" : "picture", name, data, !party));
+            } catch (IOException | RuntimeException e) {
+                LOG.warn("Could not share {}", name, e);
+                mc.execute(() -> Friends.notice("It can't be read"));
+            }
+        });
+    }
+
     private static void offer(String what, String name, byte[] file) {
-        if (file.length > MOST) {
+        offer(what, name, file, false);
+    }
+
+    private static void offer(String what, String name, byte[] file, boolean link) {
+        if (file.length > (what.equals("clip") ? MOST_CLIP : MOST)) {
             Friends.notice("That is too big to share");
             return;
         }
         long now = System.nanoTime();
         MINE.removeIf(w -> now - w.since > PATIENCE);
         MINE.add(new Waiting(file, now));
-        Friends.send("gift", "what", what, "name", name, "size", file.length);
+        Friends.send("gift", "what", what, "name", name, "size", file.length, "link", link);
     }
 
     /** The server takes it. It says the size, since it may have refused an earlier one. */
@@ -161,6 +186,15 @@ public final class Gifts {
 
     /** From the chat. back: where the picture goes back to. */
     static void open(Gift gift, Screen from) {
+        if (gift.what.equals("clip")) {
+            String page = Clips.page(gift.id);
+            if (!page.isEmpty()) {
+                LOG.info("Friends: opens a clip");
+                Compat.openPage(page);
+                Friends.notice("It opens in your browser");
+            }
+            return;
+        }
         asked = gift;
         back = from;
         Friends.notice("Getting it…");

@@ -133,6 +133,7 @@ public final class Friends {
     /** gift: what a click on it opens, or null. */
     record Line(String from, String text, Gifts.Gift gift) {}
 
+    static String worldLink = ""; // whoever has it can join your world
     static State state = new State();
     static String me = "";
     static final Map<String, List<Line>> CHATS = new HashMap<>();
@@ -224,6 +225,8 @@ public final class Friends {
                 emotes = false;
                 Pings.forget();
                 Queue.possible = false;
+                Clips.server(null);
+                worldLink = "";
                 Music.forget();
                 Added.forget();
                 Emotes.forget();
@@ -272,6 +275,7 @@ public final class Friends {
                     Pings.possible = message.has("pings");
                     Gifts.possible = message.has("gifts");
                     Queue.possible = message.has("songs");
+                    Clips.server(message.has("clips") ? text(message, "clips") : null);
                     adopt = Settings.face.isEmpty();
                     if (!adopt) {
                         send("face", "face", Settings.face);
@@ -304,6 +308,13 @@ public final class Friends {
                 case "queue" -> Queue.asked(text(message, "from"), text(message, "name"), text(message, "title"), text(message, "artist"));
                 case "ping" -> Pings.got(mc, message);
                 case "gift" -> shared(mc, message);
+                case "shared_link" -> Clips.linked(mc, text(message, "name"), text(message, "id"), message.get("party").getAsBoolean());
+                case "hosted" -> {
+                    worldLink = text(message, "link").matches("https?://[A-Za-z0-9.:/_-]{1,160}") ? text(message, "link") : "";
+                    if (Boolean.getBoolean("piclient.test")) {
+                        LOG.info("Friends: world link {}", worldLink);
+                    }
+                }
                 case "gift_want" -> Gifts.give(message.get("size").getAsInt(), text(message, "ticket"));
                 case "gift_file" -> Gifts.take(mc, text(message, "id"), text(message, "ticket"));
                 case "ring" -> Call.ring(mc, text(message, "from"), text(message, "name"));

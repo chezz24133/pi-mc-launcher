@@ -56,6 +56,12 @@ public final class Compat {
 
     private Compat() {}
 
+    /** In the browser. */
+    static void openPage(String address) {
+        net.minecraft.util.Util.getPlatform().openUri(java.net.URI.create(address));
+    }
+
+    /** Or a file, in the program for it. */
     static void openFolder(Path folder) {
         net.minecraft.util.Util.getPlatform().openPath(folder);
     }

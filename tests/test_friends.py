@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 import urllib.parse
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -649,6 +650,101 @@ class FriendsServerTest(unittest.TestCase):
         self.server.gifts[told["id"]].until = 0
         b.do("gift_get", id=told["id"])
         self.assertIn("not there", b.wait("error")["text"])
+
+    def page(self, path: str, **headers: str) -> tuple:
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as answer:
+                return answer.status, answer.read(), answer.headers
+        except urllib.error.HTTPError as no:
+            return no.code, no.read(), no.headers
+
+    def test_clips_by_link(self) -> None:
+        a, b = self.join("Ann", "game"), self.join("Bob", "game")
+        clip = b"\x1a\x45\xdf\xa3" + bytes(range(256)) * 300
+
+        def share(file: bytes, **more: object) -> dict:
+            a.do("gift", **{"what": "clip", "name": "clip-1.webm", "size": len(file), "link": True, **more})
+            self.gift_file(a.wait("gift_want")["ticket"], file)
+            return a.wait("shared_link")
+
+        link = share(clip)
+        self.assertEqual((link["name"], link["party"]), ("clip-1.webm", False))
+        status, page, headers = self.page(f"/clip/{link['id']}")
+        self.assertEqual(status, 200)
+        self.assertIn(f'<video src="/clip/{link["id"]}.webm"', page.decode())
+        self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
+        status, got, headers = self.page(f"/clip/{link['id']}.webm")
+        self.assertEqual((status, got, headers["Content-Type"], headers["X-Content-Type-Options"]), (200, clip, "video/webm", "nosniff"))
+        status, got, headers = self.page(f"/clip/{link['id']}.webm", Range="bytes=100-199")
+        self.assertEqual((status, got, headers["Content-Range"]), (206, clip[100:200], f"bytes 100-199/{len(clip)}"))
+        self.assertEqual(self.page(f"/clip/{link['id']}.webm", Range="bytes=99999999-")[0], 416)
+        self.assertEqual(self.page(f"/clip/{link['id']}.jpg")[0], 404)
+        self.assertEqual(self.page("/clip/%3Cscript%3E")[0], 404)
+
+        b.do("end_link", id=link["id"])  # not hers
+        a.do("gift", what="clip", name="x", size=3000, link=True)
+        self.gift_file(a.wait("gift_want")["ticket"], b"<html>" * 500)  # no video at all
+        self.assertEqual(self.page(f"/clip/{link['id']}")[0], 200)
+        self.assertEqual(len(self.server.links), 1)
+        a.do("end_link", id=link["id"])
+        for _ in range(50):
+            if not self.server.links:
+                break
+            time.sleep(0.02)
+        self.assertEqual(self.page(f"/clip/{link['id']}")[0], 404)
+        for bad in ({"what": "place", "size": 5}, {"what": "clip", "size": 11 << 20}, {"what": "picture", "size": 5 << 20}):
+            a.do("gift", name="x", link=True, **bad)
+            a.wait("error")
+
+    def test_clips_end(self) -> None:
+        a, b = self.join("Ann", "game"), self.join("Bob", "game")
+        self.party_of(a, b)
+        picture = b"\xff\xd8\xff" + b"x" * 50
+        ids = []
+        for _ in range(friends_server.LINKS + 1):
+            for c in self.server.online[a.id]:
+                c.gifts.left = 4
+            a.do("gift", what="picture", name="p", size=len(picture), link=True)
+            self.gift_file(a.wait("gift_want")["ticket"], picture)
+            ids.append(a.wait("shared_link")["id"])
+        self.assertEqual(list(self.server.links), ids[1:])  # the oldest one made room
+        self.assertFalse([m for m in b.seen if m["t"] == "gift"])  # only a link, not for the party
+        self.server.links[ids[1]].until = 0
+        self.assertEqual(self.page(f"/clip/{ids[1]}")[0], 404)
+        for c in self.server.online[a.id]:
+            c.gifts.left = 4
+        clip = b"\x1a\x45\xdf\xa3" + b"x" * 90
+        a.do("gift", what="clip", name="c", size=len(clip))
+        self.gift_file(a.wait("gift_want")["ticket"], clip)
+        told = b.wait("gift")
+        self.assertEqual((told["what"], self.page(f"/clip/{told['id']}")[0]), ("clip", 200))
+
+    def test_a_world_by_link(self) -> None:
+        a, b, c = self.join("Ann", "game"), self.join("Bob"), self.join("Cat")
+        a.do("host", title="Castle <b>", version="26.3", players=1, most=8, public=False)
+        link = a.wait("hosted")["link"]
+        code = link.rsplit("/", 1)[1]
+        status, page, _ = self.page(f"/world/{code}")
+        self.assertEqual(status, 200)
+        self.assertIn(f"pimc://world/{code}", page.decode())
+        self.assertNotIn("<b>", page.decode().split("Castle")[1][:20])
+        self.assertEqual(self.page("/world/abcdefghijkl")[0], 404)
+        self.assertIn("pimc://modpack/fabulously-optimized", self.page("/modpack/fabulously-optimized")[1].decode())
+        self.assertEqual(self.page("/modpack/%22onload")[0], 404)
+        b.do("knock", code="abcdefghijkl")
+        self.assertIn("not open", b.wait("error")["text"])
+        b.do("knock", code=code)
+        self.assertEqual(b.wait("knocked")["id"], a.id)
+        b.state(lambda s: [w["host"] for w in s["worlds"]] == [a.id])
+        self.assertIn("Bob opened", a.wait("note")["text"])
+        a.do("block", id=c.id)
+        a.state(lambda s: s["blocked"])
+        c.do("knock", code=code)
+        self.assertIn("not open", c.wait("error")["text"])
+        a.do("unhost")
+        b.state(lambda s: not s["worlds"])
+        self.assertEqual(self.page(f"/world/{code}")[0], 404)
 
     def test_calls(self) -> None:
         a, b, c, d = (self.join(n, "game") for n in ("Ann", "Bob", "Cat", "Dan"))

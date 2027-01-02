@@ -23,7 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Deque, List, Optional, Tuple
+from typing import Any, Callable, Deque, Iterable, Iterator, List, Optional, Tuple
 
 from . import USER_AGENT, ytdlp
 
@@ -486,11 +486,74 @@ def _lines() -> Any:
             yield line.decode(errors="replace")
 
 
+CLIP_BITS = 1_800_000  # a second: half a minute stays below what the friends server takes
+CLIP_LONGEST = 4 << 20  # bytes of one picture
+
+
+def clip_for_game() -> int:
+    """The other side is Clips.java. It sends where to save, then pictures, each with its time in milliseconds."""
+    if sys.stdin is None or sys.stdout is None:
+        return 1
+    source = sys.stdin.buffer
+
+    def number() -> Optional[int]:
+        data = source.read(4)
+        return struct.unpack(">I", data)[0] if len(data) == 4 else None
+
+    def pictures() -> Iterator[Tuple[int, bytes]]:
+        while True:
+            at, size = number(), number()
+            if at is None or size is None:
+                return
+            data = source.read(size) if size <= CLIP_LONGEST else b""
+            if len(data) != size or not data.startswith(b"\xff\xd8"):
+                raise MediaError("The pictures of the clip did not arrive")
+            yield at, data
+
+    try:
+        size = number() or 0
+        make_clip(Path(source.read(min(size, 4096)).decode()), pictures())
+        answer = "done"
+    except (MediaError, OSError, ValueError) as exc:
+        answer = str(exc).splitlines()[0] if str(exc) else "The clip could not be made"
+    sys.stdout.write(answer + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def make_clip(path: Path, pictures: Iterable[Tuple[int, bytes]]) -> None:
+    """A WebM video, which every browser plays. Nothing is left behind if it goes wrong."""
+    Gst = gst()
+    part = path.with_name(path.name + ".part")
+    line = Gst.parse_launch(
+        "appsrc name=in format=time block=true max-bytes=4000000 caps=image/jpeg ! jpegdec ! videoconvert ! "
+        f"vp8enc deadline=1 cpu-used=6 threads=3 end-usage=vbr target-bitrate={CLIP_BITS} keyframe-max-dist=60 ! webmmux ! filesink name=out"
+    )
+    line.get_by_name("out").set_property("location", str(part))
+    entry, bus = line.get_by_name("in"), line.get_bus()
+    try:
+        line.set_state(Gst.State.PLAYING)
+        for at, data in pictures:
+            piece = Gst.Buffer.new_wrapped(data)
+            piece.pts = at * Gst.MSECOND
+            if entry.emit("push-buffer", piece) != Gst.FlowReturn.OK:
+                break
+        entry.emit("end-of-stream")
+        last = bus.timed_pop_filtered(120 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+        if last is None or last.type == Gst.MessageType.ERROR:
+            raise MediaError("The clip could not be made" + (f": {last.parse_error()[0].message}" if last else ""))
+        line.set_state(Gst.State.NULL)
+        part.replace(path)
+    finally:
+        line.set_state(Gst.State.NULL)
+        part.unlink(missing_ok=True)
+
+
 def player_flags(command: List[str]) -> List[str]:
     """Tells Pi Client how to start the player."""
     parts = [*command, "--play"]
     flags = [f"-Dpiclient.player={len(parts)}", *(f"-Dpiclient.player.{i}={part}" for i, part in enumerate(parts))]
-    for name in ("music", "emote-sound", "webcam") if sys.platform == "linux" else ("music", "emote-sound"):
+    for name in ("music", "emote-sound", "clip", "webcam") if sys.platform == "linux" else ("music", "emote-sound", "clip"):
         parts[-1] = f"--{name}"
         flags += [f"-Dpiclient.{name}={len(parts)}", *(f"-Dpiclient.{name}.{i}={part}" for i, part in enumerate(parts))]
     return flags

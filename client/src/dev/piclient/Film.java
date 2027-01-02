@@ -37,6 +37,7 @@ public final class Film {
 
     private static final Taker CALL = new Taker();
     private static final Taker STREAM = new Taker();
+    private static final Taker REPLAY = new Taker();
     private static int usual; // frames for the window since the last one of the camera
     private static boolean filming;
     private static CameraType before;
@@ -102,6 +103,9 @@ public final class Film {
         Call.Show what = filming ? Call.Show.WORLD : Call.Show.GAME;
         if (forCall(what) && CALL.due()) {
             take(mc, pool, CALL, Jpeg.WIDTH, Jpeg.HEIGHT, Call.pause(), colors -> Call.filmed(what, colors));
+        }
+        if (!filming && Clips.recording(mc) && REPLAY.due()) {
+            take(mc, pool, REPLAY, Clips.W, Clips.H, Clips.PAUSE, Clips::filmed);
         }
         if (mc.level != null && forStream(mc, what) && STREAM.due()) {
             Broadcast.Size size = Broadcast.size();

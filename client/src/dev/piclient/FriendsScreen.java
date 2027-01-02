@@ -156,6 +156,12 @@ public final class FriendsScreen extends BaseScreen {
                                 }))));
                     }
                 }
+                if (Friends.hosting && !Friends.worldLink.isEmpty()) {
+                    rows.add(new Row("Invite with a link", true, List.of(new Action("Copy link", "Whoever has it can join until you close the world", () -> {
+                        minecraft.keyboardHandler.setClipboard(Friends.worldLink);
+                        Friends.notice("Copied. Whoever opens it can join your world");
+                    }))));
+                }
                 for (Friends.World w : s.worlds) {
                     if (w.host.equals(Friends.me)) {
                         continue;

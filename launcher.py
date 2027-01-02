@@ -30,6 +30,7 @@ def main() -> int:
     parser.add_argument("--self-test", action="store_true", help="check that the window opens, then exit")
     parser.add_argument("--play", action="store_true", help=argparse.SUPPRESS)  # for the screens in Pi Client
     parser.add_argument("--emote-sound", action="store_true", help=argparse.SUPPRESS)  # for emotes added to Pi Client
+    parser.add_argument("--clip", action="store_true", help=argparse.SUPPRESS)  # makes a video of what Pi Client kept
     parser.add_argument("--music", action="store_true", help=argparse.SUPPRESS)  # for the music display in Pi Client
     parser.add_argument("--webcam", action="store_true", help=argparse.SUPPRESS)  # the camera in Pi Client as a webcam
     parser.add_argument("--join", metavar="PLAYER", default="", help=argparse.SUPPRESS)  # from Pi Client, to come back with mods
@@ -40,7 +41,7 @@ def main() -> int:
     parser.add_argument("--loading", default="", help=argparse.SUPPRESS)  # the window until Minecraft has its own
     parser.add_argument("--after-game", default="", help=argparse.SUPPRESS)  # scripts and backups, for a game that outlives the launcher
     parser.add_argument("--log", default="", help=argparse.SUPPRESS)
-    parser.add_argument("link", nargs="?", default="", help=argparse.SUPPRESS)  # pimc://party/…, from a browser
+    parser.add_argument("link", nargs="?", default="", help=argparse.SUPPRESS)  # pimc://…, from a browser
     args = parser.parse_args()
     setup()
     if args.play:
@@ -51,6 +52,10 @@ def main() -> int:
         from pi_mc_launcher.media import emote_sound_for_game
 
         return emote_sound_for_game()
+    if args.clip:
+        from pi_mc_launcher.media import clip_for_game
+
+        return clip_for_game()
     if args.music:
         from pi_mc_launcher.music import for_game
 

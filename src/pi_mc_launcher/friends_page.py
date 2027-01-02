@@ -37,6 +37,7 @@ class FriendsPage(Gtk.Stack):
         self.state: Dict[str, Any] = {}
         self.news = friends.News(tell_waiting=win.starts_hidden)
         self.me = ""
+        self.site = ""  # of the friends server, for clips
         self.chats: Dict[str, List[str]] = {}
         self.unread: set[str] = set()
         self.chat_ids: List[str] = []
@@ -187,7 +188,7 @@ class FriendsPage(Gtk.Stack):
     def _on_message(self, message: Dict[str, Any]) -> None:
         kind = message.get("t")
         if kind == "welcome":
-            self.me = message["id"]
+            self.me, self.site = message["id"], message.get("clips") or ""
         elif kind == "state":
             gone = {(kind, p["id"]) for kind in ("requests", "invites") for p in self.state.get(kind, [])}
             self._set_state(message)
@@ -203,6 +204,11 @@ class FriendsPage(Gtk.Stack):
             self._said(message)
         elif kind in ("note", "error"):
             self.notice(message["text"])
+        elif kind == "knocked":
+            self.join_soon(message["id"], sure=False)
+        elif kind == "gift" and message["what"] == "clip":
+            text = f"shared a clip: {self.site}/clip/{message['id']}"
+            self._said({"from": message["from"], "to": PARTY, "name": message["owner"], "at": int(time.time()), "text": text})
         elif kind == "gift":
             what = "a picture" if message["what"] == "picture" else f"the place \"{message['name']}\" for the title screen"
             self._said({"from": message["from"], "to": PARTY, "name": message["owner"], "at": int(time.time()), "text": f"shared {what}. Open it in the game"})
@@ -406,7 +412,7 @@ class FriendsPage(Gtk.Stack):
         # the id is not the code itself: everyone on Discord could read it, also after the party became private
         return {"id": f"pimc-{party[0]['id'][:16]}", "members": len(party), "most": group["most"], "link": link}
 
-    def join_party(self, code: str) -> None:
+    def join_party(self, code: str, world: bool = False) -> None:
         """From a link. A web page can open those too, so this asks first."""
         self._to_front()
         if not self.win.cfg.friends:
@@ -420,14 +426,17 @@ class FriendsPage(Gtk.Stack):
                     self.notice("Friends is not connected.")
                     return False
                 return True
-            if (self.state.get("group") or {}).get("code") == code:
+            if not world and (self.state.get("group") or {}).get("code") == code:
                 return False
             name = next((p["name"] + "'s party" for p in self.state.get("parties", []) if p["code"] == code), "this party")
-            dlg = Adw.AlertDialog(heading=f"Join {name}?", body="The party goes to the servers and worlds that its leader joins. You can say no each time.")
+            about = "The party goes to the servers and worlds that its leader joins. You can say no each time."
+            if world:
+                name, about = "this world", "This link opens the world of another player, who then sees your name."
+            dlg = Adw.AlertDialog(heading=f"Join {name}?", body=about)
             dlg.add_response("cancel", "Cancel")
             dlg.add_response("join", "Join")
             dlg.set_response_appearance("join", Adw.ResponseAppearance.SUGGESTED)
-            dlg.connect("response", lambda _d, response: self.do("join", code=code) if response == "join" else None)
+            dlg.connect("response", lambda _d, response: self.do("knock" if world else "join", code=code) if response == "join" else None)
             dlg.present(self.win)
             return False
 
@@ -472,15 +481,15 @@ class FriendsPage(Gtk.Stack):
 
     # Joining
 
-    def join_soon(self, host: str) -> None:
-        """Pi Client asks for this before it closes the game: join again, with the mods of that world."""
+    def join_soon(self, host: str, sure: bool = True) -> None:
+        """Pi Client asks for this before it closes the game: join again, with the mods of that world. `sure`: see _join."""
         self._to_front()
         until = time.monotonic() + 90
 
         def _try() -> bool:
             world = next((w for w in self.state.get("worlds", []) if w["host"] == host), None)
-            if world is not None and self.win.game_process is None and not self.win.is_busy:
-                self._join(world, sure=True)
+            if world is not None and not self.win.is_busy and (self.win.game_process is None or not sure):
+                self._join(world, sure=sure)
                 return False
             if time.monotonic() > until:
                 self.notice("That world is not open any more, or Minecraft is still running.")

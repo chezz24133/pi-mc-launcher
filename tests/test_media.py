@@ -221,6 +221,34 @@ class Playing(unittest.TestCase):
             got[kind], out = got.get(kind, b"") + out[5 : 5 + size], out[5 + size :]
         return len(got.get(media.SOUND, b"")) / 2 / media.EMOTE_RATE, got.get(media.END), got.get(media.NOTE, b"").decode()
 
+    def clip(self, path: Path, pictures: list) -> str:
+        name = str(path).encode()
+        data = struct.pack(">I", len(name)) + name + b"".join(struct.pack(">II", at, len(p)) + p for at, p in pictures)
+        return subprocess.run([sys.executable, ROOT / "launcher.py", "--clip"], input=data, capture_output=True, timeout=60).stdout.decode().strip()
+
+    def test_a_clip_from_pictures(self) -> None:
+        import io
+
+        from PIL import Image
+
+        def picture(color: str) -> bytes:
+            out = io.BytesIO()
+            Image.new("RGB", (854, 480), color).save(out, "JPEG")
+            return out.getvalue()
+
+        path = self.folder / "clip ü.webm"
+        red = picture("red")
+        self.assertEqual(self.clip(path, [(i * 50, red) for i in range(60)]), "done")
+        self.assertEqual(path.read_bytes()[:4], b"\x1a\x45\xdf\xa3")
+        path.rename(self.folder / "clip.webm")
+        pictures, _, end, at = self.play("clip.webm")
+        self.assertEqual(end, "")
+        self.assertGreater(len(pictures), 20)
+        self.assertAlmostEqual(at[1], 3000, delta=150)
+        for bad in ([(0, b"no picture")], [(0, red), (50, b"")]):
+            self.assertNotEqual(self.clip(path, bad), "done")
+        self.assertEqual([p.name for p in self.folder.iterdir()], ["clip.webm"])  # nothing half done
+
     def test_sounds_for_emotes(self) -> None:
         self.make("with a video & #1.webm", 30, 94)  # two seconds of sound
         path = self.folder / "with a video & #1.webm"

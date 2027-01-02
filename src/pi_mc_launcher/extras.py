@@ -496,6 +496,14 @@ def copy_instance_files(paths: LauncherPaths, src: Profile, dest: Profile, inclu
             shutil.copy2(item, target)
 
 
+def modpack_facts(project_id: str) -> Tuple[str, str]:
+    """Its name and what it says about itself."""
+    facts = fetch_json(f"{MODRINTH_API}/project/{urllib.parse.quote(project_id)}", timeout=20)
+    if facts.get("project_type") != "modpack":
+        raise RuntimeError("This is no modpack.")
+    return str(facts.get("title") or project_id)[:80], str(facts.get("description") or "")[:300]
+
+
 def install_modrinth_modpack(
     project_id: str,
     paths: LauncherPaths,

@@ -39,6 +39,8 @@ public final class Settings {
     public static int pingKey = InputConstants.KEY_Z;
     /** Shows your party a picture of what you see. */
     public static int shareKey = InputConstants.KEY_U;
+    /** Saves the last half minute, see {@link Clips}. */
+    public static int clipKey = InputConstants.KEY_I;
     /** Held to look around without turning. */
     public static int lookKey = InputConstants.KEY_LALT;
     /** JourneyMap opens its map with J. */
@@ -105,6 +107,7 @@ public final class Settings {
         String lookKeyName;
         String limpKeyName;
         String shareKeyName;
+        String clipKeyName;
         String pingKeyName;
         List<String> emotes;
         String face;
@@ -203,6 +206,7 @@ public final class Settings {
             lookKey = key(data.lookKeyName, null, lookKey);
             limpKey = key(data.limpKeyName, null, limpKey);
             shareKey = key(data.shareKeyName, null, shareKey);
+            clipKey = key(data.clipKeyName, null, clipKey);
             pingKey = key(data.pingKeyName, null, pingKey);
             face = Face.read(data.face) == null ? "" : data.face;
             scene = data.scene == null ? "" : data.scene;
@@ -248,6 +252,7 @@ public final class Settings {
         data.lookKeyName = keyName(lookKey);
         data.limpKeyName = keyName(limpKey);
         data.shareKeyName = keyName(shareKey);
+        data.clipKeyName = keyName(clipKey);
         data.pingKeyName = keyName(pingKey);
         data.emotes = EMOTES;
         data.face = face;

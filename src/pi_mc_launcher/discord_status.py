@@ -276,13 +276,21 @@ def party_link(friends_server: str, code: str) -> str:
     return re.sub(r"^ws", "http", friends_server) + f"/party/{code}"
 
 
-PARTY_LINK = re.compile(r"pimc://party/([A-Za-z0-9_-]{12})/?")
+LINK = re.compile(r"pimc://(party|world)/([A-Za-z0-9_-]{12})/?")
+MODPACK_LINK = re.compile(r"pimc://modpack/([A-Za-z0-9._-]{3,64})/?")  # on Modrinth, and nowhere else
+
+
+def modpack_link(friends_server: str, project: str) -> str:
+    return re.sub(r"^ws", "http", friends_server) + f"/modpack/{project}"
 
 
 def link_order(link: str) -> Dict[str, str]:
     """What the running launcher should do with a pimc:// address."""
-    match = PARTY_LINK.fullmatch(link)
-    return {"do": "party", "code": match[1]} if match else {}
+    match = LINK.fullmatch(link)
+    if match:
+        return {"do": match[1], "code": match[2]}
+    match = MODPACK_LINK.fullmatch(link)
+    return {"do": "modpack", "project": match[1]} if match else {}
 
 
 def handle_links(command: List[str]) -> Tuple[str, str]:

@@ -19,7 +19,7 @@ public final class MenuScreen extends BaseScreen {
     private static Feature.Tab tab = Feature.Tab.HUD;
     private int scroll; // rows
 
-    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, EMOTE_KEY, CALL_KEY, MUSIC_KEY, LOOK_KEY, LIMP_KEY, PING_KEY, SHARE_KEY, FEATURE_KEY }
+    private enum Wait { NOTHING, MENU_KEY, ZOOM_KEY, PLACE_KEY, EMOTE_KEY, CALL_KEY, MUSIC_KEY, LOOK_KEY, LIMP_KEY, PING_KEY, SHARE_KEY, CLIP_KEY, FEATURE_KEY }
 
     private Wait waitingFor = Wait.NOTHING;
     private Feature keyFor;
@@ -141,13 +141,16 @@ public final class MenuScreen extends BaseScreen {
                 list.add(keyButton(x, up, fifth, "Menu", Wait.MENU_KEY, Settings.menuKey, "The key for this menu."));
                 list.add(keyButton(x + step, up, fifth, "Zoom", Wait.ZOOM_KEY, Settings.zoomKey, "The key to zoom."));
                 list.add(keyButton(x + 2 * step, up, fifth, "Emotes", Wait.EMOTE_KEY, Settings.emoteKey, "The key to pick an emote."));
-                list.add(keyButton(x + 3 * step, up, fifth, "Limp", Wait.LIMP_KEY, Settings.limpKey, "Go limp like a ragdoll, and get up again."));
+                list.add(keyButton(x + 3 * step, up, fifth, "Look", Wait.LOOK_KEY, Settings.lookKey, "Hold it to look around without turning."));
                 list.add(keyButton(x + 4 * step, up, fifth, "Mark", Wait.PING_KEY, Settings.pingKey, "Marks what you look at for your party. Twice: danger."));
-                list.add(keyButton(x, y, fifth, "Call", Wait.CALL_KEY, Settings.callKey, "The key for calls, cameras and screens."));
-                list.add(keyButton(x + step, y, fifth, "Music", Wait.MUSIC_KEY, Settings.musicKey, "The key for the music on your phone or computer."));
-                list.add(keyButton(x + 2 * step, y, fifth, "Look", Wait.LOOK_KEY, Settings.lookKey, "Hold it to look around without turning."));
-                list.add(keyButton(x + 3 * step, y, fifth, "Show", Wait.SHARE_KEY, Settings.shareKey, "Shows your party a picture of what you see."));
-                list.add(new Button(x + 4 * step, y, fifth, ROW, "Loading…", false, "Choose the animation of the loading screen. Now: " + Loading.style().title,
+                int sixth = (w - 5 * GAP) / 6;
+                int pace = sixth + GAP;
+                list.add(keyButton(x, y, sixth, "Call", Wait.CALL_KEY, Settings.callKey, "The key for calls, cameras and screens."));
+                list.add(keyButton(x + pace, y, sixth, "Music", Wait.MUSIC_KEY, Settings.musicKey, "The key for the music on your phone or computer."));
+                list.add(keyButton(x + 2 * pace, y, sixth, "Limp", Wait.LIMP_KEY, Settings.limpKey, "Go limp like a ragdoll, and get up again."));
+                list.add(keyButton(x + 3 * pace, y, sixth, "Show", Wait.SHARE_KEY, Settings.shareKey, "Shows your party a picture of what you see."));
+                list.add(keyButton(x + 4 * pace, y, sixth, "Clip", Wait.CLIP_KEY, Settings.clipKey, "Saves the last 30 seconds if Replay is on. Then shows your clips."));
+                list.add(new Button(x + 5 * pace, y, sixth, ROW, "Loading…", false, "Choose the animation of the loading screen. Now: " + Loading.style().title,
                         () -> Compat.setScreen(minecraft, new LoadingStylesScreen(this))));
             }
             case PLACES -> {
@@ -429,7 +432,8 @@ public final class MenuScreen extends BaseScreen {
 
     private Button keyButton(int x, int y, int w, String name, Wait wait, int key, String about) {
         boolean waiting = waitingFor == wait;
-        return new Button(x, y, w, ROW, waiting ? "Press a key…" : font.plainSubstrByWidth(name + ": " + keyName(key), w - 4), waiting, about + " Click, then press the new one",
+        return new Button(x, y, w, ROW, waiting ? "Press a key…" : font.plainSubstrByWidth(name + ": " + keyName(key).replace("Left ", "L").replace("Right ", "R"), w - 2), waiting,
+                about + " Now: " + keyName(key) + ". Click to change",
                 () -> waitingFor = wait);
     }
 
@@ -445,6 +449,7 @@ public final class MenuScreen extends BaseScreen {
             case LIMP_KEY -> Settings.limpKey = key;
             case PING_KEY -> Settings.pingKey = key;
             case SHARE_KEY -> Settings.shareKey = key;
+            case CLIP_KEY -> Settings.clipKey = key;
             case PLACE_KEY -> Settings.placeKey = none ? 0 : key;
             default -> {
                 if (none) {

@@ -76,6 +76,7 @@ from .extras import (
     import_mrpack,
     import_world,
     install_modrinth_modpack,
+    modpack_facts,
     install_modrinth_pack,
     install_native_java,
     install_x86_java,
@@ -1279,12 +1280,16 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         what = order.get("do")
         if what == "quit":
             self.quit_launcher()
-        elif what in ("show", "launch", "join", "server", "party"):
+        elif what in ("show", "launch", "join", "server", "party", "world", "modpack"):
             self.come_back(str(order.get("token") or ""))
             if what == "join":
                 self.friends_page.join_soon(str(order.get("player")))
             elif what == "party":
                 self.friends_page.join_party(str(order.get("code")))
+            elif what == "world":
+                self.friends_page.join_party(str(order.get("code")), world=True)
+            elif what == "modpack":
+                self._ask_for_modpack(str(order.get("project")))
             elif what == "server":
                 ids = [i for i in str(order.get("mods")).split(",") if world_mods.MOD_ID.fullmatch(i)]
                 address = str(order.get("address"))
@@ -1902,6 +1907,11 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
             )
             web_btn.add_css_class("flat")
             web_btn.connect("clicked", lambda _b, h=hit: self._open_mod_webpage(h))
+            if self.content_mode == "modpack" and hit.source != "curseforge":
+                link_btn = Gtk.Button(icon_name="edit-copy-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Copy a link that installs this modpack")
+                link_btn.add_css_class("flat")
+                link_btn.connect("clicked", lambda _b, h=hit: self._copy_modpack_link(h))
+                row.add_suffix(link_btn)
             row.add_suffix(web_btn)
             row.add_suffix(inst_btn)
             self.modrinth_listbox.append(row)
@@ -2907,6 +2917,52 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
 
         self._run_bg(_work)
 
+    def _install_modpack(self, project: str, title: str) -> None:
+        def _pack_done(new_prof: Profile) -> None:
+            self._refresh_profiles_ui()
+            self._refresh_installed_mods()
+            self._done_msg(f"Installed '{new_prof.name}' as a new profile (MC {new_prof.mc_version}).", download=True)
+
+        self._start_task(
+            f"Installing {title}…",
+            lambda: install_modrinth_modpack(project, self.paths, self.cfg, on_progress=self._set_progress, log=self._log),
+            _pack_done,
+            download=True,
+        )
+
+    def _copy_modpack_link(self, hit: ModSearchHit) -> None:
+        self.get_clipboard().set(discord_status.modpack_link(self.cfg.friends_server, hit.slug))
+        self._toast("Link copied. It opens PiMC Launcher and asks to install the modpack")
+
+    def _ask_for_modpack(self, project: str) -> None:
+        """From a link. Any web page can open one, so nothing happens without a yes."""
+
+        def _ask(title: str, about: str) -> bool:
+            dlg = Adw.AlertDialog(heading=f"Install {title}?", body=f"{about}\n\nThis modpack comes from Modrinth and gets a profile of its own.")
+            dlg.add_response("cancel", "Cancel")
+            dlg.add_response("install", "Install")
+            dlg.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
+
+            def _answered(_dlg: Any, response: str) -> None:
+                if response == "install":
+                    if self.is_busy:
+                        self._toast("Something is already running. Open the link again when it is done.")
+                    else:
+                        self._install_modpack(project, title)
+
+            dlg.connect("response", _answered)
+            dlg.present(self)
+            return False
+
+        def _look() -> None:
+            try:
+                title, about = modpack_facts(project)
+                GLib.idle_add(_ask, title, about)
+            except Exception as exc:
+                GLib.idle_add(lambda e=str(exc): (self._toast(f"That modpack can't be found: {e}"), False)[1])
+
+        self._run_bg(_look)
+
     def _install_modrinth_hit(self, hit: ModSearchHit) -> None:
         if self.is_busy:
             self._toast("Please wait for the current task to finish.")
@@ -2914,19 +2970,7 @@ class PiMcLauncherWindow(Adw.ApplicationWindow):
         prof = self.cfg.active_profile()
         if self.content_mode == "modpack":
 
-            def _pack_done(new_prof: Profile) -> None:
-                self._refresh_profiles_ui()
-                self._refresh_installed_mods()
-                self._done_msg(f"Installed '{new_prof.name}' as a new profile (MC {new_prof.mc_version}).", download=True)
-
-            self._start_task(
-                f"Installing {hit.title}…",
-                lambda: install_modrinth_modpack(
-                    hit.project_id, self.paths, self.cfg, on_progress=self._set_progress, log=self._log
-                ),
-                _pack_done,
-                download=True,
-            )
+            self._install_modpack(hit.project_id, hit.title)
             return
         if self.content_mode != "mod":
             dest_dir = self._active_content_dir()

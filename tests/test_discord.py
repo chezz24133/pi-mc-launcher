@@ -135,7 +135,10 @@ class DiscordTest(unittest.TestCase):
     def test_links(self) -> None:
         self.assertEqual(ds.party_link("wss://friends.example", "abcdefghijkl"), PARTY["link"])
         self.assertEqual(ds.link_order("pimc://party/abc_efgh-jkl"), {"do": "party", "code": "abc_efgh-jkl"})
-        for bad in ("", "--quit", "pimc://party/closed", "pimc://party/abcdefghijkl/x", "https://party/abcdefghijkl"):
+        self.assertEqual(ds.link_order("pimc://world/abc_efgh-jkl/"), {"do": "world", "code": "abc_efgh-jkl"})
+        self.assertEqual(ds.link_order("pimc://modpack/fabulously-optimized"), {"do": "modpack", "project": "fabulously-optimized"})
+        self.assertEqual(ds.modpack_link("wss://friends.example", "abc"), "https://friends.example/modpack/abc")
+        for bad in ("", "--quit", "pimc://open", "pimc://modpack/../x", "pimc://modpack/a%2Fb", "pimc://modpack/https://x/y.mrpack", "pimc://party/closed", "pimc://party/abcdefghijkl/x", "https://party/abcdefghijkl"):
             self.assertEqual(ds.link_order(bad), {}, bad)
 
     def test_a_game_on_its_own(self) -> None:

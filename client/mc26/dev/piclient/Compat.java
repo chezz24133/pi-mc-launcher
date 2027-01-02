@@ -63,6 +63,12 @@ public final class Compat {
 
     private Compat() {}
 
+    /** In the browser. */
+    static void openPage(String address) {
+        com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(address));
+    }
+
+    /** Or a file, in the program for it. */
     static void openFolder(Path folder) {
         com.mojang.blaze3d.Blaze3D.openPath(folder);
     }

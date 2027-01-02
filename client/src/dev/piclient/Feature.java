@@ -69,6 +69,7 @@ public enum Feature {
     CALLS(Tab.CLIENT, "Calls", "Friends and your party can call you. Off: it never rings. Needs Friends", true),
     CALL_PICTURES(Tab.CLIENT, "Call pictures", "Small pictures of the others at the side during a call", true),
     SCREENS(Tab.CLIENT, "Shared screens", "Others with Pi Client see your screens, camera and video, and you see theirs", true),
+    REPLAY(Tab.CLIENT, "Replay", "Keeps the last 30 seconds of what you see in memory. The Clip key saves them as a video. Costs some FPS", false),
     SHARE_SONG(Tab.CLIENT, "Share what I hear", "Your party sees the title of the song or video that plays on your phone or computer", false),
     PARTY_SONGS(Tab.CLIENT, "Party songs", "While your screen plays something, your party can add songs that come after it", true),
     ASK_LINKS(Tab.CLIENT, "Ask before links", "Videos of friends from less known sites wait for your OK: such a site sees your internet address", true),

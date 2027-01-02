@@ -350,7 +350,7 @@ public final class Broadcast {
                     }
                 }
                 seen = next.number;
-                byte[] jpeg = jpeg(writer, next);
+                byte[] jpeg = jpeg(writer, next.colors, next.w, next.h, 0.85f);
                 synchronized (NEWS) {
                     packed = new Packed(jpeg, next.number);
                     NEWS.notifyAll();
@@ -369,13 +369,13 @@ public final class Broadcast {
         }
     }
 
-    private static byte[] jpeg(ImageWriter writer, Shot from) throws IOException {
-        BufferedImage image = new BufferedImage(from.w, from.h, BufferedImage.TYPE_INT_RGB);
-        System.arraycopy(from.colors, 0, ((DataBufferInt) image.getRaster().getDataBuffer()).getData(), 0, from.w * from.h);
-        ByteArrayOutputStream out = new ByteArrayOutputStream(from.w * from.h / 4);
+    static byte[] jpeg(ImageWriter writer, int[] colors, int w, int h, float quality) throws IOException {
+        BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        System.arraycopy(colors, 0, ((DataBufferInt) image.getRaster().getDataBuffer()).getData(), 0, w * h);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(w * h / 4);
         ImageWriteParam how = writer.getDefaultWriteParam();
         how.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-        how.setCompressionQuality(0.85f);
+        how.setCompressionQuality(quality);
         try (MemoryCacheImageOutputStream stream = new MemoryCacheImageOutputStream(out)) {
             writer.setOutput(stream);
             writer.write(null, new IIOImage(image, null, null), how);

@@ -93,6 +93,21 @@ def steps(win):
     check(opened is not None and opened.get_mapped() and opened.game == paths.game_dir(main.cfg.active_profile()), "the launcher opens it")
     main._open_emotes(); check(main.emote_window is opened, "only once"); opened.close(); yield 300
     main._open_emotes(); check(main.emote_window is not opened, "and again after it was closed"); yield 300; shot(main, "8-launcher")
+    main.emote_window.close(); yield 300
+    # Links: a web page can open them, so each one asks first
+    gui_gtk.modpack_facts = lambda project: (f"Pack {project}", "About it")
+    installed = []; main._install_modpack = lambda project, title: installed.append((project, title))
+    main.on_order({"do": "modpack", "project": "some-pack"}); yield 900
+    ask = main.get_visible_dialog()
+    check(ask is not None and ask.get_heading() == "Install Pack some-pack?" and not installed, "a modpack link asks"); shot(main, "9-modpack-link")
+    ask.emit("response", "install"); ask.force_close(); yield 500
+    check(installed == [("some-pack", "Pack some-pack")], "and installs after a yes")
+    page, sent = main.friends_page, []
+    main.cfg.friends = True; page.state = {"parties": []}; page.do = lambda kind, **more: sent.append((kind, more))
+    page.join_party("abcdefghijkl", world=True); yield 700
+    ask = main.get_visible_dialog(); check(ask is not None and ask.get_heading() == "Join this world?" and not sent, "a world link asks"); shot(main, "9-world-link")
+    ask.emit("response", "join"); ask.force_close(); yield 300
+    check(sent == [("knock", {"code": "abcdefghijkl"})], "and knocks after a yes")
 def go(a):
     win=ew.EmoteWindow(None,game,"Test",T/"cache"); win.set_application(a); win.present(); it=steps(win)
     def nxt():

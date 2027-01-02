@@ -56,6 +56,7 @@ public final class PiClient {
         Voice.wanted = mc.options.soundDevice().get();
         Shared.tick(mc);
         Gifts.tick(mc);
+        Clips.tick(mc);
         Video.tick(mc);
         Music.tick(mc);
         Hud.tick(mc);
@@ -142,6 +143,13 @@ public final class PiClient {
     public static boolean menuKeyPressed(Minecraft mc, int key, boolean repeat) {
         if (Lobby.open()) {
             return Lobby.key(mc, key, repeat);
+        }
+        if (key == Settings.clipKey && mc.player != null) {
+            if (!repeat && Compat.screen(mc) == null) {
+                Clips.press(mc);
+                return true;
+            }
+            return repeat;
         }
         boolean menu = key == Settings.menuKey;
         boolean call = key == Settings.callKey;

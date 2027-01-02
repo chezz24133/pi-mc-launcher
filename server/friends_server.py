@@ -49,6 +49,7 @@ EMOTE = re.compile(r"[a-z_]{1,24}")
 ADDED_EMOTE = re.compile(r"my_[a-p]{20}")  # one that a player added. The letters are a fingerprint of its file
 PARTY_CODE = re.compile(r"[A-Za-z0-9_-]{12}")
 SERVER_ADDRESS = re.compile(r"(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9_-][A-Za-z0-9._-]{0,252})(?::(\d{1,5}))?")
+PROJECT = re.compile(r"[A-Za-z0-9._-]{3,64}")  # on Modrinth
 MOD_ID = re.compile(r"[a-z][a-z0-9_-]{1,63}")
 UNSEEN = re.compile(r"[\x00-\x1f\x7f-\x9f\u00a7\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 
@@ -90,10 +91,15 @@ EMOTE_FILES = 32 << 20  # bytes of them kept at once, in memory only
 EMOTE_RATE = (8_000_000, 600_000)  # bytes of them to everyone together: at once, then per second
 SONG = 100  # letters of a title or an artist
 PINGS = ("look", "chest", "danger")  # what a mark in the world says
-GIFTS = ("picture", "place")  # what players show to their party
+GIFTS = ("picture", "place", "clip")  # what players show to their party
 GIFT_FILE = 4 << 20
 GIFT_FILES = 48 << 20  # bytes of them kept at once, in memory only
 GIFT_SECONDS = 30 * 60
+CLIP_FILE = 10 << 20
+LINK_FILES = 80 << 20  # bytes of what has a link, also in memory only
+LINK_SECONDS = 24 * 60 * 60
+LINKS = 5  # for one player. The oldest one ends for a new one
+LINK_RATE = (40_000_000, 2_500_000)  # bytes of them to everyone together: at once, then per second
 PAGE_VIEWS = (60, 2)  # for one address: at once, then per second
 # What the website may ask for. The rest needs a game, or a player who proved it through Mojang
 WEB_ORDERS = {
@@ -108,6 +114,15 @@ a.go{display:inline-block;background:#3f9f5a;color:#fff;padding:12px 26px;border
 a{color:#7fd197}p{max-width:30em}</style><main><h1>%s</h1><p>%s</p><p><a class=go href="pimc://party/%s">Open PiMC Launcher</a></p>
 <p>Nothing happens? Turn on Friends in the launcher first. Public parties are also listed on its Friends page.
 <br><a href="https://github.com/chezz24133/pi-mc-launcher/releases/latest">Get PiMC Launcher</a></p></main>"""
+
+
+LINK_STYLE = """<style>body{font:17px/1.5 system-ui,sans-serif;background:#1e1f22;color:#eee;display:grid;place-items:center;min-height:90vh;margin:0;
+text-align:center}video,img{max-width:min(96vw,1100px);max-height:78vh;border-radius:9px;background:#000}a{color:#7fd197}
+a.go{display:inline-block;background:#3f9f5a;color:#fff;padding:12px 26px;border-radius:9px;text-decoration:none;font-weight:600}p{max-width:30em;margin:1em auto}
+</style>"""
+LINK_HEAD = '<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><meta name=robots content=noindex>'
+OPEN_PAGE = LINK_HEAD + "<title>%s</title>" + LINK_STYLE + """<main><h1>%s</h1><p>%s</p><p><a class=go href="%s">Open PiMC Launcher</a></p>
+<p>Nothing happens? <a href="https://github.com/chezz24133/pi-mc-launcher/releases/latest">Get PiMC Launcher</a> and start it once.</p></main>"""
 
 
 def server_address(text: Any) -> str:
@@ -279,12 +294,21 @@ class EmoteLine:
 class Gift:
     """A picture or a place for the title screen, for everyone who was in the party at that moment."""
 
-    def __init__(self, me: "Connection", what: str, name: str, size: int, party: Set[str]) -> None:
+    def __init__(self, me: "Connection", what: str, name: str, size: int, party: Set[str], link: bool = False) -> None:
         self.id = secrets.token_urlsafe(9)
         self.owner, self.owner_name = me.player, me.name
         self.what, self.name, self.size, self.party = what, name, size, party
         self.file = b""
-        self.until = time.monotonic() + GIFT_SECONDS
+        self.link = link  # it has a page that anyone with its address can open
+        self.until = time.monotonic() + (LINK_SECONDS if link else GIFT_SECONDS)
+
+    def kind(self) -> Optional[tuple]:
+        """What a browser may take it for, and the ending. Only what it really is."""
+        if self.what == "clip" and self.file.startswith(b"\x1a\x45\xdf\xa3"):
+            return "video/webm", ".webm"
+        if self.what == "picture" and self.file.startswith(b"\xff\xd8\xff"):
+            return "image/jpeg", ".jpg"
+        return None
 
 
 class Connection:
@@ -329,6 +353,8 @@ class World:
         self.tunnels = 0
         self.mods: List[dict] = []
         self.mods_told = False  # all of them
+        self.code = secrets.token_urlsafe(9)  # whoever has it may come in
+        self.guests: Set[str] = set()  # who used it
 
 
 class Party:
@@ -393,6 +419,8 @@ class FriendsServer:
         self.emotes: Dict[str, bytes] = {}  # the files of added ones, the one used last at the end
         self.emote_rate = Bucket(*EMOTE_RATE)
         self.gifts: Dict[str, Gift] = {}  # the oldest first
+        self.links: Dict[str, Gift] = {}  # those with a page, the oldest first
+        self.link_rate = Bucket(*LINK_RATE)
         self.gift_tickets: Dict[str, tuple] = {}  # secret -> (gift, whether we get it, until when)
         self.emote_tickets: Dict[str, tuple] = {}  # secret -> (which one, whether we get it, until when)
         self.emote_lines = 0
@@ -429,6 +457,13 @@ class FriendsServer:
                     b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body
                 )
                 await writer.drain()
+                return
+            if path.startswith(("/clip/", "/world/", "/modpack/")) and not crowded:
+                if address != "local" and not self.views.setdefault(address, Bucket(*PAGE_VIEWS)).take():
+                    writer.write(b"HTTP/1.1 503 Busy\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nBusy\n")
+                else:
+                    await self._link_page(writer, path.split("?")[0], headers, request[0].startswith("HEAD "))
+                await asyncio.wait_for(writer.drain(), 60)
                 return
             busy = crowded or address != "local" and not self.views.setdefault(address, Bucket(*PAGE_VIEWS)).take()
             if path not in ("/ws", "/web", "/tunnel", "/media", "/emote", "/gift", "/dev") or not key or busy:
@@ -532,7 +567,7 @@ class FriendsServer:
         if len(self.online[me.player]) >= MOST_PER_PLAYER:
             self.online[me.player][0].socket.close("Signed in somewhere else")
         self.online[me.player].append(me)
-        me.send("welcome", id=me.player, name=me.name, emotes=True, pings=True, gifts=True, songs=True)
+        me.send("welcome", id=me.player, name=me.name, emotes=True, pings=True, gifts=True, songs=True, clips=self.web.site)
         self._touch_circle(me.player)
         self._deliver(me)
         try:
@@ -600,6 +635,7 @@ class FriendsServer:
                 for caller in call.members.values():
                     if caller.media:
                         caller.media.send(ws.PING, b"")
+            self._end_links()
             self.sign_ins = {a: b for a, b in self.sign_ins.items() if time.monotonic() - b.at < b.burst / b.rate}
             self.views = {a: b for a, b in self.views.items() if time.monotonic() - b.at < b.burst / b.rate}
             self.web.clean_up()
@@ -624,6 +660,7 @@ class FriendsServer:
         if world.public or was_public:
             self._touch(*self.online)
         self._touch_circle(world.host.player)
+        self._touch(*world.guests)
 
     async def _push_states(self) -> None:
         while True:
@@ -657,7 +694,7 @@ class FriendsServer:
         shown.sort(key=lambda p: (p["status"] == "offline", p["name"].lower()))
         party = self.parties.get(player)
         close = friends | {i for i in (party.members if party else ()) if self._trusts(player, i)}
-        near = [w for i, w in self.worlds.items() if i in close or i == player]
+        near = [w for i, w in self.worlds.items() if i in close or i == player or player in w.guests]
         blocks = self.store.ids("SELECT b FROM blocks WHERE a=? UNION SELECT a FROM blocks WHERE b=?", player, player)
         far = [w for w in public if w not in near and w.host.player not in blocks][:MOST_PUBLIC]
         return {
@@ -1467,13 +1504,87 @@ class FriendsServer:
         size, party = order.get("size"), self.parties.get(me.player)
         if me.kind != "game" or order.get("what") not in GIFTS or isinstance(size, bool) or not isinstance(size, int) or size < 1:
             raise Refused("That can't be shared.")
-        if party is None or len(party.members) < 2:
+        only_link = order.get("link") is True
+        if only_link and order["what"] == "place":
+            raise Refused("That can't be shared.")
+        if not only_link and (party is None or len(party.members) < 2):
             raise Refused("There is nobody else in your party.")
-        if size > GIFT_FILE:
+        if size > (CLIP_FILE if order["what"] == "clip" else GIFT_FILE):
             raise Refused("That is too big to share.")
         if not me.gifts.take():
             raise Refused("Wait a moment before you share more.")
-        self._gift_ticket(me, Gift(me, order["what"], clean(order.get("name"), 40), size, set(party.members)), True)
+        link = only_link or order["what"] == "clip"  # clips play in the browser
+        self._gift_ticket(me, Gift(me, order["what"], clean(order.get("name"), 80), size, set() if only_link else set(party.members), link), True)
+
+    def do_end_link(self, me: Connection, order: dict) -> None:
+        gift = self.links.get(str(order.get("id")))
+        if gift and gift.owner == me.player:
+            del self.links[gift.id]
+
+    def _end_links(self) -> None:
+        now = time.monotonic()
+        self.links = {i: g for i, g in self.links.items() if g.until > now and not self.store.banned(g.owner)}
+
+    def _add_link(self, gift: Gift) -> None:
+        self.links[gift.id] = gift
+        mine = [g.id for g in self.links.values() if g.owner == gift.owner]
+        for old in mine[:-LINKS]:
+            del self.links[old]
+        while sum(g.size for g in self.links.values()) > LINK_FILES:
+            del self.links[next(iter(self.links))]
+
+    async def _link_page(self, writer: asyncio.StreamWriter, path: str, headers: Dict[str, str], only_head: bool) -> None:
+        """What someone shared by a link, and the pages that open a world or a modpack in the launcher."""
+        what, name = path.strip("/").split("/", 1)
+        status, kind, more, body = "404 Not Found", "text/html; charset=utf-8", [], b""
+        page = OPEN_PAGE % ("Not there", "This link is over", "It only works for a while.", "pimc://open")
+        if what == "world":
+            world = next((w for w in self.worlds.values() if w.code == name), None)
+            if world:
+                title = html.escape(f"{world.host.name}'s world")
+                about = html.escape(f"{world.title}, Minecraft {world.version}")
+                status, page = "200 OK", OPEN_PAGE % (title, "Join " + title, about, "pimc://world/" + world.code)
+        elif what == "modpack" and PROJECT.fullmatch(name):
+            status = "200 OK"
+            page = OPEN_PAGE % ("Modpack", "Install a modpack", f"<b>{name}</b> from Modrinth. The launcher asks you first.", "pimc://modpack/" + name)
+        elif what == "clip":
+            self._end_links()
+            gift = self.links.get(name.split(".")[0])
+            found = gift.kind() if gift else None
+            if gift and found and name == gift.id + found[1]:
+                status, kind, body = "200 OK", found[0], gift.file
+                more.append("Accept-Ranges: bytes")
+                part = re.fullmatch(r"bytes=(\d{1,12})-(\d{0,12})", headers.get("range", ""))
+                if part:  # Safari plays nothing without this, and the others need it to jump
+                    first, last = int(part[1]), min(int(part[2] or len(body)), len(body) - 1)
+                    if first > last:
+                        status, body = "416 Range Not Satisfiable", b""
+                        more.append(f"Content-Range: bytes */{gift.size}")
+                    else:
+                        status, body = "206 Partial Content", body[first : last + 1]
+                        more.append(f"Content-Range: bytes {first}-{last}/{gift.size}")
+            elif gift and found and name == gift.id:
+                by, file = html.escape(gift.owner_name), f"/clip/{gift.id}{found[1]}"
+                title = f"{'A clip' if gift.what == 'clip' else 'A picture'} by {by}"
+                shown = f'<video src="{file}" controls autoplay muted playsinline loop></video>' if gift.what == "clip" else f'<img src="{file}" alt="">'
+                about = f'<meta property="og:title" content="{title}"><meta property="og:{"video" if gift.what == "clip" else "image"}" content="{self.web.site}{file}">'
+                status = "200 OK"
+                page = (
+                    f"{LINK_HEAD}<title>{title}</title>{about}{LINK_STYLE}<main>{shown}<p>{title}. This page ends by itself after a day.</p>"
+                    '<p><a href="https://github.com/chezz24133/pi-mc-launcher">Made with PiMC Launcher</a></p></main>'
+                )
+        if kind.startswith("text/"):
+            body = page.encode()
+            more.append("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; img-src 'self'; frame-ancestors 'none'")
+        lines = [f"HTTP/1.1 {status}", f"Content-Type: {kind}", f"Content-Length: {len(body)}", "Cache-Control: no-store", "Referrer-Policy: no-referrer"]
+        lines += ["X-Content-Type-Options: nosniff", "X-Robots-Tag: noindex", "Connection: close", *more]
+        writer.write(("\r\n".join(lines) + "\r\n\r\n").encode())
+        for at in range(0, 0 if only_head else len(body), 1 << 16):
+            piece = body[at : at + (1 << 16)]
+            while not self.link_rate.take(len(piece)):
+                await asyncio.sleep(0.05)
+            writer.write(piece)
+            await asyncio.wait_for(writer.drain(), 60)
 
     def do_gift_get(self, me: Connection, order: dict) -> None:
         gift = self.gifts.get(str(order.get("id")))
@@ -1501,14 +1612,21 @@ class FriendsServer:
             await socket.receive(30)  # they close it once they have everything
             return
         file = bytearray()
-        async with asyncio.timeout(60):
+        async with asyncio.timeout(180):
             while len(file) < gift.size:
                 kind, data = await socket.receive()
                 file += data if kind == ws.BINARY else b""
         if len(file) != gift.size:
             return socket.close("That is another file")
         gift.file = bytes(file)
-        self.gifts[gift.id] = gift
+        if gift.link:
+            if gift.kind() is None:
+                return socket.close("That is no picture or video")
+            self._add_link(gift)
+            for c in self._games(gift.owner):
+                c.send("shared_link", id=gift.id, name=gift.name, party=bool(gift.party))
+        else:
+            self.gifts[gift.id] = gift
         while sum(g.size for g in self.gifts.values()) > GIFT_FILES:
             del self.gifts[next(iter(self.gifts))]
         for member in gift.party:
@@ -1573,6 +1691,7 @@ class FriendsServer:
             world = None
         if world is None:
             world = self.worlds[me.player] = World(me)
+            me.send("hosted", link=f"{self.web.site}/world/{world.code}")
         was_public = world.public
         world.title = clean(order.get("title"), 40) or "World"
         world.version = clean(order.get("version"), 24)
@@ -1615,6 +1734,20 @@ class FriendsServer:
             raise Refused("Slow down a little.")
         me.send("mods", id=host, mods=world.mods if world.mods_told else None)
 
+    def do_knock(self, me: Connection, order: dict) -> None:
+        """Opened the link of a world. From now on it is shown to this player like the world of a friend."""
+        code = str(order.get("code"))
+        if not me.asks.take():
+            raise Refused("Slow down a little.")
+        world = next((w for w in self.worlds.values() if secrets.compare_digest(w.code.encode(), code.encode())), None)
+        if world is None or me.player != world.host.player and self.store.blocked(me.player, world.host.player):
+            raise Refused("This world is not open any more.")
+        if me.player != world.host.player and me.player not in world.guests:
+            world.guests.add(me.player)
+            self._touch(me.player)
+            world.host.send("note", text=f"{me.name} opened the link to your world")
+        me.send("knocked", id=world.host.player)
+
     def do_unhost(self, me: Connection, order: dict) -> None:
         world = self.worlds.get(me.player)
         if world and world.host is me:
@@ -1631,7 +1764,7 @@ class FriendsServer:
         host = world.host.player
         if player == host or self.store.blocked(player, host):
             return False
-        return world.public or host in self.store.friends(player) or self._trusts(player, host)
+        return world.public or player in world.guests or host in self.store.friends(player) or self._trusts(player, host)
 
     def do_visit(self, me: Connection, order: dict) -> None:
         """A guest's game wants one connection into a world."""

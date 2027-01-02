@@ -709,22 +709,31 @@ public final class Lobby {
         holder.piclient$face(Feature.FACES.on() ? Faces.look(figure.uuid, s.skin, doll.held() ? 0.55 + 0.45 * Math.sin(now / 9e7) : Call.loud(figure.uuid)) : null);
     }
 
+    private static final int SONG = 72; // as wide as the space between two players
+
     private static void tag(Canvas g, Font font, Theme theme, Figure figure, int x, int y) {
         Friends.Group group = Friends.state.group;
         boolean talks = Call.speaks(figure.id);
         boolean inVoice = group != null && group.voice.contains(figure.id);
         Call.Member member = Call.members().stream().filter(m -> m.id.equals(figure.id)).findFirst().orElse(null);
         String about = member != null && !(Emotes.isMe(figure.uuid) ? Call.mic : member.mic) ? "muted" : inVoice ? "in voice" : figure.status;
+        String song = Friends.state.party.stream().filter(p -> p.id.equals(figure.id) && p.song != null)
+                .map(p -> "\u266a " + p.song.title).findFirst().orElse("");
+        song = font.width(song) > SONG ? font.plainSubstrByWidth(song, SONG - font.width("\u2026")).strip() + "\u2026" : song;
         int width = font.width(figure.name);
-        int top = y - (about.isEmpty() ? 12 : 21);
-        int half = Math.max(width, font.width(about)) / 2 + 5;
-        g.fill(x - half, top, x + half, top + (about.isEmpty() ? 12 : 21), 0x90000000);
+        int tall = 12 + (about.isEmpty() ? 0 : 9) + (song.isEmpty() ? 0 : 10);
+        int top = y - tall;
+        int half = Math.max(Math.max(width, font.width(about)), font.width(song)) / 2 + 5;
+        g.fill(x - half, top, x + half, y, 0x90000000);
         if (talks) {
             g.fill(x - half, top, x + half, top + 1, theme.accent());
         }
         g.text(font, figure.name, x - width / 2, top + 2, talks ? theme.accent() : 0xFFFFFFFF, false);
         if (!about.isEmpty()) {
             g.text(font, about, x - font.width(about) / 2, top + 12, 0xFFB8B8B8, false);
+        }
+        if (!song.isEmpty()) {
+            g.text(font, song, x - font.width(song) / 2, y - 10, theme.accent(), false);
         }
     }
 

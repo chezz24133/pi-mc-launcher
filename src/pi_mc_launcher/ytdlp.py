@@ -158,12 +158,29 @@ def _passable(env: Dict[str, str]) -> Dict[str, str]:
     return {**env, **{name: os.pathsep.join(f for f in env[name].split(os.pathsep) if f and passable(f)) for name in names}}
 
 
+SEARCH = "ytsearch1:"
+
+
+def search(text: str, note: Callable[[str], None]) -> str:
+    """The page of the best match on YouTube. text: with SEARCH in front."""
+    words = " ".join(re.sub(r"[\x00-\x1f]", " ", text[len(SEARCH) :]).split())
+    if not words:
+        raise NoVideo("That song has no name")
+    note("Looking for the song…")
+    return _run(["--flat-playlist", "--print", "url"], SEARCH + words, note, "YouTube doesn't know that song")[0]
+
+
 def find(address: str, note: Callable[[str], None]) -> List[str]:
     """One address with everything, or one for the pictures and one for the sound."""
-    program = command(note)
     note("Looking for the video…")
+    return _run(["-f", WANTED, "-g"], address, note)[:2]
+
+
+def _run(wanted: List[str], address: str, note: Callable[[str], None], nothing: str = "No video found in that page") -> List[str]:
+    """The addresses it prints."""
+    program = command(note)
     runtimes = [part for name in ("deno", "node", "bun", "quickjs") if shutil.which(name) for part in ("--js-runtimes", name)]
-    options = ["--ignore-config", "--no-playlist", "--no-warnings", "--no-cache-dir", *runtimes, "-f", WANTED, "-g", "--", address]
+    options = ["--ignore-config", "--no-playlist", "--no-warnings", "--no-cache-dir", *runtimes, *wanted, "--", address]
     # Run by our own Python it needs our own settings; an installed one must not see them
     env = _passable(os.environ.copy() if len(program) > 1 else child_env())
     try:
@@ -177,5 +194,5 @@ def find(address: str, note: Callable[[str], None]) -> List[str]:
     if not lines:
         reason = next((line for line in reversed(done.stderr.splitlines()) if line.startswith("ERROR")), "")
         reason = re.sub(r"^ERROR:\s*(\[[^]]*\]\s*)?", "", reason).split("; please report")[0]
-        raise NoVideo(f"Can't play that page: {reason}"[:200] if reason else "No video found in that page")
-    return lines[:2]
+        raise NoVideo(f"Can't play that page: {reason}"[:200] if reason else nothing)
+    return lines

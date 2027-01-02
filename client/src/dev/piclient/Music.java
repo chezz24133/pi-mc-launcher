@@ -109,7 +109,8 @@ public final class Music {
     static void tick(Minecraft mc) {
         long time = System.nanoTime();
         boolean open = Compat.screen(mc) instanceof MusicScreen;
-        if (open || Feature.MUSIC.on() && mc.player != null) {
+        boolean share = Feature.SHARE_SONG.on() && Queue.possible && Friends.state.party.size() > 1;
+        if (open || Feature.MUSIC.on() && mc.player != null || share) {
             wanted = time;
         }
         boolean want = wanted != 0 && time - wanted < LINGER && possible();
@@ -124,10 +125,31 @@ public final class Music {
         if (song != null && song.playing) {
             played = time;
         }
+        tell(share && onHud(false) ? song : null, time);
         if (open && time - refreshed > 5_000_000_000L) {
             refreshed = time;
             order("refresh", null);
         }
+    }
+
+    private static String toldTitle = "";
+    private static long toldAt;
+
+    /** What your party gets to know. null: nothing. */
+    private static void tell(Song song, long time) {
+        String title = song == null ? "" : song.title;
+        String key = title.isBlank() ? "" : title + "\n" + song.artist;
+        if (key.equals(toldTitle) || !Queue.possible || time - toldAt < 5_000_000_000L) {
+            return;
+        }
+        toldTitle = key;
+        toldAt = time;
+        Friends.send("song", "title", title, "artist", title.isBlank() ? "" : song.artist);
+    }
+
+    /** The connection is gone, and with it what the server knew. */
+    static void forget() {
+        toldTitle = "";
     }
 
     private static void start() {

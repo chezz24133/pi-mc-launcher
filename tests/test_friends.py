@@ -584,6 +584,29 @@ class FriendsServerTest(unittest.TestCase):
         c.wait("error")
         self.assertFalse([m for m in c.seen if m["t"] == "ping"])  # she isn't in the party
 
+    def test_songs(self) -> None:
+        a, b, c = self.join("Ann", "game"), self.join("Bob", "game"), self.join("Cat", "game")
+        self.befriend(b, c)
+        self.party_of(a, b)
+        a.do("song", title="A §cSong\n", artist="Someone")
+        b.state(lambda s: any((p.get("song") or {}).get("title") == "A  cSong" or (p.get("song") or {}).get("title", "").startswith("A ") for p in s["party"]))
+        self.assertFalse([m for m in c.seen if "Someone" in str(m)])  # a friend, but not in the party
+        b.do("queue", to=a.id, title="Wish", artist="")  # not on the same server yet
+        b.wait("error")
+        for p in (a, b, c):
+            p.do("near", ids=[a.id, b.id, c.id])
+        a.wait("here", lambda m: b.id in m["ids"])
+        b.wait("here", lambda m: a.id in m["ids"])
+        b.do("queue", to=a.id, title="Wish", artist="Other")
+        got = a.wait("queue")
+        self.assertEqual((got["from"], got["name"], got["title"], got["artist"]), (b.id, "Bob", "Wish", "Other"))
+        c.do("queue", to=a.id, title="Stranger", artist="")
+        c.wait("error")
+        b.do("queue", to=a.id, title=" ", artist="")
+        b.wait("error")
+        a.do("song", title="")
+        b.state(lambda s: len(s["party"]) == 2 and not any(p.get("song") for p in s["party"]))
+
     def gift_file(self, secret: str, file: bytes = b"") -> bytes:
         line = WebSocketClient(f"ws://127.0.0.1:{self.port}/gift", "test")
         try:

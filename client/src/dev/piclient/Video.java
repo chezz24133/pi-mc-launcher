@@ -29,6 +29,8 @@ final class Video {
     private static final int NOTE = 3;
     static final int END = 4;
     private static final int TIME = 5;
+    private static final int ADDRESS = 6;
+    static final String SEARCH = "ytsearch1:"; // the best match on YouTube; media.py tells its address
     private static final int OFF = 900; // milliseconds apart from the others that nobody notices
     private static final long SETTLE = 6_000_000_000L; // nanoseconds until a jump shows its effect
     private static final int PIECE = 1920 * 4; // bytes of sound: 40 ms, two sides with 16 bits each
@@ -41,7 +43,7 @@ final class Video {
         final byte[] sound = new byte[PIECE];
         final Adpcm coder = new Adpcm();
         int filled;
-        final String address;
+        volatile String address;
         final String owner; // the player who shows it, or empty for your own
         final long number;
         volatile long at = -1; // milliseconds, as of `told`
@@ -121,6 +123,11 @@ final class Video {
         String whole = address.strip();
         whole = whole.contains("://") ? whole : "https://" + whole;
         start(new Show(whole, "", System.currentTimeMillis()), "-1");
+    }
+
+    /** See SEARCH. */
+    static void find(String search) {
+        start(new Show(search, "", System.currentTimeMillis()), "-1");
     }
 
     /** The video of another player, from where it is now. at: milliseconds, or -1 for live. */
@@ -222,6 +229,8 @@ final class Video {
                     } else if (kind == NOTE) {
                         String text = new String(data, StandardCharsets.UTF_8);
                         later(show, () -> tell(text));
+                    } else if (kind == ADDRESS) {
+                        show.address = new String(data, StandardCharsets.UTF_8); // what the others get to know
                     } else if (kind == TIME && size == 16) {
                         ByteBuffer times = ByteBuffer.wrap(data);
                         show.told = System.nanoTime();
@@ -245,6 +254,9 @@ final class Video {
             }
             stop();
             tell(why);
+            if (show.owner.isEmpty()) {
+                Queue.next();
+            }
         });
     }
 
@@ -348,6 +360,7 @@ final class Video {
             return;
         }
         if (mc.level == null) {
+            Queue.clear();
             stop();
             return;
         }

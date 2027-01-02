@@ -124,7 +124,8 @@ public final class FriendsScreen extends BaseScreen {
                         }
                     }), new Action("Chat", "", () -> openChat(Friends.PARTY)), order("Leave", "", "leave", p))
                             : leader ? List.of(order("Remove", "", "kick", p)) : List.of();
-                    rows.add(new Row(p.name + (p == s.party.getFirst() ? "  leader" : self ? "  you" : "  " + how(p)) + (talks ? ", in voice" : ""), false, actions));
+                    rows.add(new Row(p.name + (p == s.party.getFirst() ? "  leader" : self ? "  you" : "  " + how(p)) + (talks ? ", in voice" : "")
+                            + (p.song == null ? "" : "  \u266a " + p.song.title), false, actions));
                 }
                 for (Friends.Party p : s.parties) {
                     rows.add(new Row(p.name + "'s public party  " + p.members + "/" + p.most, false, List.of(new Action("Join",

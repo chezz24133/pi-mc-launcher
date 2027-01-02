@@ -27,7 +27,7 @@ from typing import Any, Callable, Deque, List, Optional, Tuple
 
 from . import USER_AGENT, ytdlp
 
-PICTURE, SOUND, NOTE, END, TIME = 1, 2, 3, 4, 5
+PICTURE, SOUND, NOTE, END, TIME, ADDRESS = 1, 2, 3, 4, 5, 6
 AHEAD = 0.6  # seconds that sound is ahead of the pictures. The game keeps that much in reserve, see Voice.java
 WIDTH, HEIGHT = 640, 360  # has to match Video.java
 CALL_WIDTH, CALL_HEIGHT = 320, 180
@@ -356,8 +356,12 @@ def play_for_game() -> int:
     lines = _lines()
     try:
         asked = time.monotonic()
-        address = check_address(next(lines, ""))
+        address = next(lines, "")
         second, _, shared = next(lines, "0").partition(" ")
+        if address.startswith(ytdlp.SEARCH) and not shared:
+            address = ytdlp.search(address, note)
+            out.put(ADDRESS, address.encode())
+        address = check_address(address)
         if shared:
             check_public(address)
         gst()

@@ -48,10 +48,16 @@ public final class Friends {
         String name = "";
         String status = "";
         String face = "";
+        Song song; // what this one in your party listens to, or null
 
         boolean online() {
             return !status.equals("offline");
         }
+    }
+
+    static final class Song {
+        String title = "";
+        String artist = "";
     }
 
     public static final class World {
@@ -217,6 +223,8 @@ public final class Friends {
                 goal = null;
                 emotes = false;
                 Pings.forget();
+                Queue.possible = false;
+                Music.forget();
                 Added.forget();
                 Emotes.forget();
                 Shared.forget();
@@ -263,6 +271,7 @@ public final class Friends {
                     emotes = message.has("emotes");
                     Pings.possible = message.has("pings");
                     Gifts.possible = message.has("gifts");
+                    Queue.possible = message.has("songs");
                     adopt = Settings.face.isEmpty();
                     if (!adopt) {
                         send("face", "face", Settings.face);
@@ -292,6 +301,7 @@ public final class Friends {
                 case "emote" -> Emotes.shown(uuid(text(message, "from")), text(message, "id"), message.get("age").getAsLong());
                 case "emote_want" -> Added.give(text(message, "id"), text(message, "ticket"));
                 case "emote_file" -> Added.take(mc, text(message, "id"), text(message, "ticket"));
+                case "queue" -> Queue.asked(text(message, "from"), text(message, "name"), text(message, "title"), text(message, "artist"));
                 case "ping" -> Pings.got(mc, message);
                 case "gift" -> shared(mc, message);
                 case "gift_want" -> Gifts.give(message.get("size").getAsInt(), text(message, "ticket"));

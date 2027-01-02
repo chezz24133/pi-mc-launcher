@@ -88,6 +88,7 @@ EMOTE_LINES = 8  # long ones that come in at once
 EMOTE_JOIN = 4.0  # seconds in which everyone who wants a long one has to be there
 EMOTE_FILES = 32 << 20  # bytes of them kept at once, in memory only
 EMOTE_RATE = (8_000_000, 600_000)  # bytes of them to everyone together: at once, then per second
+SONG = 100  # letters of a title or an artist
 PINGS = ("look", "chest", "danger")  # what a mark in the world says
 GIFTS = ("picture", "place")  # what players show to their party
 GIFT_FILE = 4 << 20
@@ -305,6 +306,9 @@ class Connection:
         self.emote_asks = Bucket(20, 1 / 3)  # for emotes that others added
         self.emote_gifts = Bucket(6, 1 / 20)  # files this game sent us
         self.pings = Bucket(6, 1)
+        self.song: Optional[dict] = None  # what plays on the phone or computer, for the party
+        self.songs = Bucket(6, 1 / 4)
+        self.wishes = Bucket(5, 1 / 5)  # songs for the screen of another one
         self.gifts = Bucket(4, 1 / 15)
         self.gift_asks = Bucket(20, 1 / 3)
 
@@ -528,7 +532,7 @@ class FriendsServer:
         if len(self.online[me.player]) >= MOST_PER_PLAYER:
             self.online[me.player][0].socket.close("Signed in somewhere else")
         self.online[me.player].append(me)
-        me.send("welcome", id=me.player, name=me.name, emotes=True, pings=True, gifts=True)
+        me.send("welcome", id=me.player, name=me.name, emotes=True, pings=True, gifts=True, songs=True)
         self._touch_circle(me.player)
         self._deliver(me)
         try:
@@ -662,7 +666,9 @@ class FriendsServer:
             "requests": people(self.store.ids("SELECT sender FROM requests WHERE receiver=?", player)),
             "sent": people(self.store.ids("SELECT receiver FROM requests WHERE sender=?", player)),
             "blocked": people(self.store.ids("SELECT b FROM blocks WHERE a=?", player)),
-            "party": [{**p, "status": self._status(p["id"]), "face": self.store.face(p["id"])} for p in people(party.members)]
+            "party": [
+                {**p, "status": self._status(p["id"]), "face": self.store.face(p["id"]), "song": self._song(p["id"])} for p in people(party.members)
+            ]
             if party
             else [],
             "group": {
@@ -694,6 +700,9 @@ class FriendsServer:
                 for w in near + far
             ],
         }
+
+    def _song(self, player: str) -> Optional[dict]:
+        return next((c.song for c in self.online.get(player, ()) if c.song), None)
 
     def _all_parties(self) -> List[Party]:
         return list({id(p): p for p in self.parties.values()}.values())
@@ -1428,6 +1437,30 @@ class FriendsServer:
         mark = {"kind": order["kind"], "name": me.name, "from": me.player, **{k: place[k] for k in ("in", "x", "y", "z")}}
         for c in (c for i in me.here.intersection(party.members) for c in self._games(i) if me.player in c.here):
             c.send("ping", **mark)
+
+    def do_song(self, me: Connection, order: dict) -> None:
+        """What this player listens to, for the party only and never stored. Without a title: nothing."""
+        if me.kind != "game":
+            raise Refused("Only the game shares songs.")
+        title = clean(order.get("title"), SONG)
+        if title and not me.songs.take():
+            return
+        me.song = {"title": title, "artist": clean(order.get("artist"), SONG)} if title else None
+        party = self.parties.get(me.player)
+        if party:
+            self._touch(*party.members)
+
+    def do_queue(self, me: Connection, order: dict) -> None:
+        """Wishes a song for the screen of someone in the party, on the same Minecraft server."""
+        to, title, party = str(order.get("to")), clean(order.get("title"), SONG), self.parties.get(me.player)
+        if me.kind != "game" or not title:
+            raise Refused("That is no song.")
+        if party is None or to not in party.members or to not in me.here:
+            raise Refused("That screen is not there any more.")
+        if not me.wishes.take():
+            raise Refused("Wait a moment before you add more songs.")
+        for c in (c for c in self._games(to) if me.player in c.here):
+            c.send("queue", **{"from": me.player}, name=me.name, title=title, artist=clean(order.get("artist"), SONG))
 
     def do_gift(self, me: Connection, order: dict) -> None:
         """Wants to show something to the party. Its file comes through /gift."""

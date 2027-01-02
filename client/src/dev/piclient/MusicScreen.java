@@ -11,6 +11,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 public final class MusicScreen extends BaseScreen {
     private static final int W = 260;
     private static final int H = 164;
+    private static final int ROW = 17;
     private static final int COVER = 64;
     private static final int BAR = 12; // the height you can click
     private static final long EVERY = 100_000_000L; // between two orders while you drag
@@ -36,8 +37,61 @@ public final class MusicScreen extends BaseScreen {
         return (width - W) / 2 + 8;
     }
 
+    /** Who in your party shares what they hear. */
+    private List<Friends.Person> others() {
+        return Friends.state.party.stream().filter(p -> p.song != null && !p.id.equals(Friends.me)).limit(Math.clamp((height - H - 8) / ROW, 0, 4)).toList();
+    }
+
+    private int tall() {
+        int rows = others().size();
+        return H + (rows == 0 ? 0 : rows * ROW + 4);
+    }
+
+    /** They put a song onto a screen in the world. */
+    private List<Button> screenButtons() {
+        List<Button> list = new ArrayList<>();
+        if (minecraft.player == null || !Video.possible()) {
+            return list;
+        }
+        String host = Queue.host(minecraft);
+        String about = !host.isEmpty() ? "After what " + Shared.name(host) + " plays" : Video.on() && Video.owner().isEmpty() ? "After what your screen plays" : "On your screen, from YouTube";
+        String label = !host.isEmpty() || Video.on() && Video.owner().isEmpty() ? "Add to queue" : "Play on screen";
+        int w = font.width(label) + 12;
+        int right = left() + inner();
+        Music.Song song = Music.now();
+        if (song != null && !song.title.isBlank()) {
+            Button other = players();
+            list.add(new Button((other == null ? right : other.x() - 4) - w, top() + 4, w, 14, label, false, about, () -> Queue.play(minecraft, song.title, song.artist)));
+        }
+        List<Friends.Person> others = others();
+        for (int i = 0; i < others.size(); i++) {
+            Friends.Song theirs = others.get(i).song;
+            list.add(new Button(right - w, top() + H + i * ROW, w, 14, label, false, about, () -> Queue.play(minecraft, theirs.title, theirs.artist)));
+        }
+        return list;
+    }
+
+    private String drawOthers(Canvas g, int mx, int my) {
+        Theme theme = Settings.theme;
+        String about = "";
+        int room = inner();
+        for (Button b : screenButtons()) {
+            boolean hover = b.has(mx, my);
+            b.draw(g, font, hover);
+            about = hover ? b.about() : about;
+            room = inner() - b.w() - 6;
+        }
+        List<Friends.Person> others = others();
+        for (int i = 0; i < others.size(); i++) {
+            Friends.Person p = others.get(i);
+            String text = p.name + ": " + p.song.title + (p.song.artist.isEmpty() ? "" : ", " + p.song.artist);
+            g.text(font, font.plainSubstrByWidth(text, room), left(), top() + H + i * ROW + 3, theme.text(), false);
+        }
+        return about;
+    }
+
     private int top() {
-        return (height - H) / 2;
+        return (height - tall()) / 2;
     }
 
     private int inner() {
@@ -117,8 +171,9 @@ public final class MusicScreen extends BaseScreen {
         Theme theme = Settings.theme;
         int x = left();
         int y = top();
-        g.fill(x - 8, y, x - 8 + W, y + H, theme.panel());
-        g.outline(x - 8, y, W, H, theme.border());
+        g.fill(x - 8, y, x - 8 + W, y + tall(), theme.panel());
+        g.outline(x - 8, y, W, tall(), theme.border());
+        String about = drawOthers(g, mx, my);
         g.text(font, "Music", x, y + 7, theme.accent(), false);
         Music.Song song = Music.now();
         if (song == null) {
@@ -133,7 +188,6 @@ public final class MusicScreen extends BaseScreen {
             }
             return;
         }
-        String about = "";
         Button other = players();
         if (other != null) {
             other.draw(g, font, other.has(mx, my));
@@ -206,6 +260,14 @@ public final class MusicScreen extends BaseScreen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         Music.Song song = Music.now();
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            for (Button b : screenButtons()) {
+                if (b.has(event.x(), event.y())) {
+                    b.click().run();
+                    return true;
+                }
+            }
+        }
         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && song != null) {
             for (Slider slider : Slider.values()) {
                 if (over(slider, event.x(), event.y())) {

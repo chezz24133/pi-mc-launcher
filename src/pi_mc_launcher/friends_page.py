@@ -22,6 +22,12 @@ STATUS = {"hosting": "Hosting a world", "game": "In the game", "launcher": "In t
 LONGEST_CHAT = 500
 
 
+def _hears(person: Dict[str, Any]) -> str:
+    """What someone in the party listens to, if they share it."""
+    song = person.get("song") or {}
+    return f" • ♪ {song['title']}" + (f", {song['artist']}" if song.get("artist") else "") if song.get("title") else ""
+
+
 class FriendsPage(Gtk.Stack):
     def __init__(self, win: "PiMcLauncherWindow") -> None:
         super().__init__()
@@ -288,7 +294,7 @@ class FriendsPage(Gtk.Stack):
             actions = [_order("Leave", "leave", p)] if mine else [_order("Remove", "kick", p)] if leads else []
             if not mine and not group.get("public") and not self.call.busy(p["id"]) and all(f["id"] != p["id"] for f in state.get("friends", [])):
                 actions.insert(0, ("Call", lambda who=p["id"]: self.call.call(who)))
-            self._row(people, p["name"], "Party" + (" leader" if i == 0 else "") + (" • in voice" if p["id"] in voice else ""), *actions)
+            self._row(people, p["name"], "Party" + (" leader" if i == 0 else "") + (" • in voice" if p["id"] in voice else "") + _hears(p), *actions)
         members = {p["id"] for p in party}
         for p in state.get("friends", []):
             actions = []

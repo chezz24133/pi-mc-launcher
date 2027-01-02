@@ -120,6 +120,12 @@ public final class CallScreen extends BaseScreen {
                     offered() != null ? "The video that " + Shared.name(offered().from) + " shows, from " + site(offered().video.url)
                             + (Shared.strange(offered().video.url) ? ". That site sees your internet address" : "")
                             : "YouTube, a video, live stream or radio, on your screens", this::playOrStop));
+            if (!Queue.waiting().isEmpty()) {
+                list.add(new Button(x + w - 50 - GAP - 40, y + 44, 40, ROW, "Skip", false, "Next: " + Queue.waiting().getFirst().name(), () -> {
+                    Video.stop();
+                    Queue.next();
+                }));
+            }
             int third = (w - 2 * GAP) / 3;
             list.add(new Button(x, y + 66, third, ROW, Props.camera(minecraft) == null ? "Put camera" : "Move camera", false,
                     "Here, and it films what you see right now", () -> {
@@ -131,6 +137,7 @@ public final class CallScreen extends BaseScreen {
                 onClose();
             }));
             list.add(new Button(x + 2 * (third + GAP), y + 66, third, ROW, "Remove both", false, "Takes away the camera and all " + Props.screens() + " screens", () -> {
+                Queue.clear();
                 if (Video.owner().isEmpty()) {
                     Video.stop();
                 }
@@ -161,6 +168,7 @@ public final class CallScreen extends BaseScreen {
             if (!Video.owner().isEmpty()) {
                 Shared.leave(Video.owner(), Video.number());
             }
+            Queue.clear();
             Video.stop();
         } else if (!Video.possible()) {
             PiClient.flash("Start the game with PiMC Launcher 1.13 or newer to play videos", 5);
@@ -177,6 +185,9 @@ public final class CallScreen extends BaseScreen {
     }
 
     private String hint() {
+        if (!Queue.waiting().isEmpty()) {
+            return Queue.waiting().size() + " waiting. Next: " + Queue.waiting().getFirst().name();
+        }
         Shared.Player p = offered();
         return p == null ? "Paste a YouTube, video or stream address"
                 : Shared.name(p.from) + "'s video is on " + site(p.video.url) + (Shared.strange(p.video.url) ? ", which sees your address" : "");
@@ -208,7 +219,7 @@ public final class CallScreen extends BaseScreen {
     }
 
     private int boxW() {
-        return inner() - 50 - GAP;
+        return inner() - 50 - GAP - (Queue.waiting().isEmpty() ? 0 : 40 + GAP);
     }
 
     private void drawBox(Canvas g, Theme theme) {

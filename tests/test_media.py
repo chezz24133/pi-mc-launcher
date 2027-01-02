@@ -137,6 +137,18 @@ class YtDlp(unittest.TestCase):
             with answer("", "ERROR: [youtube] abc: Private video"), self.assertRaisesRegex(ytdlp.NoVideo, "Private video"):
                 ytdlp.find("https://example.org/", lambda text: None)
 
+    @unittest.skipIf(sys.platform == "win32", "needs a shell script")
+    def test_a_song_by_its_name(self) -> None:
+        program = self.mine.parents[1] / "yt-dlp"
+        program.write_text('#!/bin/sh\nfor last; do :; done\n[ "$last" = "ytsearch1:Some One A Song" ] && echo https://www.youtube.com/watch?v=x\n')
+        program.chmod(0o755)
+        with mock.patch.object(ytdlp, "command", return_value=[str(program)]):
+            self.assertEqual(ytdlp.search("ytsearch1:Some One\x00  A Song", lambda text: None), "https://www.youtube.com/watch?v=x")
+            with self.assertRaisesRegex(ytdlp.NoVideo, "doesn't know"):
+                ytdlp.search("ytsearch1:other", lambda text: None)
+            with self.assertRaisesRegex(ytdlp.NoVideo, "no name"):
+                ytdlp.search("ytsearch1: ", lambda text: None)
+
     def test_folders_that_windows_does_not_follow(self) -> None:
         real = os.path.realpath
 

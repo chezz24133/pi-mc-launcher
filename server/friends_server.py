@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "src" / "pi_mc_launcher")]
+sys.path[:0] = [str(HERE), str(HERE.parent / "src" / "pi_mc_launcher" / "core")]
 import dev_menu  # noqa: E402
 import website  # noqa: E402
 import websocket as ws  # noqa: E402  (next to this file when installed)

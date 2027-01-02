@@ -44,20 +44,20 @@ jobs:
       - name: Try every emote
         run: |
           javac --release 21 -proc:none -cp "$(ls build/client-cache/joml-1*.jar | head -1)" -d build/emotes \
-            client/src/dev/piclient/{Pose,Joint,Hand,Tune,Emote}.java tests/EmoteCheck.java
+            client/src/dev/piclient/{Pose,Joint,Hand,Tune,Emote}.java tests/java/dev/piclient/EmoteCheck.java
           java -Djava.awt.headless=true -cp "$(ls build/client-cache/joml-1*.jar | head -1):build/emotes" dev.piclient.EmoteCheck
       - name: Try the .piemote files of the guide, and broken ones
         run: |
           cmp docs/examples/my-emote.piemote client/resources/assets/piclient/my-emote.piemote
           jars="$(ls build/client-cache/joml-1*.jar | head -1):build/client-cache/gson-2.13.2.jar"
           javac --release 21 -proc:none -cp "$jars" -d build/piemotes \
-            client/src/dev/piclient/{Pose,Joint,Hand,Tune,Emote,Adpcm,Sound,PiEmote}.java tests/{EmoteCheck,PiEmoteCheck,PiEmotePictures,PiEmotePoses}.java
+            client/src/dev/piclient/{Pose,Joint,Hand,Tune,Emote,Adpcm,Sound,PiEmote}.java tests/java/dev/piclient/{EmoteCheck,PiEmoteCheck,PiEmotePictures,PiEmotePoses}.java
           java -Djava.awt.headless=true -cp "$jars:build/piemotes" dev.piclient.PiEmoteCheck docs/examples/*.piemote
           java -cp "$jars:build/piemotes" dev.piclient.PiEmotePoses tests/data/everything.piemote docs/examples/*.piemote | cmp - tests/data/poses.txt
       - name: Throw the players of the lobby around
         run: |
           javac --release 21 -proc:none -cp "$(ls build/client-cache/joml-1*.jar | head -1)" -d build/lobby \
-            client/src/dev/piclient/{Pose,Ragdoll,Doll,Face}.java tests/LobbyCheck.java
+            client/src/dev/piclient/{Pose,Ragdoll,Doll,Face}.java tests/java/dev/piclient/LobbyCheck.java
           java -Djava.awt.headless=true -cp "$(ls build/client-cache/joml-1*.jar | head -1):build/lobby" dev.piclient.LobbyCheck
       - uses: actions/upload-artifact@v7
         with:
@@ -104,11 +104,11 @@ jobs:
           path: dist/*
           if-no-files-found: error
       - name: Unit tests
-        run: xvfb-run -a python3 -m unittest discover -s tests
+        run: xvfb-run -a python3 -m unittest discover -s tests/unit
       - name: Use the emote window
-        run: timeout 120 xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/emote_window.py emote-window
+        run: timeout 120 xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/screens/emote_window.py emote-window
       - name: Use the Friends page
-        run: timeout 120 xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/friends_window.py friends-window
+        run: timeout 120 xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/screens/friends_window.py friends-window
 
   build-windows:
     name: build for Windows x86_64
@@ -152,7 +152,7 @@ jobs:
         shell: pwsh
         env:
           MSYSTEM: ""
-        run: '& "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin\python.exe" -m unittest discover -s tests'
+        run: '& "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin\python.exe" -m unittest discover -s tests/unit'
       - name: Collect a software OpenGL for the game test
         if: github.event_name == 'workflow_dispatch'
         shell: msys2 {0}
@@ -245,7 +245,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 imagemagick
           chmod +x files/packages-x86_64/*.AppImage
-          xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/game_check.py linux.png "$PWD"/files/packages-x86_64/*.AppImage
+          xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/games/game_check.py linux.png "$PWD"/files/packages-x86_64/*.AppImage
       - name: Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -297,7 +297,7 @@ jobs:
           paplay --device=voice tone.wav &
           pactl set-default-sink speakers
           pactl set-default-source voice.monitor
-          python3 -u tests/${{ matrix.what }}.py ${{ matrix.mc }} shots ${{ matrix.mods }}
+          python3 -u tests/games/${{ matrix.what }}.py ${{ matrix.mc }} shots ${{ matrix.mods }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -313,7 +313,7 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-gi python3-cryptography gir1.2-gstreamer-1.0
-          /usr/bin/python3 -u tests/website_in_browser.py shots
+          /usr/bin/python3 -u tests/screens/website_in_browser.py shots
       - uses: actions/upload-artifact@v7
         if: always()
         with:

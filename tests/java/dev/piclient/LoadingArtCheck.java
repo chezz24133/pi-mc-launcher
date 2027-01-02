@@ -2,7 +2,7 @@ package dev.piclient;
 
 import java.util.Locale;
 
-/** Prints what each animation draws, for tests/test_loading_art.py. */
+/** Prints what each animation draws, for tests/unit/test_loading_art.py. */
 public final class LoadingArtCheck {
     public static void main(String[] args) {
         StringBuilder out = new StringBuilder();

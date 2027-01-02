@@ -110,8 +110,10 @@ def main() -> None:
     package = code / "src/pi_mc_launcher"
     package.mkdir(parents=True)
     shutil.copy(ROOT / "launcher.py", code)
-    for source in (ROOT / "src/pi_mc_launcher").glob("*.py"):
-        shutil.copy(source, package)
+    for source in (ROOT / "src/pi_mc_launcher").rglob("*.py"):
+        target = package / source.relative_to(ROOT / "src/pi_mc_launcher")
+        target.parent.mkdir(exist_ok=True)
+        shutil.copy(source, target)
     for jar in ("pi-client-mc26.jar", "pi-client-mc1.21.11.jar"):
         shutil.copy(ROOT / "src/pi_mc_launcher" / jar, package)
     init = re.sub(r"^__version__ = .*", f'__version__ = "{version}"', init, flags=re.M)

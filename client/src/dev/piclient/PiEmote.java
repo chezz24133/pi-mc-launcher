@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 
 /**
  * An emote that someone made: a .piemote file, and maybe a sound. docs/piemote.md explains the file to its authors. It can
- * also come from another player, so everything in it is checked. Knows nothing about the game, see tests/PiEmoteCheck.java.
+ * also come from another player, so everything in it is checked. Knows nothing about the game, see tests/java/dev/piclient/PiEmoteCheck.java.
  */
 final class PiEmote {
     static final int RATE = 32_000;

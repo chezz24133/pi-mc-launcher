@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 /**
  * Where eyes, brows and mouth are on the 8x8 pixels in front of a player's head, and how they move. Found in the skin, or
- * made in the face editor. Knows nothing about the game, so tests/LobbyCheck.java can try it out alone.
+ * made in the face editor. Knows nothing about the game, so tests/java/dev/piclient/LobbyCheck.java can try it out alone.
  */
 public final class Face {
     static final int SIZE = 8;

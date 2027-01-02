@@ -19,7 +19,7 @@ from PIL import Image, ImageFilter  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "client/resources/shaderpack/assets/piclient/textures/loading"
 sys.path.insert(0, str(ROOT / "src"))
-from pi_mc_launcher.loading_art import HIGH, PAD, PARTS, WIDE  # noqa: E402
+from pi_mc_launcher.game.loading_art import HIGH, PAD, PARTS, WIDE  # noqa: E402
 
 
 def logo(edge: str, top: str, left: str, right: str, left_grass: str, right_grass: str, mark: str) -> str:

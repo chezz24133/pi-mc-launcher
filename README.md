@@ -116,7 +116,7 @@ On Linux the disk also serves the game earlier or later. This uses systemd and R
 
 Except with Low, the launcher also keeps the game out of swap if your computer has plenty of memory for it. A game that is partly in swap stands still again and again. If yours stutters, look for `Stutter:` in the game's log: once a minute it says how long the game waited for memory, for the processor and for Java to clean up (the first two on Linux only).
 
-**Hyper Drive** (Linux) is Highest plus what only root can do: the processor and, where possible, the graphics chip stay at full speed, the game's threads go before everything else in it, and if memory runs out, other programs are closed first. Your desktop asks for your password each time a game starts with it. Without the password you get Highest. A small helper ([hyper.py](src/pi_mc_launcher/hyper.py)) runs as root while you play and puts everything back when the game ends, when you pick another level, or when the launcher closes. It does not overclock, and the Pi still protects itself from heat, but it gets warmer: use a cooler. The game itself never runs as root.
+**Hyper Drive** (Linux) is Highest plus what only root can do: the processor and, where possible, the graphics chip stay at full speed, the game's threads go before everything else in it, and if memory runs out, other programs are closed first. Your desktop asks for your password each time a game starts with it. Without the password you get Highest. A small helper ([hyper.py](src/pi_mc_launcher/core/hyper.py)) runs as root while you play and puts everything back when the game ends, when you pick another level, or when the launcher closes. It does not overclock, and the Pi still protects itself from heat, but it gets warmer: use a cooler. The game itself never runs as root.
 
 **Hyper Drive on Windows** needs no password. While you play, it switches to the High performance power plan (or the Best performance mode on laptops without that plan) and keeps Windows from slowing the game down to save power. Your own plan comes back when the game ends or the launcher closes. If the launcher is killed, the plan comes back the next time you open it.
 
@@ -329,8 +329,21 @@ If `config.json` gets damaged, the launcher loads the last good copy (`config.js
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests
+python3 -m unittest discover -s tests/unit
 ```
+
+Where things are in `src/pi_mc_launcher`:
+
+| Folder | What is in it |
+| --- | --- |
+| `core` | Settings, accounts, updates, the computer and its processes |
+| `game` | Getting, starting and looking after Minecraft |
+| `content` | Mods, packs, worlds, emotes and their copies |
+| `social` | Friends, calls, their encryption, and Discord |
+| `multimedia` | Sound, video, music and the webcam |
+| `ui` | Everything with a window |
+
+And in `tests`: `unit` needs nothing but Python, `games` plays real Minecraft, `screens` uses the launcher's windows and the website, `java` checks parts of the mod, and `helpers` stand in for Mojang, music players and the web.
 
 ## Releases
 

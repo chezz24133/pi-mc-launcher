@@ -13,13 +13,13 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from pi_mc_launcher import __version__  # noqa: E402
-from pi_mc_launcher.bundle import setup  # noqa: E402
-from pi_mc_launcher.gui import launch_gui  # noqa: E402
+from pi_mc_launcher.core.bundle import setup  # noqa: E402
+from pi_mc_launcher.ui.gui import launch_gui  # noqa: E402
 
 
 def main() -> int:
     if sys.argv[1:2] == ["--yt-dlp"]:  # all that follows is for yt-dlp
-        from pi_mc_launcher.ytdlp import run
+        from pi_mc_launcher.multimedia.ytdlp import run
 
         return run(sys.argv[2:])
     parser = argparse.ArgumentParser(prog="launcher.py", description="PiMC Launcher")
@@ -45,51 +45,51 @@ def main() -> int:
     args = parser.parse_args()
     setup()
     if args.play:
-        from pi_mc_launcher.media import play_for_game
+        from pi_mc_launcher.multimedia.media import play_for_game
 
         return play_for_game()
     if args.emote_sound:
-        from pi_mc_launcher.media import emote_sound_for_game
+        from pi_mc_launcher.multimedia.media import emote_sound_for_game
 
         return emote_sound_for_game()
     if args.clip:
-        from pi_mc_launcher.media import clip_for_game
+        from pi_mc_launcher.multimedia.media import clip_for_game
 
         return clip_for_game()
     if args.music:
-        from pi_mc_launcher.music import for_game
+        from pi_mc_launcher.multimedia.music import for_game
 
         return for_game()
     if args.webcam:
-        from pi_mc_launcher.webcam import for_game as film
+        from pi_mc_launcher.multimedia.webcam import for_game as film
 
         return film()
     if args.priority:
-        from pi_mc_launcher.priority import look_after
+        from pi_mc_launcher.core.priority import look_after
 
         pid, level, gamemode = args.priority.split(":")
         return look_after(int(pid), level, gamemode == "1")
     if args.discord:
-        from pi_mc_launcher.discord_status import look_after as show_on_discord
+        from pi_mc_launcher.social.discord_status import look_after as show_on_discord
 
         return show_on_discord(args.discord, args.log)
     if args.after_game:
-        from pi_mc_launcher.after_game import look_after as finish
+        from pi_mc_launcher.game.after_game import look_after as finish
 
         return finish(args.after_game)
     if args.loading:
-        from pi_mc_launcher.loading_window import show
+        from pi_mc_launcher.ui.loading_window import show
 
         return show(int(args.loading), args.log)
     if args.self_test:
-        from pi_mc_launcher.selftest import run
+        from pi_mc_launcher.ui.selftest import run
 
         return run()
     order = {"do": "join", "player": args.join} if args.join else {}
     if args.join_server:
         order = {"do": "server", "address": args.join_server, "mods": args.mods}
     if args.link:
-        from pi_mc_launcher.discord_status import link_order
+        from pi_mc_launcher.social.discord_status import link_order
 
         order = link_order(args.link)
     return launch_gui(launch_profile=args.launch, background=args.background, quit_running=args.quit, order=order)

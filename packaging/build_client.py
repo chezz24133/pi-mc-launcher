@@ -22,7 +22,7 @@ from threading import Lock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from pi_mc_launcher import __version__  # noqa: E402
-from pi_mc_launcher.mojang import download_file, fetch_json  # noqa: E402
+from pi_mc_launcher.game.mojang import download_file, fetch_json  # noqa: E402
 
 CLIENT = ROOT / "client"
 # name: also the folder with the code that only fits these versions; versions: what to compile against. One jar serves

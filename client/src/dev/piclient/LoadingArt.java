@@ -1,8 +1,8 @@
 package dev.piclient;
 
 /**
- * The loading animations, drawn as boxes and parts of one picture. The same as in src/pi_mc_launcher/loading_art.py, where more is
- * said about them; tests/test_loading_art.py compares both. All places are those of a drawing that is 640 wide and 360 high.
+ * The loading animations, drawn as boxes and parts of one picture. The same as in src/pi_mc_launcher/game/loading_art.py, where more is
+ * said about them; tests/unit/test_loading_art.py compares both. All places are those of a drawing that is 640 wide and 360 high.
  */
 public final class LoadingArt {
     /** A part of the picture, then the corner and the two sides of where it goes, then the color. */

@@ -2,7 +2,7 @@ package dev.piclient;
 
 /**
  * One player on the title screen, who can be picked up and thrown. Distances are in blocks, right and up are positive, the
- * floor is at 0. Knows nothing about the game, so tests/LobbyCheck.java can try it out alone.
+ * floor is at 0. Knows nothing about the game, so tests/java/dev/piclient/LobbyCheck.java can try it out alone.
  */
 final class Doll {
     static final double TALL = 1.8;

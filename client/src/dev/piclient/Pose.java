@@ -6,7 +6,7 @@ import org.joml.Vector3f;
 
 /**
  * How a player stands during an emote. Angles are in radians and distances in pixels, 16 to a block. Knows nothing about
- * the game, so tests/EmoteCheck.java can try it out alone.
+ * the game, so tests/java/dev/piclient/EmoteCheck.java can try it out alone.
  */
 public final class Pose {
     static final int ROOT = 0;

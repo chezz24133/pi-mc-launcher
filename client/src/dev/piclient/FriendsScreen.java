@@ -3,6 +3,7 @@ package dev.piclient;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -133,7 +134,20 @@ public final class FriendsScreen extends BaseScreen {
             case WORLDS -> {
                 if (Friends.hosting) {
                     for (Friends.Person p : Friends.guests(minecraft)) {
-                        rows.add(new Row(p.name + " is in your world", false, List.of(
+                        UUID id = Friends.uuid(p.id);
+                        if (more.equals(p.id)) {
+                            List<Action> roles = new ArrayList<>(List.of(new Action("Back", "", () -> more = "")));
+                            for (Guests.Role role : Guests.Role.values()) {
+                                roles.add(new Action(role.title, role.about, () -> {
+                                    Guests.role(minecraft, id, role);
+                                    more = "";
+                                }));
+                            }
+                            rows.add(new Row(p.name, false, roles));
+                            continue;
+                        }
+                        rows.add(new Row(p.name, false, List.of(
+                                new Action(Guests.role(id).title + "…", "What they may do. " + Guests.role(id).about, () -> more = p.id),
                                 new Action("Kick", "They can come back while they see your world", () -> Friends.kick(minecraft, p)),
                                 new Action("Block", "They can't see you or your worlds any more", () -> {
                                     Friends.send("block", "id", p.id);
@@ -255,7 +269,8 @@ public final class FriendsScreen extends BaseScreen {
         }
         if (tab == Tab.WORLDS && minecraft.level != null && minecraft.getSingleplayerServer() != null) {
             int half = (w - GAP) / 2;
-            list.add(new Button(x, top() + 48, half, ROW, Friends.hosting ? "Stop hosting" : "Host this world", Friends.hosting,
+            int part = (w - 2 * GAP) / 3;
+            list.add(new Button(x, top() + 48, Friends.hosting ? part : half, ROW, Friends.hosting ? "Stop hosting" : "Host this world", Friends.hosting,
                     Friends.hosting ? "Everyone else has to leave" : "Friends and your party can join", () -> {
                 if (Friends.hosting) {
                     Friends.stopHosting(minecraft);
@@ -264,8 +279,10 @@ public final class FriendsScreen extends BaseScreen {
                 }
             }));
             if (Friends.hosting) {
-                list.add(new Button(x + half + GAP, top() + 48, half, ROW, "Public", true, null, 0, Friends.open,
+                list.add(new Button(x + part + GAP, top() + 48, part, ROW, "Public", true, null, 0, Friends.open,
                         "On: every player here can see and join it. Strangers too", () -> Friends.open = !Friends.open));
+                list.add(new Button(x + 2 * (part + GAP), top() + 48, part, ROW, "New: " + Settings.newGuests.title, false,
+                        "Whoever joins is that first. " + Settings.newGuests.about, Guests::nextForNew));
             }
         }
         if (tab == Tab.CHAT) {
@@ -279,6 +296,10 @@ public final class FriendsScreen extends BaseScreen {
                 String id = chats.get(i);
                 String title = font.plainSubstrByWidth(nameOf(id) + (Friends.UNREAD.contains(id) ? " *" : ""), 72);
                 list.add(new Button(x, top() + 48 + i * (ROW + 2), 80, ROW, title, id.equals(chat), "", () -> openChat(id)));
+            }
+            if (chat.equals(Friends.PARTY)) {
+                list.add(new Button(x + w - 78, top() + panelH() - 18 - ROW, 78, ROW, "Show a picture", false, "Of the game behind this. Your party can open it for half an hour",
+                        this::showPicture));
             }
             return list;
         }
@@ -294,6 +315,16 @@ public final class FriendsScreen extends BaseScreen {
             }
         }
         return list;
+    }
+
+    /** Without this window in it. */
+    private void showPicture() {
+        if (!Gifts.problem().isEmpty()) {
+            Friends.notice(Gifts.problem());
+            return;
+        }
+        Compat.setScreen(minecraft, null);
+        Gifts.soon();
     }
 
     private void enter() {
@@ -376,26 +407,45 @@ public final class FriendsScreen extends BaseScreen {
             g.text(font, "Add a friend to write to them", x, top() + 53, theme.quietText(), false);
             return;
         }
-        box(g, theme, x, boxY, w, "Write to " + nameOf(chat));
-        List<String> lines = new ArrayList<>();
-        for (Friends.Line line : Friends.CHATS.getOrDefault(chat, List.of())) {
-            String rest = line.from() + ": " + line.text();
-            while (!rest.isEmpty()) {
-                String part = font.plainSubstrByWidth(rest, w);
-                int space = part.length() < rest.length() ? part.lastIndexOf(' ') : -1;
-                part = space > 0 ? part.substring(0, space + 1) : part.isEmpty() ? rest : part;
-                lines.add(part);
-                rest = rest.substring(part.length());
-            }
-        }
+        box(g, theme, x, boxY, chat.equals(Friends.PARTY) ? w - 82 : w, "Write to " + nameOf(chat));
+        List<ChatLine> lines = chatLines();
         int fit = (boxY - top() - 50) / 10;
         scroll = Math.clamp(scroll, 0, Math.max(0, lines.size() - fit));
         int end = lines.size() - scroll;
         int y = boxY - 12;
         for (int i = end - 1; i >= Math.max(0, end - fit); i--) {
-            g.text(font, lines.get(i), x, y, theme.text(), false);
+            g.text(font, lines.get(i).text, x, y, lines.get(i).gift == null ? theme.text() : theme.accent(), false);
             y -= 10;
         }
+    }
+
+    private record ChatLine(String text, Gifts.Gift gift) {}
+
+    private List<ChatLine> chatLines() {
+        int w = inner() - 88;
+        List<ChatLine> lines = new ArrayList<>();
+        for (Friends.Line line : Friends.CHATS.getOrDefault(chat, List.of())) {
+            String rest = line.gift() == null ? line.from() + ": " + line.text() : line.from() + " " + line.text() + ". Click to open it";
+            while (!rest.isEmpty()) {
+                String part = font.plainSubstrByWidth(rest, w);
+                int space = part.length() < rest.length() ? part.lastIndexOf(' ') : -1;
+                part = space > 0 ? part.substring(0, space + 1) : part.isEmpty() ? rest : part;
+                lines.add(new ChatLine(part, line.gift()));
+                rest = rest.substring(part.length());
+            }
+        }
+        return lines;
+    }
+
+    /** What is written there can be opened, or null. */
+    private Gifts.Gift gift(double mx, double my) {
+        int boxY = top() + panelH() - 18 - ROW;
+        if (tab != Tab.CHAT || mx < left() + 88 || mx >= left() + inner() || my >= boxY - 2 || my < top() + 48) {
+            return null;
+        }
+        List<ChatLine> lines = chatLines();
+        int i = lines.size() - scroll - 1 - (int) ((boxY - 3 - my) / 10);
+        return i >= 0 && i < lines.size() ? lines.get(i).gift : null;
     }
 
     private void box(Canvas g, Theme theme, int x, int y, int w, String hint) {
@@ -423,6 +473,11 @@ public final class FriendsScreen extends BaseScreen {
                     b.click().run();
                     return true;
                 }
+            }
+            Gifts.Gift gift = gift(event.x(), event.y());
+            if (gift != null) {
+                Gifts.open(gift, this);
+                return true;
             }
             boolean box = tab == Tab.FRIENDS && event.y() >= top() + 48 && event.y() < top() + 48 + ROW;
             setTyping(Feature.FRIENDS.on() && (box || tab == Tab.CHAT));

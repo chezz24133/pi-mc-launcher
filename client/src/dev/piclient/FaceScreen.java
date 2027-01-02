@@ -106,6 +106,12 @@ public final class FaceScreen extends BaseScreen {
         if (face == null) {
             return list;
         }
+        for (int i = 0; i < Settings.FACES.length; i++) {
+            boolean free = Settings.FACES[i].isEmpty();
+            int at = i;
+            list.add(new Button(slotX(i), top() + 4, 14, 14, free ? "+" : String.valueOf(i + 1), !free && Settings.FACES[i].equals(face.text()),
+                    free ? "Keeps this face here" : "Wear this face. Right click to forget it", () -> keepOrWear(at)));
+        }
         int toolW = (GRID - 2) / 2;
         for (int i = 0; i < TOOLS.length; i++) {
             int to = i;
@@ -133,6 +139,19 @@ public final class FaceScreen extends BaseScreen {
             own = false;
         }));
         return list;
+    }
+
+    private int slotX(int i) {
+        return left() + 104 + i * 16;
+    }
+
+    private void keepOrWear(int i) {
+        if (Settings.FACES[i].isEmpty()) {
+            Settings.FACES[i] = face.text();
+        } else {
+            face = Face.read(Settings.FACES[i]);
+            own = true;
+        }
     }
 
     /** The slider for the height of the brows: x1, y1, x2, y2. */
@@ -272,6 +291,12 @@ public final class FaceScreen extends BaseScreen {
         for (Button b : buttons()) {
             if (left && b.has(event.x(), event.y())) {
                 b.click().run();
+                return true;
+            }
+        }
+        for (int i = 0; event.button() == InputConstants.MOUSE_BUTTON_RIGHT && i < Settings.FACES.length; i++) {
+            if (event.x() >= slotX(i) && event.x() < slotX(i) + 14 && event.y() >= top() + 4 && event.y() < top() + 18) {
+                Settings.FACES[i] = "";
                 return true;
             }
         }

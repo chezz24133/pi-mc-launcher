@@ -55,6 +55,7 @@ public final class PiClient {
         Call.tick(mc);
         Voice.wanted = mc.options.soundDevice().get();
         Shared.tick(mc);
+        Gifts.tick(mc);
         Video.tick(mc);
         Music.tick(mc);
         Hud.tick(mc);
@@ -110,6 +111,12 @@ public final class PiClient {
         }
         if (key == Settings.limpKey) {
             Bodies.toggle(mc);
+        }
+        if (key == Settings.pingKey) {
+            Pings.press(mc);
+        }
+        if (key == Settings.shareKey) {
+            Gifts.picture(mc);
         }
         if (key == Settings.placeKey) {
             flash("Saved " + Places.add(mc).name, 2);

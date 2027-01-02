@@ -69,6 +69,9 @@ public enum Feature {
     CALLS(Tab.CLIENT, "Calls", "Friends and your party can call you. Off: it never rings. Needs Friends", true),
     CALL_PICTURES(Tab.CLIENT, "Call pictures", "Small pictures of the others at the side during a call", true),
     SCREENS(Tab.CLIENT, "Shared screens", "Others with Pi Client see your screens, camera and video, and you see theirs", true),
+    ASK_LINKS(Tab.CLIENT, "Ask before links", "Videos of friends from less known sites wait for your OK: such a site sees your internet address", true),
+    PARTY_PING(Tab.CLIENT, "Party marks", "The Mark key shows your party where you look. Twice: danger. Needs Friends", true),
+    PING_CLICK(Tab.CLIENT, "Mark with middle click", "The middle mouse button marks a place instead of picking the block", false),
     NO_PORTAL(Tab.CLIENT, "Hide portal swirl", "No purple over the screen inside a portal", false),
 
     PLACES(Tab.PLACES, "Show in the world", "Marks your places where they are, with the distance", true),

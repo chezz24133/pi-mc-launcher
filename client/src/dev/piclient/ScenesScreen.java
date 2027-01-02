@@ -41,7 +41,13 @@ public final class ScenesScreen extends BaseScreen {
     private Button button(String name, int index) {
         String about = name.equals(Scene.VILLAGE) ? "Made of the game's own houses" : name.equals(Scene.PICTURE) ? "Not in 3D, for slow computers"
                 : name.equals(sure) ? "Right click again to delete it and its mini world for good" : "Right click to delete it";
-        return new Button(8, 32 + (index - scroll) * (ROW + 2), WIDE, ROW, name.equals(sure) ? "Delete it?" : title(name), Settings.scene.equals(name), about, () -> Scene.choose(name));
+        return new Button(8, 32 + (index - scroll) * (ROW + 2), saved.contains(name) ? WIDE - 44 : WIDE, ROW, name.equals(sure) ? "Delete it?" : title(name), Settings.scene.equals(name), about, () -> Scene.choose(name));
+    }
+
+    private Button share(String name, int index) {
+        String why = Gifts.problem();
+        return new Button(8 + WIDE - 42, 32 + (index - scroll) * (ROW + 2), 42, ROW, "Share", false,
+                why.isEmpty() ? "To your party, without the world it is from" : why, () -> Gifts.place(minecraft, name));
     }
 
     @Override
@@ -59,7 +65,14 @@ public final class ScenesScreen extends BaseScreen {
             boolean hover = b.has(mx, my);
             b.draw(g, font, hover);
             about = hover ? b.about() : about;
+            if (saved.contains(names.get(i))) {
+                Button share = share(names.get(i), i);
+                hover = share.has(mx, my);
+                share.draw(g, font, hover);
+                about = hover ? share.about() : about;
+            }
         }
+        about = Friends.notice().isEmpty() ? about : Friends.notice();
         g.text(font, about, 8, height - 48, theme.quietText(), false);
         g.text(font, "To add one, open the pause menu in a", 8, height - 30, theme.quietText(), false);
         g.text(font, "world and press \"Capture for title\"", 8, height - 19, theme.quietText(), false);
@@ -76,6 +89,10 @@ public final class ScenesScreen extends BaseScreen {
         List<String> names = names();
         for (int i = scroll; i < Math.min(names.size(), scroll + rows()); i++) {
             String name = names.get(i);
+            if (saved.contains(name) && share(name, i).has(event.x(), event.y())) {
+                share(name, i).click().run();
+                return true;
+            }
             if (!button(name, i).has(event.x(), event.y())) {
                 continue;
             }

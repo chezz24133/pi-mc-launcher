@@ -1,46 +1,51 @@
 package dev.piclient;
 
-import dev.piclient.mixin.WorldOpenFlowsInvoker;
-import java.util.function.Function;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.server.WorldLoader;
-import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.LevelSettings;
-import net.minecraft.world.level.WorldDataConfiguration;
-import net.minecraft.world.level.levelgen.WorldDimensions;
-import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.storage.PrimaryLevelData;
-import net.minecraft.world.level.gamerules.GameRules;
-import net.minecraft.world.level.storage.WorldData;
-import com.mojang.serialization.Dynamic;
-import net.minecraft.server.WorldStem;
-import net.minecraft.server.packs.repository.PackRepository;
-import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
-import net.minecraft.world.entity.EntityType;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
-import java.nio.file.Path;
-import java.util.function.BiConsumer;
-import java.nio.ByteBuffer;
-import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.authlib.exceptions.AuthenticationException;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.authlib.exceptions.AuthenticationException;
+import com.mojang.serialization.Dynamic;
+import dev.piclient.mixin.DoorsAccessor;
+import dev.piclient.mixin.PublishedAccessor;
+import dev.piclient.mixin.WorldOpenFlowsInvoker;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.local.LocalServerChannel;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.server.IntegratedServer;
-import net.minecraft.network.chat.Component;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.WorldLoader;
+import net.minecraft.server.WorldStem;
+import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.levelgen.WorldDimensions;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
+import net.minecraft.world.level.storage.PrimaryLevelData;
+import net.minecraft.world.level.storage.WorldData;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 /** What is named or placed differently between Minecraft versions. This one is for 1.21.11. */
 public final class Compat {
@@ -142,8 +147,25 @@ public final class Compat {
         return server.publishServer(server.getDefaultGameType(), false, port);
     }
 
-    /** This version can't: the world stays open to your own network until you leave it. */
-    static void unpublish(IntegratedServer server) {}
+    /** 1.21.11 can't do it by itself, so this closes what publishServer opened. Your own connection is not one of these doors. */
+    static void unpublish(IntegratedServer server) {
+        List<ChannelFuture> doors = ((DoorsAccessor) server.getConnection()).piclient$channels();
+        synchronized (doors) {
+            doors.removeIf(door -> {
+                if (door.channel() instanceof LocalServerChannel) {
+                    return false;
+                }
+                door.channel().close();
+                return true;
+            });
+        }
+        PublishedAccessor open = (PublishedAccessor) server;
+        if (open.piclient$pinger() != null) {
+            open.piclient$pinger().interrupt();
+            open.piclient$pinger(null);
+        }
+        open.piclient$port(-1);
+    }
 
     static void upload(int slot, ByteBuffer bytes, int w, int h) {
         RenderSystem.getDevice().createCommandEncoder().writeToTexture(

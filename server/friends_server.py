@@ -88,6 +88,11 @@ EMOTE_LINES = 8  # long ones that come in at once
 EMOTE_JOIN = 4.0  # seconds in which everyone who wants a long one has to be there
 EMOTE_FILES = 32 << 20  # bytes of them kept at once, in memory only
 EMOTE_RATE = (8_000_000, 600_000)  # bytes of them to everyone together: at once, then per second
+PINGS = ("look", "chest", "danger")  # what a mark in the world says
+GIFTS = ("picture", "place")  # what players show to their party
+GIFT_FILE = 4 << 20
+GIFT_FILES = 48 << 20  # bytes of them kept at once, in memory only
+GIFT_SECONDS = 30 * 60
 PAGE_VIEWS = (60, 2)  # for one address: at once, then per second
 # What the website may ask for. The rest needs a game, or a player who proved it through Mojang
 WEB_ORDERS = {
@@ -270,6 +275,17 @@ class EmoteLine:
         self.begun = False
 
 
+class Gift:
+    """A picture or a place for the title screen, for everyone who was in the party at that moment."""
+
+    def __init__(self, me: "Connection", what: str, name: str, size: int, party: Set[str]) -> None:
+        self.id = secrets.token_urlsafe(9)
+        self.owner, self.owner_name = me.player, me.name
+        self.what, self.name, self.size, self.party = what, name, size, party
+        self.file = b""
+        self.until = time.monotonic() + GIFT_SECONDS
+
+
 class Connection:
     """One signed-in launcher or game."""
 
@@ -288,6 +304,9 @@ class Connection:
         self.emote: Optional[tuple] = None  # which one, and since when
         self.emote_asks = Bucket(20, 1 / 3)  # for emotes that others added
         self.emote_gifts = Bucket(6, 1 / 20)  # files this game sent us
+        self.pings = Bucket(6, 1)
+        self.gifts = Bucket(4, 1 / 15)
+        self.gift_asks = Bucket(20, 1 / 3)
 
     def send(self, kind: str, /, **data: Any) -> None:
         transport = self.socket.writer.transport
@@ -369,6 +388,8 @@ class FriendsServer:
         self.tickets: Dict[str, tuple] = {}  # secret -> (ticket, side)
         self.emotes: Dict[str, bytes] = {}  # the files of added ones, the one used last at the end
         self.emote_rate = Bucket(*EMOTE_RATE)
+        self.gifts: Dict[str, Gift] = {}  # the oldest first
+        self.gift_tickets: Dict[str, tuple] = {}  # secret -> (gift, whether we get it, until when)
         self.emote_tickets: Dict[str, tuple] = {}  # secret -> (which one, whether we get it, until when)
         self.emote_lines = 0
         self.emote_waiting: Dict[str, dict] = {}  # which one -> who waits for it, until when
@@ -406,7 +427,7 @@ class FriendsServer:
                 await writer.drain()
                 return
             busy = crowded or address != "local" and not self.views.setdefault(address, Bucket(*PAGE_VIEWS)).take()
-            if path not in ("/ws", "/web", "/tunnel", "/media", "/emote", "/dev") or not key or busy:
+            if path not in ("/ws", "/web", "/tunnel", "/media", "/emote", "/gift", "/dev") or not key or busy:
                 if busy:
                     writer.write(b"HTTP/1.1 503 Busy\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nBusy\n")
                 else:
@@ -429,6 +450,8 @@ class FriendsServer:
                 await self._media(Socket(reader, writer, MEDIA_FRAME))
             elif path == "/emote":
                 await self._emote_file(Socket(reader, writer, MEDIA_FRAME))
+            elif path == "/gift":
+                await self._gift_file(Socket(reader, writer, MEDIA_FRAME))
             else:
                 await self._tunnel(Socket(reader, writer, TUNNEL_FRAME))
         except (OSError, EOFError, ValueError, TypeError, RecursionError, asyncio.LimitOverrunError, asyncio.TimeoutError):
@@ -505,7 +528,7 @@ class FriendsServer:
         if len(self.online[me.player]) >= MOST_PER_PLAYER:
             self.online[me.player][0].socket.close("Signed in somewhere else")
         self.online[me.player].append(me)
-        me.send("welcome", id=me.player, name=me.name, emotes=True)
+        me.send("welcome", id=me.player, name=me.name, emotes=True, pings=True, gifts=True)
         self._touch_circle(me.player)
         self._deliver(me)
         try:
@@ -576,6 +599,8 @@ class FriendsServer:
             self.sign_ins = {a: b for a, b in self.sign_ins.items() if time.monotonic() - b.at < b.burst / b.rate}
             self.views = {a: b for a, b in self.views.items() if time.monotonic() - b.at < b.burst / b.rate}
             self.web.clean_up()
+            self.gifts = {k: g for k, g in self.gifts.items() if g.until > time.monotonic()}
+            self.gift_tickets = {k: t for k, t in self.gift_tickets.items() if t[2] > time.monotonic()}
             self.emote_tickets = {k: t for k, t in self.emote_tickets.items() if t[2] > time.monotonic()}
             self.emote_waiting = {k: w for k, w in self.emote_waiting.items() if max(w.values()) > time.monotonic()}
             self.store.db.execute("DELETE FROM waiting WHERE at<?", (int(time.time()) - KEEP_WAITING,))
@@ -1388,6 +1413,74 @@ class FriendsServer:
         self._keep_emote(name, bytes(file))
         for c in self._emote_waiters(name):
             self._emote_ticket(c, name, False)
+        socket.close("Thank you")
+
+    # Marks in the world, and what players show to their party
+
+    def do_ping(self, me: Connection, order: dict) -> None:
+        """Marks a place for those of the party who are on the same Minecraft server."""
+        if me.kind != "game" or order.get("kind") not in PINGS:
+            raise Refused("There is no such mark.")
+        place = self._place({**order, "yaw": 0, "pitch": 0})
+        party = self.parties.get(me.player)
+        if party is None or not me.pings.take():
+            return
+        mark = {"kind": order["kind"], "name": me.name, "from": me.player, **{k: place[k] for k in ("in", "x", "y", "z")}}
+        for c in (c for i in me.here.intersection(party.members) for c in self._games(i) if me.player in c.here):
+            c.send("ping", **mark)
+
+    def do_gift(self, me: Connection, order: dict) -> None:
+        """Wants to show something to the party. Its file comes through /gift."""
+        size, party = order.get("size"), self.parties.get(me.player)
+        if me.kind != "game" or order.get("what") not in GIFTS or isinstance(size, bool) or not isinstance(size, int) or size < 1:
+            raise Refused("That can't be shared.")
+        if party is None or len(party.members) < 2:
+            raise Refused("There is nobody else in your party.")
+        if size > GIFT_FILE:
+            raise Refused("That is too big to share.")
+        if not me.gifts.take():
+            raise Refused("Wait a moment before you share more.")
+        self._gift_ticket(me, Gift(me, order["what"], clean(order.get("name"), 40), size, set(party.members)), True)
+
+    def do_gift_get(self, me: Connection, order: dict) -> None:
+        gift = self.gifts.get(str(order.get("id")))
+        if gift is None or me.player not in gift.party or gift.until < time.monotonic():
+            raise Refused("That is not there any more.")
+        if not me.gift_asks.take():
+            raise Refused("Wait a moment.")
+        self._gift_ticket(me, gift, False)
+
+    def _gift_ticket(self, to: Connection, gift: Gift, give: bool) -> None:
+        secret = secrets.token_urlsafe(24)
+        self.gift_tickets[secret] = (gift, give, time.monotonic() + TICKET_SECONDS)
+        to.send("gift_want" if give else "gift_file", id=gift.id, size=gift.size, ticket=secret)
+
+    async def _gift_file(self, socket: Socket) -> None:
+        """One file, from a player or to one. Nothing of it is written to the disk."""
+        kind, data = await socket.receive(10)
+        gift, give, until = self.gift_tickets.pop(data.decode(errors="replace") if kind == ws.TEXT else "", (None, False, 0))
+        if gift is None or until < time.monotonic():
+            return socket.close("Ticket not valid")
+        if not give:
+            socket.send(ws.TEXT, str(len(gift.file)).encode())
+            for at in range(0, len(gift.file), 1 << 15):
+                await self._emote_piece(gift.file[at : at + (1 << 15)], [socket])
+            await socket.receive(30)  # they close it once they have everything
+            return
+        file = bytearray()
+        async with asyncio.timeout(60):
+            while len(file) < gift.size:
+                kind, data = await socket.receive()
+                file += data if kind == ws.BINARY else b""
+        if len(file) != gift.size:
+            return socket.close("That is another file")
+        gift.file = bytes(file)
+        self.gifts[gift.id] = gift
+        while sum(g.size for g in self.gifts.values()) > GIFT_FILES:
+            del self.gifts[next(iter(self.gifts))]
+        for member in gift.party:
+            if member == gift.owner or not self.store.blocked(member, gift.owner):
+                self._tell(member, "gift", id=gift.id, what=gift.what, name=gift.name, owner=gift.owner_name, **{"from": gift.owner})
         socket.close("Thank you")
 
     def _show_props(self, who: Connection, to: Connection) -> None:

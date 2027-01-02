@@ -187,6 +187,13 @@ def share_screens(host: Game, guest: Game) -> None:
     host.key("Escape")
     wait("Ann's screen plays the video", lambda: host.count("First picture of the video: [ef][0-9a-f]0"), 30)
     wait("Bob's game knows her screen and video", lambda: guest.count(f"Screens of {ann_id}: 1, camera false, video \\d+"), 10)
+    time.sleep(4)
+    guest.shot("e-asks-first")
+    assert not guest.count("First picture of the video"), "it loaded an address that nobody knows without a question"
+    guest.key("n")
+    guest.shot("e-watch")
+    guest.click(894, 498)
+    guest.key("Escape")
     wait("Bob's game plays it too", lambda: guest.count("First picture of the video: [ef][0-9a-f]0"), 30)
     host.shot("e-screen")
     guest.shot("e-screen-of-ann")
@@ -324,7 +331,7 @@ def play(mc: str) -> None:
     world = wait("Bob sees the world", bob.worlds, 20)[0]
     assert world["version"] == mc and not world["public"], world
     assert not cat.worlds(), "a stranger sees a world that is not public"
-    host.click(794, 264)
+    host.click(638, 264)
     wait("a stranger sees it once it is public", cat.worlds, 20)
 
     guest = Game("Bob", 92, mc, prepared, join=player_id("Ann"))

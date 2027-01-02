@@ -70,6 +70,7 @@ public final class Lobby {
         String name;
         String status = "";
         int row;
+        float posed; // how the body stood in a photo, before the camera went around it
 
         Figure(Minecraft mc, UUID uuid, String id, String name, Doll doll) {
             this.uuid = uuid;
@@ -167,6 +168,7 @@ public final class Lobby {
         list.add(button("Emotes", () -> Compat.setScreen(mc, new EmoteScreen())));
         list.add(button("Face", () -> Compat.setScreen(mc, new FaceScreen(null))));
         list.add(button("Place", () -> Compat.setScreen(mc, new ScenesScreen(Compat.screen(mc)))));
+        list.add(button("Photo", () -> Compat.setScreen(mc, new PhotoScreen())));
         list.add(voice = button("Party voice", Lobby::talk));
         list.add(mic = button("Mute", () -> Call.mic(!Call.mic)));
         list.add(button("Pi Client", () -> Compat.setScreen(mc, new MenuScreen())));
@@ -238,7 +240,7 @@ public final class Lobby {
                 side.add(widget);
             } else if (CHIPS.contains(widget)) {
                 continue;
-            } else if (widget == voice || widget == mic || widget == friends || text.equals("Emotes") || text.equals("Face") || text.equals("Place")) {
+            } else if (widget == voice || widget == mic || widget == friends || text.equals("Emotes") || text.equals("Face") || text.equals("Place") || text.equals("Photo")) {
                 top.add(widget);
             } else if (key.isEmpty() && text.equals("Pi Client")) {
                 side.addFirst(widget);
@@ -570,6 +572,48 @@ public final class Lobby {
         }
     }
 
+    /** Only the players, for {@link PhotoScreen}. turn: how far around them the camera is, in degrees. lift: in halves of the screen. */
+    static void photo(Canvas g, double turn, double zoom, double lift, boolean frozen) {
+        Minecraft mc = Minecraft.getInstance();
+        int w = g.width();
+        int h = g.height();
+        cast(mc);
+        Scene.orbit = turn;
+        Scene.still = true;
+        float usual = scale(w, h);
+        long now = System.nanoTime();
+        double passed = drawnAt == 0 ? 0 : (now - drawnAt) / 1e9;
+        drawnAt = now;
+        double low = h / 2.0 + (floor(h) - h / 2.0) * zoom + lift * h / 2;
+        Scene.View view = Scene.aim(usual * zoom, low, w, h, w / 2.0);
+        float scale = (float) view.scale();
+        float middle = (float) (view.floor() - h / 2.0) / scale;
+        float most = 400 / (scale * mc.getWindow().getGuiScale());
+        double angle = Math.toRadians(turn);
+        if (!Scene.shown()) {
+            stage(g, w / 2, (int) view.floor(), (int) (scale * Math.max(1.35, (FIGURES.size() / 2) * APART + 0.8)), Settings.theme);
+        }
+        List<Actor> actors = new ArrayList<>();
+        for (Figure figure : FIGURES.values()) {
+            Doll doll = figure.doll;
+            if (!frozen || figure.posed == 0) {
+                doll.hurry = false;
+                doll.wide = w / 2.0 / usual;
+                doll.high = floor(h) / usual;
+                doll.move(passed, 0, 1.6);
+                dress(figure, doll.x, doll.y + 0.7, now, 0);
+                figure.posed = figure.state.bodyRot;
+            }
+            figure.state.bodyRot = (float) (figure.posed - turn);
+            double back = figure.row * BACK;
+            double x = doll.x * Math.cos(angle) - back * Math.sin(angle);
+            double z = doll.x * Math.sin(angle) + back * Math.cos(angle);
+            oval(g, (int) (w / 2.0 + x * scale), (int) view.floor(), (int) (scale * 0.38), Math.max(2, (int) (scale * 0.07)), 110 << 24);
+            actors.add(new Actor(figure.state, under(figure.under, figure.state), (float) x, (float) doll.y - middle, Math.clamp((float) z, -most, most), (float) Doll.MIDDLE));
+        }
+        players(g, actors, scale, w, h);
+    }
+
     private static void players(Canvas g, List<Actor> actors, float scale, int w, int h) {
         AvatarRenderState all = new AvatarRenderState();
         all.entityType = Compat.playerType();
@@ -840,10 +884,15 @@ public final class Lobby {
             }
             return true;
         }
+        return !repeat && number(mc, key);
+    }
+
+    /** One of the number keys, for a favorite emote. */
+    static boolean number(Minecraft mc, int key) {
         String name = Compat.key(key).getName();
         int number = name.matches("key\\.keyboard\\.[1-9]") ? Character.digit(name.charAt(name.length() - 1), 10) : 0;
         List<Emote> favorites = favorites();
-        if (number > 0 && number <= favorites.size() && !repeat) {
+        if (number > 0 && number <= favorites.size()) {
             dance(mc, favorites.get(number - 1));
             return true;
         }

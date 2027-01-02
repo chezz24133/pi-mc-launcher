@@ -70,6 +70,7 @@ public final class Hud {
         if (Feature.PLACES.on()) {
             Places.draw(g, mc);
         }
+        Pings.draw(g, mc);
         drawAll(g, mc, false);
         Call.draw(g, mc);
         String hint = PiClient.flash();

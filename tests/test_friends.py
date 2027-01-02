@@ -555,6 +555,78 @@ class FriendsServerTest(unittest.TestCase):
         socket.send(TEXT, player.wait("media")["ticket"].encode())
         return socket
 
+    def party_of(self, a: Player, *others: Player) -> None:
+        for b in others:
+            self.befriend(a, b)
+            a.do("invite", id=b.id)
+            b.state(lambda s: s["invites"])
+            b.do("enter", id=a.id)
+            a.state(lambda s: any(p["id"] == b.id for p in s["party"]))
+
+    def test_marks_in_the_world(self) -> None:
+        a, b, c = self.join("Ann", "game"), self.join("Bob", "game"), self.join("Cat", "game")
+        self.party_of(a, b)
+        everyone = [a.id, b.id, c.id]
+        spot = {"in": "minecraft:overworld", "x": 1.5, "y": 64, "z": -3.5}
+        a.do("ping", kind="chest", **spot)  # not on the same server yet
+        for p in (a, b, c):
+            p.do("near", ids=everyone)
+        b.wait("here", lambda m: a.id in m["ids"])
+        a.wait("here", lambda m: b.id in m["ids"])
+        a.do("ping", kind="danger", **spot)
+        got = b.wait("ping")
+        self.assertEqual({k: got[k] for k in ("kind", "name", "from", *spot)}, {"kind": "danger", "name": "Ann", "from": a.id, **spot})
+        a.do("ping", kind="bomb", **spot)
+        a.wait("error")
+        a.do("ping", kind="look", **{**spot, "x": 1e99})
+        a.wait("error")
+        c.do("add", name="Nobody")
+        c.wait("error")
+        self.assertFalse([m for m in c.seen if m["t"] == "ping"])  # she isn't in the party
+
+    def gift_file(self, secret: str, file: bytes = b"") -> bytes:
+        line = WebSocketClient(f"ws://127.0.0.1:{self.port}/gift", "test")
+        try:
+            line.send(TEXT, secret.encode())
+            for at in range(0, len(file), 30000):
+                line.send(BINARY, file[at : at + 30000])
+            if file:
+                line.receive(5)
+                return b""
+            size, got = int(line.receive(5)[1]), b""
+            while len(got) < size:
+                got += line.receive(5)[1]
+            return got
+        except (EOFError, OSError, ValueError):
+            return b""
+        finally:
+            line.close()
+
+    def test_showing_something_to_the_party(self) -> None:
+        a, b, c = self.join("Ann", "game"), self.join("Bob", "game"), self.join("Cat", "game")
+        a.do("gift", what="picture", name="x", size=5)
+        self.assertIn("nobody else", a.wait("error")["text"])
+        self.party_of(a, b)
+        file = bytes(range(256)) * 300
+        a.do("gift", what="picture", name="Our house\n", size=len(file))
+        self.gift_file(a.wait("gift_want")["ticket"], file)
+        told = b.wait("gift")
+        self.assertEqual((told["what"], told["name"], told["owner"], told["from"]), ("picture", "Our house", "Ann", a.id))
+        self.assertEqual(a.wait("gift")["id"], told["id"])
+        b.do("gift_get", id=told["id"])
+        ticket = b.wait("gift_file")["ticket"]
+        self.assertEqual(self.gift_file(ticket), file)
+        self.assertEqual(self.gift_file(ticket), b"")  # only once
+        c.do("gift_get", id=told["id"])  # she was not in the party
+        self.assertIn("not there", c.wait("error")["text"])
+        self.assertFalse([m for m in c.seen if m["t"].startswith("gift")])
+        for bad in ({"what": "program", "size": 5}, {"what": "place", "size": 5 << 20}, {"what": "place", "size": True}):
+            a.do("gift", name="x", **bad)
+            a.wait("error")
+        self.server.gifts[told["id"]].until = 0
+        b.do("gift_get", id=told["id"])
+        self.assertIn("not there", b.wait("error")["text"])
+
     def test_calls(self) -> None:
         a, b, c, d = (self.join(n, "game") for n in ("Ann", "Bob", "Cat", "Dan"))
         self.befriend(a, b)

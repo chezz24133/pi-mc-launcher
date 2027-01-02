@@ -197,6 +197,9 @@ class FriendsPage(Gtk.Stack):
             self._said(message)
         elif kind in ("note", "error"):
             self.notice(message["text"])
+        elif kind == "gift":
+            what = "a picture" if message["what"] == "picture" else f"the place \"{message['name']}\" for the title screen"
+            self._said({"from": message["from"], "to": PARTY, "name": message["owner"], "at": int(time.time()), "text": f"shared {what}. Open it in the game"})
         elif kind == "follow":
             self._leader_went(message)
         elif kind == "link":

@@ -169,6 +169,10 @@ public final class Emotes {
 
     // Who uses Pi Client
 
+    static boolean isHere(UUID player) {
+        return here.contains(player);
+    }
+
     static void here(Set<UUID> players) {
         here = players;
         forgetStrangers();

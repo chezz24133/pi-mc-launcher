@@ -99,7 +99,7 @@ public final class Places {
         return own.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
     }
 
-    private static String dimension(Minecraft mc) {
+    static String dimension(Minecraft mc) {
         return mc.level.dimension().identifier().toString();
     }
 
@@ -176,39 +176,64 @@ public final class Places {
         save();
     }
 
-    private static String meters(double blocks) {
+    static String meters(double blocks) {
         return blocks < 1000 ? Math.round(blocks) + " m" : String.format(Locale.ROOT, "%.1f km", blocks / 1000);
+    }
+
+    /** From the camera to the screen. */
+    static final class Eye {
+        private final Vec3 eye;
+        private final Vector3fc forward;
+        private final Vector3fc up;
+        private final Vector3fc left;
+        private final double middleX;
+        private final double middleY;
+        private final double scale;
+
+        Eye(Canvas g, Minecraft mc) {
+            Camera camera = Compat.camera(mc);
+            eye = camera.position();
+            forward = camera.forwardVector();
+            up = camera.upVector();
+            left = camera.leftVector();
+            middleX = g.width() / 2.0;
+            middleY = g.height() / 2.0;
+            scale = middleY / Math.tan(Math.toRadians(PiClient.fov() / 2));
+        }
+
+        double distance(Vec3 at) {
+            return eye.distanceTo(at);
+        }
+
+        /** x and y on the screen, and how far in front of you. That is below 0 behind you, where x and y are mirrored. */
+        double[] see(Vec3 at) {
+            double dx = at.x - eye.x;
+            double dy = at.y - eye.y;
+            double dz = at.z - eye.z;
+            double depth = dx * forward.x() + dy * forward.y() + dz * forward.z();
+            double part = scale / (Math.abs(depth) < 0.01 ? 0.01 : depth);
+            return new double[] {middleX - (dx * left.x() + dy * left.y() + dz * left.z()) * part,
+                middleY - (dx * up.x() + dy * up.y() + dz * up.z()) * part, depth};
+        }
     }
 
     /** Marks each place on the screen, where it is in the world. */
     static void draw(Canvas g, Minecraft mc) {
-        Camera camera = Compat.camera(mc);
-        Vec3 eye = camera.position();
-        Vector3fc forward = camera.forwardVector();
-        Vector3fc up = camera.upVector();
-        Vector3fc left = camera.leftVector();
-        double middleX = g.width() / 2.0;
-        double middleY = g.height() / 2.0;
-        double scale = middleY / Math.tan(Math.toRadians(PiClient.fov() / 2));
+        Eye eye = new Eye(g, mc);
         for (Place place : here) {
             if (!place.shown || !place.inSight(mc)) {
                 continue;
             }
-            double dx = place.x + 0.5 - eye.x;
-            double dy = place.y + 1 - eye.y;
-            double dz = place.z + 0.5 - eye.z;
-            double depth = dx * forward.x() + dy * forward.y() + dz * forward.z();
-            if (depth < 0.5) {
-                continue; // behind you
-            }
-            double x = middleX - (dx * left.x() + dy * left.y() + dz * left.z()) / depth * scale;
-            double y = middleY - (dx * up.x() + dy * up.y() + dz * up.z()) / depth * scale;
-            if (x < 0 || y < 0 || x >= g.width() || y >= g.height()) {
-                continue;
+            Vec3 at = new Vec3(place.x + 0.5, place.y + 1, place.z + 0.5);
+            double[] spot = eye.see(at);
+            double x = spot[0];
+            double y = spot[1];
+            if (spot[2] < 0.5 || x < 0 || y < 0 || x >= g.width() || y >= g.height()) {
+                continue; // behind you, or outside of the screen
             }
             mark(g, (int) x, (int) y, place.rgb());
-            String text = meters(place.distance(eye));
-            if (Math.hypot(x - middleX, y - middleY) < 50) {
+            String text = meters(eye.distance(at));
+            if (Math.hypot(x - g.width() / 2.0, y - g.height() / 2.0) < 50) {
                 text = place.name + " " + text;
             }
             int w = mc.font.width(text);

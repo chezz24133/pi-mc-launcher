@@ -124,7 +124,8 @@ public final class Friends {
         String face = "";
     }
 
-    record Line(String from, String text) {}
+    /** gift: what a click on it opens, or null. */
+    record Line(String from, String text, Gifts.Gift gift) {}
 
     static State state = new State();
     static String me = "";
@@ -215,6 +216,7 @@ public final class Friends {
                 toldPlace = "";
                 goal = null;
                 emotes = false;
+                Pings.forget();
                 Added.forget();
                 Emotes.forget();
                 Shared.forget();
@@ -259,6 +261,8 @@ public final class Friends {
                 case "welcome" -> {
                     me = text(message, "id");
                     emotes = message.has("emotes");
+                    Pings.possible = message.has("pings");
+                    Gifts.possible = message.has("gifts");
                     adopt = Settings.face.isEmpty();
                     if (!adopt) {
                         send("face", "face", Settings.face);
@@ -288,6 +292,10 @@ public final class Friends {
                 case "emote" -> Emotes.shown(uuid(text(message, "from")), text(message, "id"), message.get("age").getAsLong());
                 case "emote_want" -> Added.give(text(message, "id"), text(message, "ticket"));
                 case "emote_file" -> Added.take(mc, text(message, "id"), text(message, "ticket"));
+                case "ping" -> Pings.got(mc, message);
+                case "gift" -> shared(mc, message);
+                case "gift_want" -> Gifts.give(message.get("size").getAsInt(), text(message, "ticket"));
+                case "gift_file" -> Gifts.take(mc, text(message, "id"), text(message, "ticket"));
                 case "ring" -> Call.ring(mc, text(message, "from"), text(message, "name"));
                 case "ringless" -> Call.ringless(text(message, "from"));
                 case "media" -> Call.begin(text(message, "ticket"));
@@ -358,10 +366,8 @@ public final class Friends {
         boolean party = text(message, "to").equals(PARTY);
         String chat = party ? PARTY : mine ? text(message, "to") : from;
         List<Line> lines = CHATS.computeIfAbsent(chat, c -> new ArrayList<>());
-        lines.add(new Line(mine ? "You" : text(message, "name"), text(message, "text")));
-        if (lines.size() > LONGEST_CHAT) {
-            lines.removeFirst();
-        }
+        lines.add(new Line(mine ? "You" : text(message, "name"), text(message, "text"), null));
+        trim(lines);
         if (mine || FriendsScreen.showsChat(mc, chat)) {
             return;
         }
@@ -369,6 +375,27 @@ public final class Friends {
         String line = (party ? "[Party] " : "[Friends] ") + text(message, "name") + ": " + text(message, "text");
         if (mc.player != null) {
             Compat.showMessage(mc, Component.literal(line));
+        }
+    }
+
+    private static void trim(List<Line> lines) {
+        if (lines.size() > LONGEST_CHAT) {
+            lines.removeFirst();
+        }
+    }
+
+    private static void shared(Minecraft mc, JsonObject message) {
+        Gifts.Gift gift = Gifts.read(message);
+        boolean mine = text(message, "from").equals(me);
+        LOG.info("Friends: {} shared a {}", mine ? "you" : gift.owner(), gift.what());
+        List<Line> lines = CHATS.computeIfAbsent(PARTY, c -> new ArrayList<>());
+        lines.add(new Line(mine ? "You" : gift.owner(), "shared " + gift.title(), gift));
+        trim(lines);
+        if (mine) {
+            notice("Your party can see it now");
+        } else if (!FriendsScreen.showsChat(mc, PARTY)) {
+            UNREAD.add(PARTY);
+            notice(gift.owner() + " shared " + gift.title() + ". It is in the party chat");
         }
     }
 
@@ -546,6 +573,7 @@ public final class Friends {
         LOG.info("Friends: this world is open on port {}", server.getPort());
         open = false;
         hosting = true;
+        Guests.begin();
         told = "";
     }
 
@@ -560,7 +588,9 @@ public final class Friends {
         if (server != null) {
             guests(mc).forEach(guest -> kick(mc, guest));
             Compat.unpublish(server);
+            LOG.info("Friends: this world is closed again, published: {}", server.isPublished());
         }
+        Guests.over();
     }
 
     static List<Person> guests(Minecraft mc) {

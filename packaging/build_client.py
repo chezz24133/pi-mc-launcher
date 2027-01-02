@@ -167,6 +167,7 @@ def shader_files(java: int) -> dict:
         files[f"shaderpack/assets/piclient/textures/call/{name}.png"] = blank_picture(320, 180, shade)
     files["shaderpack/assets/piclient/textures/call/9.png"] = blank_picture(96, 96, 40)  # the cover of a song, from Music.java
     files["shaderpack/assets/piclient/textures/call/8.png"] = blank_picture(640, 360, 40)  # and Video.java into this one
+    files["shaderpack/assets/piclient/textures/call/10.png"] = blank_picture(960, 540, 40)  # what someone shares, from GiftScreen.java
     files["shaderpack/assets/piclient/post_effect/stretch.json"] = json.dumps({"targets": {}, "passes": [copy("piclient:small")]}).encode()
     return files
 

@@ -118,6 +118,7 @@ public final class CallScreen extends BaseScreen {
         if (minecraft.player != null) {
             list.add(new Button(x + w - 50, y + 44, 50, ROW, Video.on() ? "Stop" : offered() != null ? "Watch" : "Play", Video.on(),
                     offered() != null ? "The video that " + Shared.name(offered().from) + " shows, from " + site(offered().video.url)
+                            + (Shared.strange(offered().video.url) ? ". That site sees your internet address" : "")
                             : "YouTube, a video, live stream or radio, on your screens", this::playOrStop));
             int third = (w - 2 * GAP) / 3;
             list.add(new Button(x, y + 66, third, ROW, Props.camera(minecraft) == null ? "Put camera" : "Move camera", false,
@@ -175,6 +176,12 @@ public final class CallScreen extends BaseScreen {
         }
     }
 
+    private String hint() {
+        Shared.Player p = offered();
+        return p == null ? "Paste a YouTube, video or stream address"
+                : Shared.name(p.from) + "'s video is on " + site(p.video.url) + (Shared.strange(p.video.url) ? ", which sees your address" : "");
+    }
+
     /** What someone else shows here, while you don't want to play something yourself. */
     private Shared.Player offered() {
         return address.isBlank() ? Shared.offer(minecraft) : null;
@@ -213,7 +220,7 @@ public final class CallScreen extends BaseScreen {
         while (font.width(shown) > boxW() - 10) {
             shown = shown.substring(shown.offsetByCodePoints(0, 1)); // the end is what you are typing
         }
-        g.text(font, blank ? "Paste a YouTube, video or stream address" : shown, x + 5, boxY() + 5, blank ? theme.quietText() : theme.text(), false);
+        g.text(font, blank ? font.plainSubstrByWidth(hint(), boxW() - 10) : shown, x + 5, boxY() + 5, blank ? theme.quietText() : theme.text(), false);
     }
 
     private List<Button> buttons() {

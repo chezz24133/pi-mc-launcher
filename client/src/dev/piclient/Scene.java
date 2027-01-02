@@ -46,6 +46,9 @@ public final class Scene {
     private static double lookX;
     private static double fly; // from 0 to 1, see Enter
     private static float wide = FOV;
+    /** For {@link PhotoScreen}: how far the camera went around the players in degrees, and whether it holds still. */
+    static double orbit;
+    static boolean still;
 
     /** Pixels for a block at the feet, where those are on the screen, and how far away. */
     record View(double scale, double floor, double far) {}
@@ -217,7 +220,7 @@ public final class Scene {
                 return false;
             }
             double time = System.nanoTime() / 1e9;
-            double turn = Math.toRadians(place.yaw + (2.6 * Math.sin(time / 9) + 2 * lookX) * (1 - fly));
+            double turn = Math.toRadians(place.yaw + orbit + (still ? 0 : 2.6 * Math.sin(time / 9) + 2 * lookX) * (1 - fly));
             Matrix4f view = new Matrix4f().rotateX((float) (DOWN * (1 - fly))).rotateY((float) (turn + Math.PI))
                     .translate((float) -(place.x + Math.sin(turn) * way), (float) -(place.y + height), (float) -(place.z - Math.cos(turn) * way));
             SceneGl.draw(mc, view, wide);

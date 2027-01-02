@@ -1,11 +1,13 @@
 package dev.piclient;
 
 import com.google.gson.annotations.SerializedName;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
@@ -129,6 +131,30 @@ final class Shared {
                 || Call.members().stream().anyMatch(m -> m.id.equals(id));
     }
 
+    private static final List<String> KNOWN = List.of("youtube.com", "youtu.be", "twitch.tv", "vimeo.com", "soundcloud.com");
+    private static final Set<String> ALLOWED = new HashSet<>(); // sites you said yes to, until the game ends
+
+    /** The site of this address, or nothing if it is a strange one. */
+    static String site(String address) {
+        try {
+            URI uri = URI.create(address);
+            return uri.getHost() == null || uri.getRawUserInfo() != null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        } catch (IllegalArgumentException e) {
+            return "";
+        }
+    }
+
+    /** Anyone could have made the site to learn where you are, also if a friend shows it. */
+    static boolean strange(String address) {
+        String site = site(address);
+        return Feature.ASK_LINKS.on() && !ALLOWED.contains(site) && KNOWN.stream().noneMatch(k -> site.equals(k) || site.endsWith("." + k));
+    }
+
+    /** It may start without a question. */
+    private static boolean starts(Player p) {
+        return chosen(WANTED, p) || trusted(p.from) && !strange(p.video.url);
+    }
+
     private static boolean chosen(Map<String, Long> map, Player p) {
         Long number = map.get(p.from);
         return number != null && number == p.video.number;
@@ -154,7 +180,7 @@ final class Shared {
         double closest = START;
         for (Player p : PLAYERS.values()) {
             double far = distance(mc, p.from);
-            if (far < closest && (!chosen(LEFT, p) && (trusted(p.from) || chosen(WANTED, p))) == mayStart) {
+            if (far < closest && (!chosen(LEFT, p) && starts(p)) == mayStart) {
                 closest = far;
                 best = p;
             }
@@ -170,6 +196,9 @@ final class Shared {
     static void accept(Player p) {
         LEFT.remove(p.from);
         WANTED.put(p.from, p.video.number);
+        if (!site(p.video.url).isEmpty()) {
+            ALLOWED.add(site(p.video.url));
+        }
         watch(p);
     }
 
@@ -211,7 +240,8 @@ final class Shared {
         Player offer = offer(mc);
         String mention = offer == null ? "" : offer.from + offer.video.number;
         if (offer != null && !mention.equals(mentioned) && !chosen(LEFT, offer)) {
-            PiClient.flash(name(offer.from) + " shows a video here. Press " + Compat.key(Settings.callKey).getDisplayName().getString() + ", then Watch", 6);
+            PiClient.flash(name(offer.from) + " shows a video here" + (strange(offer.video.url) ? " from " + (site(offer.video.url).isEmpty() ? "an unknown site" : site(offer.video.url))
+                    + ", which would see your internet address" : "") + ". Press " + Compat.key(Settings.callKey).getDisplayName().getString() + ", then Watch", 6);
         }
         mentioned = mention;
     }

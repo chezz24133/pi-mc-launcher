@@ -35,6 +35,10 @@ public final class Settings {
     public static int callKey = InputConstants.KEY_N;
     /** Goes limp, and gets up again. */
     public static int limpKey = InputConstants.KEY_X;
+    /** Marks what you look at for your party. */
+    public static int pingKey = InputConstants.KEY_Z;
+    /** Shows your party a picture of what you see. */
+    public static int shareKey = InputConstants.KEY_U;
     /** Held to look around without turning. */
     public static int lookKey = InputConstants.KEY_LALT;
     /** JourneyMap opens its map with J. */
@@ -50,6 +54,10 @@ public final class Settings {
     public static int streamSize = 2;
     public static int streamRate = 2;
     public static boolean streamView;
+    /** What whoever joins your world may do, see {@link Guests}. */
+    static Guests.Role newGuests = Guests.Role.MEMBER;
+    /** Faces you kept in {@link FaceScreen}. Empty: a free place. */
+    static final String[] FACES = {"", "", "", "", "", ""};
     /** Switches a feature on or off without the menu. */
     public static final Map<Feature, Integer> KEYS = new EnumMap<>(Feature.class);
     public static int crosshairShape;
@@ -96,12 +104,16 @@ public final class Settings {
         String musicKeyName;
         String lookKeyName;
         String limpKeyName;
+        String shareKeyName;
+        String pingKeyName;
         List<String> emotes;
         String face;
         String scene;
         int streamSize = 2;
         int streamRate = 2;
         boolean streamView;
+        boolean onlyVisitors;
+        List<String> faces;
         Map<String, String> keys = new LinkedHashMap<>();
         int crosshairShape;
         int crosshairSize = Crosshair.SIZES[1];
@@ -190,11 +202,17 @@ public final class Settings {
             musicKey = key(data.musicKeyName, null, musicKey);
             lookKey = key(data.lookKeyName, null, lookKey);
             limpKey = key(data.limpKeyName, null, limpKey);
+            shareKey = key(data.shareKeyName, null, shareKey);
+            pingKey = key(data.pingKeyName, null, pingKey);
             face = Face.read(data.face) == null ? "" : data.face;
             scene = data.scene == null ? "" : data.scene;
             streamSize = Math.clamp(data.streamSize, 0, Broadcast.SIZES.size() - 1);
             streamRate = Math.clamp(data.streamRate, 0, Broadcast.RATES.length - 1);
             streamView = data.streamView;
+            newGuests = data.onlyVisitors ? Guests.Role.VISITOR : Guests.Role.MEMBER;
+            for (int i = 0; data.faces != null && i < Math.min(FACES.length, data.faces.size()); i++) {
+                FACES[i] = Face.read(data.faces.get(i)) == null ? "" : data.faces.get(i);
+            }
             if (data.emotes != null) {
                 EMOTES.clear();
                 data.emotes.stream().filter(Objects::nonNull).distinct().forEach(EMOTES::add);
@@ -229,12 +247,16 @@ public final class Settings {
         data.musicKeyName = keyName(musicKey);
         data.lookKeyName = keyName(lookKey);
         data.limpKeyName = keyName(limpKey);
+        data.shareKeyName = keyName(shareKey);
+        data.pingKeyName = keyName(pingKey);
         data.emotes = EMOTES;
         data.face = face;
         data.scene = scene;
         data.streamSize = streamSize;
         data.streamRate = streamRate;
         data.streamView = streamView;
+        data.onlyVisitors = newGuests == Guests.Role.VISITOR;
+        data.faces = List.of(FACES);
         KEYS.forEach((f, key) -> data.keys.put(f.name(), keyName(key)));
         data.crosshairShape = crosshairShape;
         data.crosshairSize = crosshairSize;

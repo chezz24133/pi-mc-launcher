@@ -69,11 +69,31 @@ def certificates() -> Any:
         return None
 
 
+def at_most(element: Any, per_second: int) -> None:
+    """Drops pictures in front of this element that are too many. GStreamer's own videorate crashes in version 1.26 when a video
+    has no fixed number of pictures a second, as those from a webcam or the clips of Pi Client."""
+    Gst = gst()
+    pause = Gst.SECOND // per_second
+    due = 0
+
+    def look(_pad: Any, info: Any) -> Any:
+        nonlocal due
+        at = info.get_buffer().pts
+        if at == Gst.CLOCK_TIME_NONE:
+            return Gst.PadProbeReturn.OK
+        if due - 2 * pause < at < due - pause // 10:  # earlier ones come after a jump back
+            return Gst.PadProbeReturn.DROP
+        due = due + pause if at < due + pause else at + pause
+        return Gst.PadProbeReturn.OK
+
+    element.get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, look)
+
+
 def check() -> List[str]:
     """For the self-test: what of all this doesn't work here."""
     Gst = gst()
     wanted = "playbin souphttpsrc hlsdemux qtdemux matroskademux tsdemux openh264dec vp8dec vp9dec faad mpg123audiodec opusdec vorbisdec"
-    wanted += " jpegdec jpegenc aspectratiocrop videorate autoaudiosrc autoaudiosink"
+    wanted += " jpegdec jpegenc aspectratiocrop autoaudiosrc autoaudiosink"
     missing = [name for name in wanted.split() if Gst.ElementFactory.find(name) is None]
     problems = [f"GStreamer has no {' '.join(missing)}"] if missing else []
     download = Gst.parse_launch("souphttpsrc name=web location=https://piston-meta.mojang.com/mc/game/version_manifest_v2.json ! fakesink")
@@ -153,7 +173,7 @@ class Player:
         self.over = threading.Event()
         self.wishes: Deque[float] = collections.deque(maxlen=1)  # seconds to jump to
         video = self._part(
-            "videorate drop-only=true max-rate=30 ! videoconvert ! videoscale add-borders=true ! "
+            "videoconvert name=first ! videoscale add-borders=true ! "
             f"video/x-raw,format=RGBA,width={WIDTH},height={HEIGHT},pixel-aspect-ratio=1/1 ! "
             f"appsink name=sink emit-signals=true max-buffers=2 drop=true ts-offset={int((AHEAD + 0.05) * Gst.SECOND)}",
             PICTURE,
@@ -193,6 +213,8 @@ class Player:
     def _part(self, description: str, kind: int) -> Any:
         part = self.gst.parse_bin_from_description(description, True)
         part.get_by_name("sink").connect("new-sample", self._sample, kind)
+        if kind == PICTURE:
+            at_most(part.get_by_name("first"), 30)
         return part
 
     @staticmethod
@@ -582,8 +604,8 @@ def webcam_source() -> Optional[Any]:
 class Capture:
     """Runs a small pipeline that ends in an appsink and hands out what arrives there."""
 
-    def __init__(self, source: Any, rest: str, take: Callable[[bytes], None], failed: Callable[[str], None]) -> None:
-        """source: an element, or the name of one with its settings."""
+    def __init__(self, source: Any, rest: str, take: Callable[[bytes], None], failed: Callable[[str], None], per_second: int = 0) -> None:
+        """source: an element, or the name of one with its settings. per_second: at most so many pictures."""
         self.gst = Gst = gst()
         self.take, self.failed = take, failed
         self.stopped = False
@@ -600,6 +622,8 @@ class Capture:
         except Exception as exc:  # GLib.Error, when a part is not installed
             raise exc if isinstance(exc, MediaError) else MediaError(f"{exc}. Install what is missing with: {INSTALL}") from None
         self.pipeline.get_by_name("sink").connect("new-sample", self._sample)
+        if per_second:
+            at_most(self.pipeline.get_by_name("first"), per_second)
         bus = self.pipeline.get_bus()
         self.pipeline.set_state(Gst.State.PLAYING)
         threading.Thread(target=self._watch, args=(bus,), daemon=True).start()
@@ -640,11 +664,11 @@ def webcam(take: Callable[[bytes], None], failed: Callable[[str], None], per_sec
     if found is None:
         raise MediaError("No webcam found")
     rest = (
-        f"decodebin ! videoconvert ! videorate drop-only=true max-rate={per_second} ! aspectratiocrop aspect-ratio=16/9 ! videoscale ! "
+        f"decodebin ! videoconvert name=first ! aspectratiocrop aspect-ratio=16/9 ! videoscale ! "
         f"video/x-raw,format=I420,width={CALL_WIDTH},height={CALL_HEIGHT},pixel-aspect-ratio=1/1 ! jpegenc name=jpeg quality=60 ! "
         "appsink name=sink emit-signals=true sync=false max-buffers=1 drop=true"
     )
-    return Capture(found, rest, take, failed)
+    return Capture(found, rest, take, failed, per_second)
 
 
 class Speaker:

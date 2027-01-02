@@ -244,6 +244,17 @@ class Playing(unittest.TestCase):
             self.assertNotEqual(self.clip(path, bad), "done")
         self.assertEqual([p.name for p in self.folder.iterdir()], ["clip.webm"])  # nothing half done
 
+    def test_too_many_pictures_are_dropped(self) -> None:
+        for rate, most, left in ((60, 30, 60), (30, 20, 40), (25, 30, 50), (30, 30, 60)):
+            line = GST.parse_launch(f"videotestsrc num-buffers={rate * 2} ! video/x-raw,framerate={rate}/1 ! identity name=first ! fakesink name=end")
+            seen: list = []
+            line.get_by_name("end").get_static_pad("sink").add_probe(GST.PadProbeType.BUFFER, lambda _p, _i: (seen.append(1), GST.PadProbeReturn.OK)[1])
+            media.at_most(line.get_by_name("first"), most)
+            line.set_state(GST.State.PLAYING)
+            line.get_bus().timed_pop_filtered(20 * GST.SECOND, GST.MessageType.EOS | GST.MessageType.ERROR)
+            line.set_state(GST.State.NULL)
+            self.assertAlmostEqual(len(seen), left, delta=2, msg=f"{rate} to {most}")
+
     def test_sounds_for_emotes(self) -> None:
         self.make("with a video & #1.webm", 30, 94)  # two seconds of sound
         path = self.folder / "with a video & #1.webm"

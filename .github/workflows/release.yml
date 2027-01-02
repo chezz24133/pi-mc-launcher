@@ -253,7 +253,7 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
         run: |
           Start-Process (Get-Item files\packages-windows\*-setup.exe).FullName "/VERYSILENT" -Wait
-          python tests\game_check.py --gl files\software-opengl windows.png "$env:LOCALAPPDATA\Programs\PiMC Launcher\bin\PiMC-Launcher.exe"
+          python tests\games\game_check.py --gl files\software-opengl windows.png "$env:LOCALAPPDATA\Programs\PiMC Launcher\bin\PiMC-Launcher.exe"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: always()
